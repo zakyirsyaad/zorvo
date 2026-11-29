@@ -51,7 +51,7 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
         <pre className="min-w-0 flex-1 overflow-x-auto font-mono text-xs text-fg-secondary">
           <code>{code.replace(/\n$/, "")}</code>
         </pre>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0.5 select-none">
           {launchedTerminalId && (
             <IconButton
               label="Show terminal"
@@ -64,7 +64,7 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
           <IconButton label="Run in terminal" size="sm" onClick={handleRun}>
             <Play className="size-3.5" aria-hidden="true" />
           </IconButton>
-          <IconButton label={isCopied ? "Copied" : "Copy command"} size="sm" onClick={handleCopy}>
+          <IconButton label={isCopied ? "Copied" : "Copy code"} size="sm" onClick={handleCopy}>
             {isCopied ? (
               <Check className="size-3.5 text-status-running" aria-hidden="true" />
             ) : (
@@ -80,7 +80,7 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
     <div className="my-3 overflow-hidden rounded-xl border border-border bg-ground">
       <div className="flex items-center justify-between border-b border-border bg-surface-2 px-3 py-1.5 text-[11px] font-mono text-fg-muted select-none">
         <span>{language || "text"}</span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 select-none">
           {runnable && launchedTerminalId && (
             <IconButton
               label="Show terminal"

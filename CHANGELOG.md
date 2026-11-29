@@ -19,6 +19,7 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ### Fixed
 
+- **WCAG contrast, calm settled permission cards, and Overview / Activity polish.** Raised `--color-fg-subtle` (`#92929c` dark / `#63636b` light) and `--color-attention-border` (`#a16207` dark / `#b45309` light) in lockstep with `tokens.json` so subtle labels on hover and permission card borders pass WCAG contrast; gave `ToolDetails` "Show all" buttons terminal-safe contrast in light mode; calmed answered `ActionCard`s to neutral surface/border while highlighting pending ones with `bg-attention-surface`; kept red `N failed` badges visible in `ToolsPart` after turns finish and widened `ToolCallList` verbs; upgraded floating `OverviewCard` to `bg-surface-3 rounded-panel` with `Escape` dismiss; standardized `BrowserToolbar` icon stroke weight; added an empty-filter state in `ActivityPanel`; and renamed "Remove from Output" to "Remove from Artifacts" in motion and video viewers.
 - **Pull request checks stop getting stuck on "running".** While an open pull request in the active folder has running checks, Zorvo polls every 10 s as long as the window is visible (even when unfocused), refreshes on visibility return, prioritizes the active folder first, and no longer drops interval ticks on timer jitter.
 
 ## [0.23.0] - 2026-11-28

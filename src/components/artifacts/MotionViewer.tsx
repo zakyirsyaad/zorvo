@@ -181,7 +181,7 @@ export function MotionViewer({ sessionId, motionKey, title, turnsEnded, onBack, 
             </IconButton>
           }
         >
-          <PopoverOption onSelect={remove}>Remove from Output</PopoverOption>
+          <PopoverOption onSelect={remove}>Remove from Artifacts</PopoverOption>
         </Popover>
       </div>
       {error && <p className="px-4 py-3 text-ui-sm text-fg-muted">Zorvo could not read this motion. Its folder may have moved.</p>}

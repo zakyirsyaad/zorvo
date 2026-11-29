@@ -8,5 +8,5 @@ export const OG_COLORS = {
   border: "#27272a",
   fg: "#fafafa",
   "fg-muted": "#a1a1aa",
-  "fg-subtle": "#8b8b94",
+  "fg-subtle": "#92929c",
 } as const;

@@ -62,7 +62,7 @@ describe("the permission card, as drawn", () => {
   it("is an attention card with a 600 title, the files it edits, and right-aligned plain buttons", () => {
     render(<ActionCard card={editCard} agentName="Claude Code" onChoose={vi.fn()} />);
     const card = screen.getByTestId("action-card-c-1");
-    expect(card).toHaveClass("flex", "flex-col", "gap-3", "px-4", "py-3.5", "rounded-panel", "border-attention-border", "bg-surface-2");
+    expect(card).toHaveClass("flex", "flex-col", "gap-3", "px-4", "py-3.5", "rounded-panel", "border-attention-border", "bg-attention-surface");
     expect(screen.getByRole("heading")).toHaveClass("text-ui", "font-semibold", "text-fg");
 
     const files = within(card).getByRole("list", { name: "Files to edit" });

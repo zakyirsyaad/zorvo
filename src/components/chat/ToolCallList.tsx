@@ -90,7 +90,7 @@ function ToolRow({ tool, isTurnOver, isOpen }: { tool: ToolExecution; isTurnOver
       )}
       {target ? (
         <>
-          <span className="w-11 shrink-0 truncate text-fg-muted">{verb}</span>
+          <span className="w-14 shrink-0 truncate text-fg-muted">{verb}</span>
           {isFile ? (
             <PathText path={target} title={hover} className={`flex-1 text-caption ${tool.kind === "edit" ? "text-fg" : ""}`} />
           ) : (

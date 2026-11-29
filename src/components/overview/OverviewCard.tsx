@@ -308,8 +308,18 @@ export function OverviewCard({
       if (cardRef.current?.contains(target) || returnFocusTo?.current?.contains(target)) return;
       onCloseFloating();
     };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      onCloseFloating?.();
+      returnFocusTo?.current?.focus();
+    };
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [isNarrow, isFloating, onCloseFloating, returnFocusTo]);
 
   const isVisible = isNarrow ? isFloating : !isCollapsed;
@@ -377,7 +387,7 @@ export function OverviewCard({
         className={`w-72 shrink-0 flex flex-col overflow-y-auto ${
           // Docked on wide sheets; floating over the chat when opened on a narrow sheet (< 900px).
           isNarrow
-            ? "absolute top-4 right-4 z-30 max-h-[calc(100%-2rem)] self-start rounded-xl border border-border bg-surface-2 shadow-popover"
+            ? "absolute top-4 right-4 z-30 max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] self-start rounded-panel border border-border bg-surface-3 shadow-popover"
             : "self-stretch border-l border-border"
         }`}
       >

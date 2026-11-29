@@ -43,12 +43,8 @@ export const ToolsPart = memo(function ToolsPart({ tools, isCurrentTurn, isTurnO
       >
         <Chevron size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
         <span className="min-w-0 truncate">{label}</span>
-        {running > 0 && (
-          <>
-            <span className="shrink-0 text-caption text-fg-subtle">{running} still running</span>
-            {failed > 0 && <span className="shrink-0 text-caption text-danger">{failed} failed</span>}
-          </>
-        )}
+        {running > 0 && <span className="shrink-0 text-caption text-fg-subtle">{running} still running</span>}
+        {failed > 0 && <span className="shrink-0 text-caption font-medium text-danger">{failed} failed</span>}
       </button>
       {isOpen && (
         <div data-tool-rail="" className="ml-[7px] border-l border-border">

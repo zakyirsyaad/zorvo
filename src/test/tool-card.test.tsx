@@ -68,7 +68,7 @@ describe("the tool calls, as drawn", () => {
     const rows = card.querySelectorAll("[data-tool-row]");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveClass("h-7", "gap-2", "pl-3.5", "pr-2", "rounded-md", "text-ui-sm");
-    expect(within(rows[0] as HTMLElement).getByText("Read")).toHaveClass("w-11", "shrink-0", "text-fg-muted");
+    expect(within(rows[0] as HTMLElement).getByText("Read")).toHaveClass("w-14", "shrink-0", "text-fg-muted");
     // The path is one mono span; the text sits in a bdi inside it.
     const readPath = within(rows[0] as HTMLElement).getByText("src/components/sidebar/SessionList.tsx").parentElement;
     expect(readPath).toHaveClass("font-mono", "text-caption", "truncate");

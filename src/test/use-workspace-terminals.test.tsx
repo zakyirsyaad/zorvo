@@ -341,4 +341,35 @@ describe("useWorkspaceTerminals", () => {
     expect(renders() - before).toBe(0);
     expect(result.current.output.snapshot("shell-1").length).toBe(6000);
   });
+
+  it("tracks the selected active tab per folder and falls back when closed", async () => {
+    const { result } = await setup();
+    await open(result, "/w/a");
+    await open(result, "/w/a");
+    expect(result.current.activeTabFor("/w/a")?.id).toBe("shell-2");
+
+    act(() => result.current.selectTab("/w/a", "shell-1"));
+    expect(result.current.activeTabFor("/w/a")?.id).toBe("shell-1");
+
+    act(() => result.current.close("shell-1"));
+    expect(result.current.activeTabFor("/w/a")?.id).toBe("shell-2");
+  });
+
+  it("tracks bracketed paste mode from PTY output and resolves waitForBracketedPaste", async () => {
+    const { result } = await setup();
+    await open(result, "/w/a");
+    expect(result.current.hasBracketedPaste("shell-1")).toBe(false);
+
+    const waiting = result.current.waitForBracketedPaste("shell-1", 500);
+    await act(async () => {
+      emit({ terminalId: "shell-1", kind: "output", data: "\x1b[?2004h$ " });
+    });
+    expect(await waiting).toBe(true);
+    expect(result.current.hasBracketedPaste("shell-1")).toBe(true);
+
+    await act(async () => {
+      emit({ terminalId: "shell-1", kind: "output", data: "\x1b[?2004l" });
+    });
+    expect(result.current.hasBracketedPaste("shell-1")).toBe(false);
+  });
 });

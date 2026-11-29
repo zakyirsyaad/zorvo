@@ -19,6 +19,16 @@ export interface WorkspaceTerminals {
   output: PtyOutputStore;
   /** A folder's tabs, oldest first. */
   tabsFor: (folderPath: string) => WorkspaceTerminalTab[];
+  /** The selected tab for `folderPath`, falling back to the newest tab in that folder. */
+  activeTabFor: (folderPath: string) => WorkspaceTerminalTab | undefined;
+  /** Selects `tabId` as the active tab for `folderPath`. */
+  selectTab: (folderPath: string, tabId: string) => void;
+  /** Whether the shell PTY for `id` has enabled bracketed paste mode (`\x1b[?2004h`). */
+  hasBracketedPaste: (id: string) => boolean;
+  /** Resolves once `id` emits any output chunk (or after `timeoutMs`). */
+  waitForOutput: (id: string, timeoutMs: number) => Promise<void>;
+  /** Resolves `true` once `id` enables bracketed paste mode, or `false` on timeout/close. */
+  waitForBracketedPaste: (id: string, timeoutMs: number) => Promise<boolean>;
   /** Shells still running in any folder: what an app restart would end. */
   liveCount: number;
   /** The new tab's id, or null when the shell could not be opened (the user was told). */
@@ -41,6 +51,8 @@ interface OpenedTerminal {
 }
 
 const NO_TABS: WorkspaceTerminalTab[] = [];
+const BRACKETED_PASTE_ON = '\x1b[?2004h';
+const BRACKETED_PASTE_OFF = '\x1b[?2004l';
 
 /** A path without trailing slashes, so `/w/a/` and `/w/a` are one folder. The root stays `/`. */
 function normalizePath(path: string): string {
@@ -55,12 +67,18 @@ function normalizePath(path: string): string {
  */
 export function useWorkspaceTerminals(onNotice: (message: string) => void): WorkspaceTerminals {
   const [tabs, setTabs] = useState<WorkspaceTerminalTab[]>(NO_TABS);
+  const [activeByFolder, setActiveByFolder] = useState<Record<string, string>>({});
   const [output] = useState<PtyOutputStore>(() => createPtyOutputStore());
   // Mirrors of the state, so events and quick successive opens see the latest value synchronously.
   const tabsRef = useRef<WorkspaceTerminalTab[]>(NO_TABS);
+  const activeByFolderRef = useRef<Record<string, string>>({});
   const closedRef = useRef<Set<string>>(new Set());
   // A shell can exit before `open` resolves and there is no tab to mark yet, so exits are remembered by id.
   const exitedRef = useRef<Set<string>>(new Set());
+  const outputSeenRef = useRef<Set<string>>(new Set());
+  const bracketedPasteRef = useRef<Map<string, boolean>>(new Map());
+  const outputWaitersRef = useRef<Map<string, Set<() => void>>>(new Map());
+  const pasteWaitersRef = useRef<Map<string, Set<(enabled: boolean) => void>>>(new Map());
   // The canonical folder the backend gave for each normalized path the UI opened a shell with, so every
   // spelling of a folder (trailing slash, symlink) finds the same tabs.
   const foldersRef = useRef<Map<string, string>>(new Map());
@@ -75,6 +93,20 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
     setTabs(next);
   }, []);
 
+  const resolveOutputWaiters = useCallback((id: string) => {
+    const waiters = outputWaitersRef.current.get(id);
+    if (!waiters) return;
+    outputWaitersRef.current.delete(id);
+    for (const done of waiters) done();
+  }, []);
+
+  const resolvePasteWaiters = useCallback((id: string, enabled: boolean) => {
+    const waiters = pasteWaitersRef.current.get(id);
+    if (!waiters) return;
+    pasteWaitersRef.current.delete(id);
+    for (const done of waiters) done(enabled);
+  }, []);
+
   useEffect(() => {
     // `unlisten` resolves later, so under StrictMode the first listener can outlive its effect.
     let disposed = false;
@@ -82,9 +114,20 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
       if (disposed || closedRef.current.has(payload.terminalId)) return;
       if (payload.kind === 'output') {
         output.append(payload.terminalId, payload.data);
+        outputSeenRef.current.add(payload.terminalId);
+        resolveOutputWaiters(payload.terminalId);
+        const onIdx = payload.data.lastIndexOf(BRACKETED_PASTE_ON);
+        const offIdx = payload.data.lastIndexOf(BRACKETED_PASTE_OFF);
+        if (onIdx !== -1 || offIdx !== -1) {
+          const enabled = onIdx > offIdx;
+          bracketedPasteRef.current.set(payload.terminalId, enabled);
+          if (enabled) resolvePasteWaiters(payload.terminalId, true);
+        }
         return;
       }
       exitedRef.current.add(payload.terminalId);
+      resolveOutputWaiters(payload.terminalId);
+      resolvePasteWaiters(payload.terminalId, false);
       if (tabsRef.current.some((tab) => tab.id === payload.terminalId)) {
         commit(
           tabsRef.current.map((tab) => (tab.id === payload.terminalId ? { ...tab, status: 'exited' } : tab)),
@@ -95,7 +138,7 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
       disposed = true;
       void unlisten.then((stop) => stop());
     };
-  }, [output, commit]);
+  }, [output, commit, resolveOutputWaiters, resolvePasteWaiters]);
 
   const canonicalFolder = useCallback((path: string) => {
     const normalized = normalizePath(path);
@@ -127,12 +170,16 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
     (id: string) => {
       closedRef.current.add(id);
       exitedRef.current.delete(id);
+      outputSeenRef.current.delete(id);
+      bracketedPasteRef.current.delete(id);
+      resolveOutputWaiters(id);
+      resolvePasteWaiters(id, false);
       output.forget(id);
       commit(tabsRef.current.filter((tab) => tab.id !== id));
       // The shell may be ended even when this fails, so the tab goes either way.
       void invoke('workspace_terminal_close', { id }).catch(() => {});
     },
-    [output, commit],
+    [output, commit, resolveOutputWaiters, resolvePasteWaiters],
   );
 
   const closeFolder = useCallback(
@@ -152,6 +199,73 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
     [tabs, canonicalFolder],
   );
 
+  const selectTab = useCallback(
+    (path: string, tabId: string) => {
+      const folder = canonicalFolder(path);
+      activeByFolderRef.current = { ...activeByFolderRef.current, [folder]: tabId };
+      setActiveByFolder((current) => (current[folder] === tabId ? current : { ...current, [folder]: tabId }));
+    },
+    [canonicalFolder],
+  );
+
+  const activeTabFor = useCallback(
+    (path: string) => {
+      const folder = canonicalFolder(path);
+      const inFolder = tabs.filter((tab) => tab.folderPath === folder);
+      if (inFolder.length === 0) return undefined;
+      const wantedId = activeByFolder[folder] ?? activeByFolderRef.current[folder];
+      return (wantedId ? inFolder.find((tab) => tab.id === wantedId) : undefined) ?? inFolder[inFolder.length - 1];
+    },
+    [activeByFolder, canonicalFolder, tabs],
+  );
+
+  const hasBracketedPaste = useCallback((id: string) => bracketedPasteRef.current.get(id) === true, []);
+
+  const waitForOutput = useCallback((id: string, timeoutMs: number): Promise<void> => {
+    if (outputSeenRef.current.has(id) || closedRef.current.has(id) || exitedRef.current.has(id)) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        outputWaitersRef.current.get(id)?.delete(finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      let set = outputWaitersRef.current.get(id);
+      if (!set) {
+        set = new Set();
+        outputWaitersRef.current.set(id, set);
+      }
+      set.add(finish);
+    });
+  }, []);
+
+  const waitForBracketedPaste = useCallback((id: string, timeoutMs: number): Promise<boolean> => {
+    if (bracketedPasteRef.current.get(id) === true) return Promise.resolve(true);
+    if (closedRef.current.has(id) || exitedRef.current.has(id)) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (enabled: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        pasteWaitersRef.current.get(id)?.delete(finish);
+        resolve(enabled);
+      };
+      const timer = setTimeout(() => finish(bracketedPasteRef.current.get(id) === true), timeoutMs);
+      let set = pasteWaitersRef.current.get(id);
+      if (!set) {
+        set = new Set();
+        pasteWaitersRef.current.set(id, set);
+      }
+      set.add(finish);
+    });
+  }, []);
+
   const send = useCallback((id: string, data: string) => {
     void invoke('send_input', { sessionId: id, data }).catch(() => {});
   }, []);
@@ -163,7 +277,35 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
   const liveCount = useMemo(() => tabs.filter((tab) => tab.status === 'live').length, [tabs]);
 
   return useMemo(
-    () => ({ output, tabsFor, liveCount, open, close, closeFolder, send, resize }),
-    [output, tabsFor, liveCount, open, close, closeFolder, send, resize],
+    () => ({
+      output,
+      tabsFor,
+      activeTabFor,
+      selectTab,
+      hasBracketedPaste,
+      waitForOutput,
+      waitForBracketedPaste,
+      liveCount,
+      open,
+      close,
+      closeFolder,
+      send,
+      resize,
+    }),
+    [
+      output,
+      tabsFor,
+      activeTabFor,
+      selectTab,
+      hasBracketedPaste,
+      waitForOutput,
+      waitForBracketedPaste,
+      liveCount,
+      open,
+      close,
+      closeFolder,
+      send,
+      resize,
+    ],
   );
 }

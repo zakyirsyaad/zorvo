@@ -4,6 +4,10 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Added
+
+- **Run shell commands from chat and let agents read the Terminal.** Single-line shell code blocks (`bash`, `sh`, `zsh`, `shell`, `console`) render as a compact bar with a **Run in terminal** (`▷`) button, and multi-line blocks get a safe **Paste in terminal** action (bracketed paste without auto-executing, or clipboard fallback on older shells). Clicking `▷` opens the Inspector's Terminal tab (reusing an idle shell or opening a fresh tab when a foreground process is running) and reveals a **Show terminal** (`>_`) button to jump back anytime. Coordinator agents also get `read_terminal` to inspect ANSI-stripped, secret-redacted output from workspace terminals in the session's folder.
+
 ### Fixed
 
 - **Pull request checks stop getting stuck on "running".** While an open pull request in the active folder has running checks, Zorvo polls every 10 s as long as the window is visible (even when unfocused), refreshes on visibility return, prioritizes the active folder first, and no longer drops interval ticks on timer jitter.

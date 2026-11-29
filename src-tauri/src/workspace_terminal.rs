@@ -234,3 +234,35 @@ pub fn workspace_terminal_close(
 ) -> Result<(), String> {
     close(&pty, &id)
 }
+
+/// Whether a workspace shell currently has a foreground job running.
+pub fn is_busy(manager: &PtySessionManager, id: &str) -> Result<bool, String> {
+    if !is_workspace_terminal_id(id) {
+        return Err("That is not a workspace terminal".to_string());
+    }
+    Ok(manager.has_foreground_process(id))
+}
+
+/// Whether a workspace shell currently has a foreground process running.
+#[tauri::command]
+pub fn workspace_terminal_is_busy(
+    pty: State<'_, PtySessionManager>,
+    id: String,
+) -> Result<bool, String> {
+    is_busy(&pty, &id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_busy_rejects_non_workspace_ids() {
+        let manager = PtySessionManager::default_manager();
+        assert_eq!(
+            is_busy(&manager, "signin-1"),
+            Err("That is not a workspace terminal".to_string())
+        );
+        assert_eq!(is_busy(&manager, "shell-999"), Ok(true));
+    }
+}

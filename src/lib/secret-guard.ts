@@ -14,11 +14,6 @@ export interface SecretMatch {
   preview: string;
 }
 
-interface Candidate extends SecretMatch {
-  index: number;
-  length: number;
-}
-
 const BULLETS = "••••••••";
 
 /** The canvas mask: 4 + bullets + 4, and 2 + bullets + 2 for a match under 16 characters. */
@@ -81,11 +76,18 @@ function looksLikeSecret(value: string): boolean {
   );
 }
 
-/** Every secret-looking value in `text`, with the attached file's path or `null` for the message. */
-export function scanSecretText(text: string, file: string | null = null): SecretMatch[] {
-  const candidates: Candidate[] = [];
-  const add = (index: number, length: number, kind: string, preview: string) => {
-    candidates.push({ kind, file, line: lineOf(text, index), preview, index, length });
+export interface SecretSpan {
+  start: number;
+  end: number;
+  kind: string;
+  preview: string;
+}
+
+/** Byte/code-unit spans of every secret-looking value in `text`, sorted by start offset. */
+export function findSecretSpans(text: string): SecretSpan[] {
+  const candidates: SecretSpan[] = [];
+  const add = (start: number, length: number, kind: string, preview: string) => {
+    candidates.push({ start, end: start + length, kind, preview });
   };
 
   for (const match of text.matchAll(/-----BEGIN ((?:PGP |[A-Z0-9]+ )?PRIVATE KEY(?: BLOCK)?)-----/g)) {
@@ -113,20 +115,27 @@ export function scanSecretText(text: string, file: string | null = null): Secret
     add(match.index ?? 0, value.length, "Slack token", maskSecret(value));
   }
 
-  const specific = [...candidates].sort((left, right) => left.index - right.index);
+  const specific = [...candidates].sort((left, right) => left.start - right.start);
   const envPattern =
     /^[ \t]*(?:export[ \t]+)?((?:[A-Za-z_][A-Za-z0-9_]*)?(?:KEY|SECRET|TOKEN|PASSWORD))[ \t]*=[ \t]*(?:"([^"\n]{16,})"|'([^'\n]{16,})'|([^\s#]{16,}))/gim;
   for (const match of text.matchAll(envPattern)) {
     const value = match[2] ?? match[3] ?? match[4] ?? "";
     if (value.length < 16 || isExpressionValue(value) || entropyBitsPerChar(value) < 3.5) continue;
-    const index = (match.index ?? 0) + match[0].lastIndexOf(value);
-    const overlaps = specific.some(
-      (found) => index < found.index + found.length && found.index < index + value.length,
-    );
-    if (!overlaps) add(index, value.length, envKind(match[1]), maskSecret(value));
+    const start = (match.index ?? 0) + match[0].lastIndexOf(value);
+    const end = start + value.length;
+    const overlaps = specific.some((found) => start < found.end && found.start < end);
+    if (!overlaps) add(start, value.length, envKind(match[1]), maskSecret(value));
   }
 
-  return candidates
-    .sort((left, right) => left.index - right.index)
-    .map(({ index: _index, length: _length, ...match }) => match);
+  return candidates.sort((left, right) => left.start - right.start);
+}
+
+/** Every secret-looking value in `text`, with the attached file's path or `null` for the message. */
+export function scanSecretText(text: string, file: string | null = null): SecretMatch[] {
+  return findSecretSpans(text).map(({ start, kind, preview }) => ({
+    kind,
+    file,
+    line: lineOf(text, start),
+    preview,
+  }));
 }

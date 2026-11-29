@@ -92,6 +92,8 @@ export interface AgentToolsDeps {
   onNotice?: (message: string) => void;
   /** An agent showed a page: the window decides whether anything opens. */
   onArtifactShown: (sessionId: string, shown: ShownArtifact | { kind: 'canvas' | 'motion' | 'video' | 'design-system'; key: string }) => void;
+  /** Reads a workspace terminal tab scoped to the calling session's `cwd`. */
+  readTerminal?: (cwd: string, args: { terminal?: string; lines?: number }) => { ok: boolean; text: string };
 }
 
 /** A `start_worker`, `send` or `start_session` call that waits for the user's answer on a card. */
@@ -806,6 +808,17 @@ export function useAgentTools(deps: AgentToolsDeps): {
         }
         if (call.tool === 'wrap_up') {
           handleWrapUp(session, call);
+          return;
+        }
+        if (call.tool === 'read_terminal') {
+          const args = (call.args as Record<string, unknown> | null) ?? {};
+          const terminal = typeof args.terminal === 'string' ? args.terminal : undefined;
+          const lines = typeof args.lines === 'number' ? args.lines : undefined;
+          const result = latest.current.readTerminal?.(session.cwd, {
+            ...(terminal !== undefined ? { terminal } : {}),
+            ...(lines !== undefined ? { lines } : {}),
+          });
+          respond(call.callId, result?.ok ?? false, result?.text ?? 'Terminal reading is not available in this window.');
           return;
         }
         respond(call.callId, false, FAILED);

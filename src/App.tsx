@@ -112,8 +112,10 @@ import { useWorkspaceDetails } from "./hooks/useWorkspaceDetails";
 import { useBranchPicker } from "./hooks/useBranchPicker";
 import { usePopoutHost } from "./hooks/usePopoutHost";
 import { useSessionActions } from "./hooks/useSessionActions";
-import { useWorkspaceTerminals } from "./hooks/useWorkspaceTerminals";
+import { useWorkspaceTerminals, type WorkspaceTerminals } from "./hooks/useWorkspaceTerminals";
 import { useTerminalDrawer } from "./hooks/useTerminalDrawer";
+import { useTerminalRunHandler } from "./hooks/useTerminalRunHandler";
+import { readFolderTerminal } from "./lib/terminal-read";
 import { useDraftSessionList } from "./hooks/useDraftSessionList";
 import { useSessionFork } from "./hooks/useSessionFork";
 import { useOutsideTeeConfirm } from "./hooks/useOutsideTeeConfirm";
@@ -834,6 +836,7 @@ export default function App() {
     // Not opened in this run: read what was saved, then what arrived since.
     return savedThenLive(await loadTranscript(sessionId), live);
   };
+  const terminalsRef = useRef<WorkspaceTerminals | null>(null);
   const agentTools = useAgentTools({
     sessions,
     // Only the agents the user has in use, as the @ list and the dialog offer: an agent
@@ -874,6 +877,11 @@ export default function App() {
     stateOf: (sessionId) =>
       isSessionWaiting(sessionId) ? "needs-answer" : isSessionBusy(sessionId) ? "working" : "idle",
     stopTurn: (sessionId) => handleInterrupt(sessionId),
+    readTerminal: (cwd, args) => {
+      const terms = terminalsRef.current;
+      if (!terms) return { ok: false, text: "Terminal reading is not available in this window." };
+      return readFolderTerminal(terms.tabsFor(cwd), terms.activeTabFor(cwd), (id) => terms.output.snapshot(id), args);
+    },
   });
   const computerUse = useComputerUse({
     agentNameOf: (sessionId) => {
@@ -1099,7 +1107,17 @@ export default function App() {
   );
 
   const terminals = useWorkspaceTerminals(setNotice);
+  useEffect(() => {
+    terminalsRef.current = terminals;
+  }, [terminals]);
   const terminalDrawer = useTerminalDrawer(filesFolder?.path, terminals);
+  useTerminalRunHandler({
+    folderPath: filesFolder?.path,
+    terminals,
+    openTerminalTab: () => inspector.show("terminal"),
+    startFirstShell: (path) => terminalDrawer.startShell(path),
+    onNotice: setNotice,
+  });
 
   const sessionActions = useSessionActions({
     sessions,

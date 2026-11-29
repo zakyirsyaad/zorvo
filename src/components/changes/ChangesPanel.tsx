@@ -217,6 +217,7 @@ export function ChangesPanel({
 }: ChangesPanelProps) {
   // Files left out of the commit; any new change is included by default.
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
+  const [fileFilter, setFileFilter] = useState("");
   const [openPath, setOpenPath] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [commit, setCommit] = useState<CommitState>({ status: "idle" });
@@ -349,8 +350,41 @@ export function ChangesPanel({
             <RefreshCw size={14} />
           </IconButton>
         </div>
+        {list.length > 1 && (
+          <div className="flex items-center justify-between gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-caption text-fg-muted hover:text-fg">
+              <input
+                type="checkbox"
+                checked={chosen.length === list.length}
+                onChange={() =>
+                  setExcluded(chosen.length === list.length ? new Set(list.map((c) => c.path)) : new Set())
+                }
+                className="focus-ring accent-fg"
+              />
+              <span>{chosen.length === list.length ? "Deselect all" : "Select all"}</span>
+            </label>
+            {list.length > 3 && (
+              <input
+                type="search"
+                value={fileFilter}
+                onChange={(e) => setFileFilter(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && fileFilter) {
+                    e.preventDefault();
+                    setFileFilter("");
+                  }
+                }}
+                aria-label="Filter changed files"
+                placeholder="Filter files…"
+                className="h-6.5 w-36 rounded-md border border-border bg-ground px-2 text-caption text-fg placeholder-fg-subtle focus-ring"
+              />
+            )}
+          </div>
+        )}
         <ul aria-label={`Changes in ${rootName}`} className="flex flex-col gap-2.5">
-          {list.map((change) => {
+          {list
+            .filter((change) => !fileFilter.trim() || change.path.toLowerCase().includes(fileFilter.trim().toLowerCase()))
+            .map((change) => {
             const fileReview = fileReviewFor(change.path);
             return (
             <ChangeCard
@@ -405,6 +439,12 @@ export function ChangesPanel({
             id={messageId}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && canCommit) {
+                e.preventDefault();
+                void handleCommit();
+              }
+            }}
             rows={2}
             placeholder="Commit message"
             className="w-full resize-none rounded-lg border border-border-strong bg-ground px-2.5 py-2 text-ui text-fg placeholder-fg-subtle focus-ring"

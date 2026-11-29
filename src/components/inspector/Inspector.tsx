@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
+import { Popover, PopoverList, PopoverOption } from "../ui/Popover";
 import { Tabs, tabIds, type TabItem } from "../ui/Tabs";
 import { useLatest } from "../../hooks/useLatest";
 import { INSPECTOR_WIDTH, maxResizeWidth, minInspectorWidth, shownInspectorWidth, type InspectorTab } from "../../lib/inspector";
@@ -46,6 +47,7 @@ export function Inspector({ tab, tabs, width, counts, isViewingFile = false, max
   const stopDragRef = useRef<() => void>(() => {});
   // The edge shows its line and grip while it is dragged, as well as on hover.
   const [isDragging, setIsDragging] = useState(false);
+  const [tabsMenuOpen, setTabsMenuOpen] = useState(false);
 
   // A drag in progress ends with the inspector.
   useEffect(() => () => stopDragRef.current(), []);
@@ -147,7 +149,48 @@ export function Inspector({ tab, tabs, width, counts, isViewingFile = false, max
             // The strip scrolls when the tabs do not fit, without a bar drawn over their names.
             className="min-w-0 self-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           />
-          <div className="flex items-center">
+          <div className="flex shrink-0 items-center gap-0.5 pl-1">
+            {items.length > 4 && (
+              <Popover
+                isOpen={tabsMenuOpen}
+                onClose={() => setTabsMenuOpen(false)}
+                label="All inspector tabs"
+                role="menu"
+                side="bottom"
+                align="end"
+                className="w-44"
+                trigger={
+                  <IconButton
+                    label="All inspector tabs"
+                    size="sm"
+                    aria-haspopup="menu"
+                    aria-expanded={tabsMenuOpen}
+                    onClick={() => setTabsMenuOpen((open) => !open)}
+                  >
+                    <ChevronDown size={14} />
+                  </IconButton>
+                }
+              >
+                <PopoverList label="All inspector tabs">
+                  {items.map((item) => (
+                    <PopoverOption
+                      key={item.id}
+                      selected={item.id === tab}
+                      onSelect={() => {
+                        onSelect(item.id);
+                        setTabsMenuOpen(false);
+                      }}
+                    >
+                      <span className="flex-1 truncate">{item.label}</span>
+                      {item.count !== undefined && item.count > 0 && (
+                        <span className="text-caption text-fg-muted">{item.count}</span>
+                      )}
+                      {item.id === tab && <Check size={12} aria-hidden="true" className="shrink-0 text-fg" />}
+                    </PopoverOption>
+                  ))}
+                </PopoverList>
+              </Popover>
+            )}
             <IconButton label="Close inspector" size="sm" onClick={onClose}>
               <X size={14} />
             </IconButton>

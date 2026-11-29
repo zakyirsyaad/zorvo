@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { SEGMENTED_TRACK, segmentedItem } from "./segmented-style";
 
 export interface TabItem<T extends string> {
@@ -29,6 +29,10 @@ export function tabIds(prefix: string, id: string): { tab: string; panel: string
 /** A tab strip: a click or Left/Right (wrapping), Home and End pick a tab and focus it. */
 export function Tabs<T extends string>({ tabs, selected, onSelect, label, idPrefix, className, itemPadding }: TabsProps<T>) {
   const refs = useRef(new Map<T, HTMLButtonElement>());
+
+  useEffect(() => {
+    refs.current.get(selected)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [selected]);
 
   const pick = (index: number) => {
     const next = tabs[(index + tabs.length) % tabs.length].id;

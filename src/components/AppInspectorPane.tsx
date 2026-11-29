@@ -145,7 +145,13 @@ export function AppInspectorPane({
       isExpanded={isBrowserExpanded}
       counts={{
         changes: inspector.changes.changes?.length,
-        artifacts: sessionArtifacts.length + createdFiles.length || undefined,
+        artifacts:
+          sessionArtifacts.length +
+            createdFiles.length +
+            (sessionCanvases?.length ?? 0) +
+            (sessionMotions?.length ?? 0) +
+            (sessionVideos?.length ?? 0) +
+            (sessionDesignSystems?.length ?? 0) || undefined,
         tasks: taskTabs.tabs.length || undefined,
       }}
       isViewingFile={inspectorTab === 'files' && inspector.viewedFile !== null}

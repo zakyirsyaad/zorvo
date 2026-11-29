@@ -55,11 +55,11 @@ export function ArtifactCardRow({ card, state, onOpen }: ArtifactCardRowProps) {
   const detail = detailOf(card);
   const openLabel = openLabelOf(card);
   return (
-    <div data-artifact-card="" className="flex items-center gap-3 rounded-panel border border-border bg-surface-2 py-2.5 pr-2.5 pl-3">
+    <div data-artifact-card="" className="mt-2.5 flex items-center gap-2.5 rounded-lg border border-border bg-chip py-2 pr-2 pl-3">
       <ArtifactMark kind={markOf(card)} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className={`truncate text-ui ${isRemoved ? "text-fg-muted" : "font-medium text-fg"}`}>{card.title}</span>
-        <span className="text-caption text-fg-subtle">{detail}</span>
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className={`truncate text-ui-sm ${isRemoved ? "text-fg-muted" : "font-medium text-fg"}`}>{card.title}</span>
+        <span className="shrink-0 text-caption text-fg-subtle">{detail}</span>
       </span>
       {isRemoved ? (
         <span className="shrink-0 pr-1.5 text-ui-sm text-fg-subtle">Removed</span>

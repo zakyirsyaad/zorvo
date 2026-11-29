@@ -1,5 +1,5 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowUp, KeyRound, Paperclip, Repeat, ShieldAlert, Square } from "lucide-react";
+import { ArrowUp, KeyRound, ListPlus, Paperclip, Repeat, ShieldAlert, Square } from "lucide-react";
 import { CompareModelStatus } from "./composer/CompareModelStatus";
 import type { CompareModelControl } from "../lib/compare-models";
 import { AgentTile } from "./ui/AgentTile";
@@ -467,6 +467,7 @@ export function ComposerDock({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (handleMenuKey(e)) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -855,7 +856,7 @@ export function ComposerDock({
                     onClick={handleSend}
                     disabled={!canSend}
                   >
-                    <ArrowUp size={14} />
+                    <ListPlus size={14} />
                   </IconButton>
                 );
               }

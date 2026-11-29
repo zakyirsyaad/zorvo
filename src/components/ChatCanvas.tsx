@@ -380,9 +380,12 @@ export function ChatCanvas({
           title="Jump to the newest message"
           onClick={stickToBottom.scrollToBottom}
           // Round and raised, since it floats over the messages; none of IconButton's sizes is one to aim at over text.
-          className="focus-ring absolute bottom-4 left-1/2 z-10 flex size-9 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-border bg-surface-2 text-fg-secondary shadow-popover transition-colors hover:bg-surface-hover hover:text-fg active:bg-surface-3 motion-safe:animate-appear"
+          className={`focus-ring absolute bottom-4 left-1/2 z-10 flex h-9 -translate-x-1/2 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-surface-2 text-caption font-medium text-fg-secondary shadow-popover transition-colors hover:bg-surface-hover hover:text-fg active:bg-surface-3 motion-safe:animate-appear ${
+            isTurnOpen ? "px-3.5" : "w-9"
+          }`}
         >
-          <ArrowDown size={16} aria-hidden="true" />
+          <ArrowDown size={15} aria-hidden="true" />
+          {isTurnOpen && <span>New reply</span>}
         </button>
       )}
     </div>

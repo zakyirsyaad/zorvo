@@ -291,14 +291,15 @@ describe("Navigation and Layout Components", () => {
       );
       const plus = screen.getByRole("button", { name: "New session in titan-investment" });
       const actions = plus.closest("[data-testid='folder-actions']") as HTMLElement;
-      expect(actions.className).toContain("group-hover:opacity-100");
-      expect(actions.className).toContain("group-focus-within:opacity-100");
+      expect(actions.className).toContain("w-0");
+      expect(actions.className).toContain("group-hover:w-auto");
+      expect(actions.className).toContain("group-focus-within:w-auto");
       // Its agent menu stays visible while it is open, wherever the pointer goes.
-      expect(actions.className).toContain("has-[[role=menu]]:opacity-100");
+      expect(actions.className).toContain("has-[[role=menu]]:w-auto");
       // Open, the fold chevron sits after the +, at the header's right end.
       const header = screen.getByRole("button", { name: "titan-investment" }).parentElement as HTMLElement;
       const chevron = header.querySelector("[data-chevron]") as Element;
-      expect(chevron.getAttribute("class")).toContain("group-hover:opacity-100");
+      expect(chevron.getAttribute("class")).toContain("group-hover:w-auto");
       expect(plus.compareDocumentPosition(chevron) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(header.querySelector(".lucide-folder")).not.toBeNull();
     });

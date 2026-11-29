@@ -220,7 +220,7 @@ describe("comparing agents in the composer", () => {
       fireEvent.click(screen.getByRole("option", { name: "Kimi CLI" }));
     });
 
-    expect(screen.getByRole("button", { name: "Kimi CLI", pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All agents" })).toHaveTextContent("Kimi CLI");
     expect(screen.queryByText(QUOTA_NOTE)).toBeNull();
   });
 
@@ -229,11 +229,11 @@ describe("comparing agents in the composer", () => {
     await openAgentMenu();
     await tick("Qwen Code");
     await tick("Claude Code");
-    expect(screen.getByRole("button", { name: "Qwen Code", pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All agents" })).toHaveTextContent("Qwen Code");
 
     await chooseFolder("titan-investment");
 
-    expect(await screen.findByRole("button", { name: "Qwen Code", pressed: true })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "All agents" })).toHaveTextContent("Qwen Code"));
     await openAgentMenu();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
@@ -248,7 +248,7 @@ describe("comparing agents in the composer", () => {
     await waitFor(() => expect(screen.queryByText(QUOTA_NOTE)).toBeNull());
     await chooseFolder("zorvo");
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Claude Code", pressed: true })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "All agents" })).toHaveTextContent("Claude Code"));
     expect(screen.queryByText(QUOTA_NOTE)).toBeNull();
   });
 
@@ -345,7 +345,7 @@ describe("comparing agents in the composer", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("option", { name: "Qwen Code" }));
     });
-    expect(screen.getByRole("button", { name: "Qwen Code", pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All agents" })).toHaveTextContent("Qwen Code");
   });
 });
 

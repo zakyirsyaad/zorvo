@@ -32,7 +32,7 @@ export function NewSessionAbove({ unavailableReason }: { unavailableReason?: str
 export function NewSessionBelow({ sessionList }: { sessionList?: ReactNode }) {
   return (
     <div className={`flex-1 overflow-y-auto px-6 pb-6 ${sessionList ? "min-h-40" : "min-h-0"}`}>
-      {sessionList && <div className="mx-auto mt-8 w-full max-w-draft">{sessionList}</div>}
+      {sessionList && <div className="mx-auto mt-4 w-full max-w-draft">{sessionList}</div>}
     </div>
   );
 }

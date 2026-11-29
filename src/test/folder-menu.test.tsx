@@ -187,8 +187,39 @@ describe("Sidebar folder right-click menu", () => {
 
     fireEvent.contextMenu(header);
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove project" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm removing agent-desktop" }));
+    expect(screen.getByRole("dialog", { name: "Remove agent-desktop from Zorvo?" })).toBeTruthy();
+    expect(onRemoveFolder).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete 1 session" }));
     expect(onRemoveFolder).toHaveBeenCalledWith("/tmp/agent-desktop");
+  });
+
+  it("shows active, pinned, and archived counts in RemoveProjectDialog and cancels on Escape", () => {
+    const onRemoveFolder = vi.fn();
+    render(
+      <Sidebar
+        workspaces={[{ name: "agent-desktop", path: "/tmp/agent-desktop" }]}
+        sessions={[
+          makeSession({ id: "s-1" }),
+          makeSession({ id: "s-2", pinned: true }),
+          makeSession({ id: "s-3", archivedAt: 600 }),
+        ]}
+        agents={[claudeProfile]}
+        onNewSession={vi.fn()}
+        onSelectSession={vi.fn()}
+        onRemoveFolder={onRemoveFolder}
+      />,
+    );
+
+    fireEvent.contextMenu(screen.getByRole("button", { name: "agent-desktop" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove project" }));
+    expect(screen.getByText("1 active")).toBeTruthy();
+    expect(screen.getByText("1 pinned")).toBeTruthy();
+    expect(screen.getByText("1 archived")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete 3 sessions" })).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onRemoveFolder).not.toHaveBeenCalled();
   });
 
   it("hides Remove project and Archive all sessions while a session in the folder is busy", () => {

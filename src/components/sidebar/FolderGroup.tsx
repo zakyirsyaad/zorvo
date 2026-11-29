@@ -2,7 +2,14 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, Folder } from "lucide-react";
 import type { AgentProfile } from "../../types";
 import type { SessionGroup } from "../../lib/session-helpers";
-import { folderSummary, REVEAL_ON_ROW, sessionsIn, type FolderSummary } from "../../lib/sidebar-status";
+import { folderSummary, sessionsIn, type FolderSummary } from "../../lib/sidebar-status";
+
+const SHOW_FOLDER_ACTIONS =
+  "w-0 overflow-hidden " +
+  "group-hover:w-auto group-hover:overflow-visible " +
+  "group-focus-within:w-auto group-focus-within:overflow-visible " +
+  "has-[[role=menu]]:w-auto has-[[role=menu]]:overflow-visible " +
+  "has-[[data-confirm]]:w-auto has-[[data-confirm]]:overflow-visible";
 import { FolderMenu } from "./FolderMenu";
 import { NewSessionMenu } from "./NewSessionMenu";
 import { SessionTree, type SessionListContext } from "./SessionList";
@@ -27,6 +34,7 @@ export interface FolderGroupProps {
   onRemoveFolder?: (path: string) => void;
   hasIdleSessions?: boolean;
   hasBusySessions?: boolean;
+  skipInlineRemoveConfirm?: boolean;
 }
 
 const SUMMARY_STYLE: Record<FolderSummary["tone"], { dot?: string; text: string }> = {
@@ -73,6 +81,7 @@ export function FolderGroup({
   onRemoveFolder,
   hasIdleSessions = false,
   hasBusySessions = false,
+  skipInlineRemoveConfirm = false,
 }: FolderGroupProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const isOpen = isForcedOpen || !isFolded;
@@ -121,7 +130,7 @@ export function FolderGroup({
         {(onNewSessionIn || hasMenu) && (
           <span
             data-testid="folder-actions"
-            className={`flex shrink-0 items-center gap-0.5 ${REVEAL_ON_ROW} has-[[data-confirm]]:opacity-100 has-[[data-confirm]]:pointer-events-auto`}
+            className={`flex shrink-0 items-center gap-0.5 ${SHOW_FOLDER_ACTIONS}`}
           >
             {onNewSessionIn && (
               <NewSessionMenu
@@ -143,6 +152,7 @@ export function FolderGroup({
                 onToggle={!isForcedOpen ? onToggle : undefined}
                 onArchiveAll={onArchiveAll}
                 onRemove={onRemove}
+                skipInlineConfirm={skipInlineRemoveConfirm}
               />
             )}
           </span>
@@ -155,7 +165,7 @@ export function FolderGroup({
             aria-hidden="true"
             data-chevron=""
             onClick={onToggle}
-            className={`flex size-5.5 shrink-0 items-center justify-center rounded text-fg-subtle hover:text-fg-secondary ${REVEAL_ON_ROW}`}
+            className={`flex h-5.5 shrink-0 items-center justify-center rounded text-fg-subtle hover:text-fg-secondary ${SHOW_FOLDER_ACTIONS} group-hover:w-5.5 group-focus-within:w-5.5 has-[[role=menu]]:w-5.5`}
           >
             <ChevronDown size={12} />
           </button>

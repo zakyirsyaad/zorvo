@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Check, Plus } from "lucide-react";
 import { AgentTile } from "../ui/AgentTile";
 import { Popover, PopoverHeader } from "../ui/Popover";
@@ -20,6 +20,14 @@ export interface AgentMultiPickerProps {
   onPick: (agentId: string) => void;
   /** False where there is no repository: no checkboxes, a name picks the one agent. */
   canTick?: boolean;
+  /** Optional custom trigger content inside the "All agents" button (defaults to a `+` icon). */
+  triggerContent?: ReactNode;
+  /** Optional alignment override for the popover panel (defaults to `end`). */
+  align?: "start" | "end";
+  /** Optional className override for the trigger button. */
+  triggerClassName?: string;
+  /** Disabled reason when the picker cannot be opened (e.g. Private mode locks the agent). */
+  disabledReason?: string;
 }
 
 const LIMIT_REASON = `You can compare up to ${MAX_COMPARE_AGENTS} agents.`;
@@ -59,7 +67,20 @@ function statusOf(option: AgentChoice): { word: string; tone: StatusTone } | und
  * a checkbox ticks it for a compare run. Each row shows the agent's tile and whether it is ready; the arrow keys
  * move between the buttons.
  */
-export function AgentMultiPicker({ options, selected, isOpen, onToggle, onClose = onToggle, onChange, onPick, canTick = true }: AgentMultiPickerProps) {
+export function AgentMultiPicker({
+  options,
+  selected,
+  isOpen,
+  onToggle,
+  onClose = onToggle,
+  onChange,
+  onPick,
+  canTick = true,
+  triggerContent,
+  align = "end",
+  triggerClassName,
+  disabledReason,
+}: AgentMultiPickerProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const isFull = selected.length >= MAX_COMPARE_AGENTS;
   // The only agent needs an install or a sign-in: its own panel comes before any compare.
@@ -77,25 +98,29 @@ export function AgentMultiPicker({ options, selected, isOpen, onToggle, onClose 
 
   return (
     <Popover
-      isOpen={isOpen}
+      isOpen={isOpen && !disabledReason}
       onClose={onClose}
       label="Choose agents"
       role="dialog"
       side="bottom"
-      align="end"
+      align={align}
       className="w-95"
       wrapperClassName="min-w-0 max-w-full"
       trigger={
         <button
           type="button"
           aria-label="All agents"
-          title="All agents"
+          title={disabledReason ?? "All agents"}
           aria-haspopup="dialog"
-          aria-expanded={isOpen}
+          aria-expanded={isOpen && !disabledReason}
+          disabled={Boolean(disabledReason)}
           onClick={onToggle}
-          className="focus-ring flex size-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg aria-expanded:bg-surface-hover aria-expanded:text-fg"
+          className={
+            triggerClassName ??
+            "focus-ring flex size-7 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg aria-expanded:bg-surface-hover aria-expanded:text-fg disabled:cursor-not-allowed disabled:opacity-45"
+          }
         >
-          <Plus size={14} aria-hidden="true" />
+          {triggerContent ?? <Plus size={14} aria-hidden="true" />}
         </button>
       }
     >

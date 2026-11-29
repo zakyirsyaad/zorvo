@@ -134,7 +134,7 @@ export function Inspector({ tab, tabs, width, counts, isViewingFile = false, max
           className="absolute top-1/2 left-0.5 -mt-[18px] h-9 w-2.5 rounded-[5px] bg-border-strong opacity-0 transition-opacity group-hover:opacity-100 group-data-[dragging]:opacity-100"
         />
       </div>}
-      <div data-sheet="inspector" className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel border border-border bg-sheet">
+      <div data-sheet="inspector" className="flex min-w-0 flex-1 flex-col overflow-hidden border-l border-border bg-sheet">
         <div className="flex h-12 shrink-0 items-stretch justify-between border-b border-border pr-2 pl-3">
           {/* Five tabs need about 370px: tighter tabs fit the default width, and a narrower track scrolls, so no tab is cut. */}
           <Tabs

@@ -763,16 +763,19 @@ export function ComposerDock({
             )}
 
             {folder && (
-              <DraftChips
-                className="contents"
-                folder={folder}
-                isOpen={(name) => openDropdown === name}
-                onToggle={toggle}
-                onClose={closeDropdown}
-              >
-                {privateDraft?.chip && <PrivateChip {...privateDraft.chip} />}
-                {privateDraft?.sessionLimit && <PrivateSessionLimitMenu {...privateDraft.sessionLimit} />}
-              </DraftChips>
+              <>
+                <DraftChips
+                  className="contents"
+                  folder={folder}
+                  isOpen={(name) => openDropdown === name}
+                  onToggle={toggle}
+                  onClose={closeDropdown}
+                >
+                  {privateDraft?.chip && <PrivateChip {...privateDraft.chip} />}
+                  {privateDraft?.sessionLimit && <PrivateSessionLimitMenu {...privateDraft.sessionLimit} />}
+                </DraftChips>
+                <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-border" />
+              </>
             )}
 
             {agentPicker && !agents && (

@@ -45,11 +45,12 @@ describe("the inspector's frame as drawn", () => {
     expect(screen.getByRole("tablist", { name: "Inspector" })).toHaveClass("self-center");
   });
 
-  it("draws a sheet inside a frame with the resize handle outside the clip", () => {
+  it("draws a flush sheet with a hairline divider and keeps the resize handle outside the clip", () => {
     renderInspector();
     const region = screen.getByRole("region", { name: "Inspector" });
     const sheet = region.querySelector('[data-sheet="inspector"]') as HTMLElement;
-    expect(sheet).toHaveClass("rounded-panel", "border", "border-border", "bg-sheet", "overflow-hidden");
+    expect(sheet).toHaveClass("border-l", "border-border", "bg-sheet", "overflow-hidden");
+    expect(sheet).not.toHaveClass("rounded-panel");
     expect(region).not.toHaveClass("border-l", "bg-surface-1", "overflow-hidden");
     const handle = screen.getByRole("separator", { name: "Resize inspector" });
     expect(sheet.contains(handle)).toBe(false);

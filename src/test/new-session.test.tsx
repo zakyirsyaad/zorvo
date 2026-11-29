@@ -128,7 +128,7 @@ describe("Starting a new session", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("option", { name: "Qwen Code" }));
     });
-    expect(screen.getByRole("button", { name: "Qwen Code", pressed: true })).toBeDefined();
+    expect(screen.getByRole("button", { name: "All agents" }).textContent).toContain("Qwen Code");
 
     await act(async () => {
       fireEvent.click(within(screen.getByRole("complementary")).getByText("Old work"));
@@ -137,8 +137,8 @@ describe("Starting a new session", () => {
       fireEvent.click(screen.getByRole("button", { name: "New session" }));
     });
 
-    expect(screen.getByRole("button", { name: "Claude Code", pressed: true })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Qwen Code", pressed: true })).toBeNull();
+    expect(screen.getByRole("button", { name: "All agents" }).textContent).toContain("Claude Code");
+    expect(screen.getByRole("button", { name: "All agents" }).textContent).not.toContain("Qwen Code");
   });
 
   it("starts the agent in the workspace's absolute path, not its display name", async () => {
@@ -297,7 +297,7 @@ describe("Starting a new session", () => {
     await act(async () => {
       fireEvent.click(menu.getByRole("menuitem", { name: /Qwen Code/ }));
     });
-    expect(screen.getByRole("button", { name: "Qwen Code", pressed: true })).toBeDefined();
+    expect(screen.getByRole("button", { name: "All agents" }).textContent).toContain("Qwen Code");
     await sendFirst();
 
     const args = invokeSpy.mock.calls.find(([cmd]) => cmd === "acp_start_session")?.[1] as { cwd: string; profileId: string };

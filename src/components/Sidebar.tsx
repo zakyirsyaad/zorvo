@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
-import { ChevronRight, PanelLeft, PanelsTopLeft, Pin } from "lucide-react";
+import { ChevronRight, FolderPlus, PanelLeft, PanelsTopLeft, Pin } from "lucide-react";
+import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
 import { TOP_BAR_TRAFFIC_LIGHT_INSET_PX } from "./TopBar";
 import { isInUse, type EnabledSettings } from "../lib/enabled-agents";
 import type { AgentProfile, Session, Workspace } from "../types";
 import type { PullRequestStatus } from "../hooks/usePullRequest";
 import { FolderGroup } from "./sidebar/FolderGroup";
+import { RemoveProjectDialog, type PendingProjectRemoval } from "./sidebar/RemoveProjectDialog";
 import { SessionTree, type SessionListContext } from "./sidebar/SessionList";
 import { SidebarFilter } from "./sidebar/SidebarFilter";
 import { SidebarSearch } from "./sidebar/SidebarSearch";
@@ -32,6 +34,8 @@ export interface SidebarProps {
   /** Decides which agents a folder's + offers; the defaults apply when absent. */
   settings?: EnabledSettings;
   onNewSession: () => void;
+  /** Opens a project folder from the sidebar without leaving the active session. */
+  onOpenFolder?: () => void;
   onSelectSession: (sessionId: string) => void;
   /** Opens a compare run's panel. */
   onOpenRun?: (runId: string) => void;
@@ -136,6 +140,7 @@ export function Sidebar({
   agents,
   settings = {},
   onNewSession,
+  onOpenFolder,
   onSelectSession,
   onOpenRun,
   onNewSessionIn,
@@ -164,6 +169,7 @@ export function Sidebar({
   const [filter, setFilter] = useState<FilterId>("all");
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [collapsedPaths, setCollapsedPaths] = useState<ReadonlySet<string>>(() => new Set());
+  const [pendingRemove, setPendingRemove] = useState<PendingProjectRemoval | null>(null);
   const query = searchQuery.trim().toLowerCase();
 
   // Pinned sessions sit on top and archived ones at the bottom, out of their workspace.
@@ -224,13 +230,13 @@ export function Sidebar({
   return (
     <aside
       hidden={isHidden}
-      className="w-66 shrink-0 flex flex-col justify-between select-none text-ui text-fg-secondary"
+      className="w-66 shrink-0 flex flex-col justify-between border-r border-border bg-ground select-none text-ui text-fg-secondary"
     >
       {/* The window's own buttons float in this header's inset; the rest of it drags the window. */}
       <div
         data-tauri-drag-region
         style={{ paddingLeft: TOP_BAR_TRAFFIC_LIGHT_INSET_PX }}
-        className="mt-2 flex h-12 shrink-0 items-center justify-end pr-3"
+        className="flex h-12 shrink-0 items-center justify-end pr-3"
       >
         {onHide && (
           <IconButton label="Hide sidebar" onClick={onHide}>
@@ -242,25 +248,37 @@ export function Sidebar({
         <SidebarSearch query={searchQuery} onQueryChange={setSearchQuery} onNewSession={onNewSession} />
       </div>
       {onOpenGallery && artifactCount > 0 && (
-        <div className="px-2 pb-1.5">
-          <button
-            type="button"
-            aria-label={`Artifacts, ${artifactCount}`}
-            aria-current={isGalleryOpen ? "page" : undefined}
-            onClick={onOpenGallery}
-            className={`focus-ring flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-hover ${isGalleryOpen ? "bg-surface-hover text-fg" : ""}`}
-          >
-            <PanelsTopLeft size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
-            <span className="flex-1">Artifacts</span>
-            <span className="text-caption text-fg-subtle">{artifactCount}</span>
-          </button>
-        </div>
+        <>
+          <div className="px-2 pb-1.5">
+            <button
+              type="button"
+              aria-label={`Artifacts, ${artifactCount}`}
+              aria-current={isGalleryOpen ? "page" : undefined}
+              onClick={onOpenGallery}
+              className={`focus-ring flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-hover ${isGalleryOpen ? "bg-surface-hover text-fg" : ""}`}
+            >
+              <PanelsTopLeft size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
+              <span className="flex-1">Artifacts</span>
+              <span className={`text-caption ${isGalleryOpen ? "text-fg-muted" : "text-fg-subtle"}`}>{artifactCount}</span>
+            </button>
+          </div>
+          <div aria-hidden="true" className="mx-3 mb-2 border-t border-border" />
+        </>
       )}
       <div className="px-3 pb-2">
         <SidebarFilter value={filter} counts={counts} onChange={setFilter} />
       </div>
 
       <div className="flex flex-1 flex-col overflow-y-auto px-2 pb-3">
+        {onOpenFolder && (
+          <div className="mb-1.5 flex items-center justify-between px-2">
+            <span className="text-caption font-medium text-fg-subtle">Projects</span>
+            <Button variant="ghost" size="sm" onClick={onOpenFolder} className="text-fg-muted hover:text-fg">
+              <FolderPlus size={12} aria-hidden="true" />
+              <span>Open folder</span>
+            </Button>
+          </div>
+        )}
         {pinned.length > 0 && (
           <section className="mb-4">
             <div className={`${HEADING} mb-1.5`}>
@@ -284,6 +302,26 @@ export function Sidebar({
             const folderSessions = sessions.filter((s) => workspacePathOf(s) === group.path);
             const hasBusySessions = folderSessions.some((s) => isSessionBusy(s.id));
             const hasIdleSessions = folderSessions.some((s) => !isArchived(s) && !isSessionBusy(s.id));
+            const hasAnySessions = folderSessions.length > 0;
+            const requestRemove = onRemoveFolder
+              ? (path: string) => {
+                  if (!hasAnySessions) {
+                    onRemoveFolder(path);
+                    return;
+                  }
+                  const archivedCount = folderSessions.filter(isArchived).length;
+                  const pinnedCount = folderSessions.filter((s) => !isArchived(s) && isShownPinned(s)).length;
+                  const activeCount = folderSessions.length - archivedCount - pinnedCount;
+                  setPendingRemove({
+                    path,
+                    name: group.name,
+                    activeCount,
+                    pinnedCount,
+                    archivedCount,
+                    totalCount: folderSessions.length,
+                  });
+                }
+              : undefined;
             return (
               <FolderGroup
                 key={group.path}
@@ -299,9 +337,10 @@ export function Sidebar({
                 onRevealFolder={onRevealFolder}
                 onCopyFolderPath={onCopyFolderPath}
                 onArchiveFolderSessions={onArchiveFolderSessions}
-                onRemoveFolder={onRemoveFolder}
+                onRemoveFolder={requestRemove}
                 hasIdleSessions={hasIdleSessions}
                 hasBusySessions={hasBusySessions}
+                skipInlineRemoveConfirm={hasAnySessions}
               />
             );
           })}
@@ -340,6 +379,17 @@ export function Sidebar({
 
       {/* The footer draws its own top border and surface; a wrapper here would double them. */}
       {footer}
+      {pendingRemove && onRemoveFolder && (
+        <RemoveProjectDialog
+          project={pendingRemove}
+          onCancel={() => setPendingRemove(null)}
+          onConfirm={() => {
+            const path = pendingRemove.path;
+            setPendingRemove(null);
+            onRemoveFolder(path);
+          }}
+        />
+      )}
     </aside>
   );
 }

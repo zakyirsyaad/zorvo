@@ -1568,6 +1568,7 @@ export default function App() {
           agents={agents}
           settings={state.settings}
           onNewSession={() => openNewSession()}
+          onOpenFolder={() => void openFolder()}
           onSelectSession={handleSelectSession}
           onOpenRun={openRun}
           onNewSessionIn={openNewSession}
@@ -1622,7 +1623,7 @@ export default function App() {
           }
         />
 
-        <div data-stage data-tauri-drag-region className={`flex min-w-0 flex-1 gap-2 py-2 pr-2${isSidebarHidden ? " pl-2" : ""}`}>
+        <div data-stage data-tauri-drag-region className="flex min-w-0 flex-1 bg-sheet">
           {isGalleryShown && (
             <ArtifactGallery
               rows={gallery}
@@ -1635,7 +1636,7 @@ export default function App() {
             />
           )}
           {/* Hidden, not unmounted, under the gallery: the composer keeps its text. */}
-          <div data-sheet="main" className={`${isGalleryShown || isBrowserExpanded ? "hidden" : "flex"} min-w-0 flex-1 flex-col overflow-hidden rounded-panel border border-border bg-sheet`}>
+          <div data-sheet="main" className={`${isGalleryShown || isBrowserExpanded ? "hidden" : "flex"} min-w-0 flex-1 flex-col overflow-hidden bg-sheet`}>
             <TopBar
               onShowSidebar={isSidebarHidden ? () => setSidebarHidden(false) : undefined}
               hasTrafficLights={isSidebarHidden}

@@ -1,3 +1,4 @@
+import { History } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { formatRelativeTime } from '../../lib/relative-time';
 import type { SessionListState } from '../../hooks/useAgentSessionList';
@@ -47,7 +48,14 @@ function SessionRow({ listed, onImport }: { listed: ListedSession; onImport: (li
 export function AgentSessionList({ agentName, state, importError, onLoad, onImport }: AgentSessionListProps) {
   return (
     <div className="space-y-2">
-      {state.kind === 'idle' && <Button onClick={onLoad}>Continue a session from {agentName}</Button>}
+      {state.kind === 'idle' && (
+        <div className="flex justify-center">
+          <Button onClick={onLoad}>
+            <History size={13} aria-hidden="true" className="text-fg-muted" />
+            <span>Continue a session from {agentName}</span>
+          </Button>
+        </div>
+      )}
 
       {state.kind === 'loading' && (
         <p role="status" className="text-ui text-fg-muted">

@@ -249,17 +249,17 @@ describe("a private draft in the app", () => {
       render(<App />);
     });
     const agents = () => screen.getByRole("group", { name: "Agents for this task" });
-    expect(within(agents()).getByRole("button", { name: "Claude Code" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(agents()).getByRole("button", { name: "All agents" })).toHaveTextContent("Claude Code");
     const chip = await screen.findByRole("button", { name: "Private · TEE" });
     expect(chip).not.toHaveAttribute("aria-disabled");
 
     await act(async () => fireEvent.click(chip));
 
     expect(screen.getByRole("button", { name: "Private · TEE" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(agents()).getByRole("button", { name: /^Qwen Code/ })).toHaveAttribute("aria-pressed", "true");
-    const claude = within(agents()).getByRole("button", { name: "Claude Code" });
-    expect(claude).toHaveAttribute("aria-disabled", "true");
-    expect(claude).toHaveAttribute("title", "Private runs Qwen Code alone. Turn Private off to pick another agent.");
+    const locked = within(agents()).getByRole("button", { name: "All agents" });
+    expect(locked).toHaveTextContent("Qwen Code");
+    expect(locked).toBeDisabled();
+    expect(locked).toHaveAttribute("title", "Private runs Qwen Code alone. Turn Private off to pick another agent.");
   });
 
   it("is disabled, with its reason, while Qwen Code is not in use", async () => {

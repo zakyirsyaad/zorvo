@@ -4,6 +4,10 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Changed
+
+- **Flush edge-to-edge layout, cleaner New Session agent selector, and aligned Sidebar.** Removed the outer inset margin and double border around the main sheet and Inspector in favor of a flush 1px split; replaced the crowded draft agent chip row with a single agent dropdown, separate model picker, and explicit **Compare** toggle; aligned sidebar folder counts and summaries flush right (`SHOW_IN_ROW`) with a direct **Open folder** button; centered **Continue a session** below the draft composer; and upgraded **Remove project** for projects with sessions to a confirmation dialog listing active, pinned, and archived session counts.
+
 ### Added
 
 - **Run shell commands from chat and let agents read the Terminal.** Single-line shell code blocks (`bash`, `sh`, `zsh`, `shell`, `console`) render as a compact bar with a **Run in terminal** (`▷`) button, and multi-line blocks get a safe **Paste in terminal** action (bracketed paste without auto-executing, or clipboard fallback on older shells). Clicking `▷` opens the Inspector's Terminal tab (reusing an idle shell or opening a fresh tab when a foreground process is running) and reveals a **Show terminal** (`>_`) button to jump back anytime. Coordinator agents also get `read_terminal` to inspect ANSI-stripped, secret-redacted output from workspace terminals in the session's folder.

@@ -18,6 +18,8 @@ export interface FolderMenuProps {
   onArchiveAll?: () => void;
   /** Permanently removes the project from Zorvo and deletes its sessions (files on disk stay). */
   onRemove?: () => void;
+  /** When true, clicking "Remove project" calls `onRemove` immediately so a dialog can confirm. */
+  skipInlineConfirm?: boolean;
 }
 
 /** Holds an inline confirmation open for a few seconds and resets on Escape or timeout. */
@@ -49,6 +51,7 @@ export function FolderMenu({
   onToggle,
   onArchiveAll,
   onRemove,
+  skipInlineConfirm = false,
 }: FolderMenuProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = isOpen ?? internalOpen;
@@ -168,7 +171,8 @@ export function FolderMenu({
           <PopoverOption
             onSelect={() => {
               setOpen(false);
-              confirm.arm();
+              if (skipInlineConfirm) onRemove();
+              else confirm.arm();
             }}
           >
             <span className="inline-flex items-center gap-2 text-danger">

@@ -417,7 +417,7 @@ describe("Installing an agent from the new-session draft", () => {
 
     await waitFor(() => expect(probedAgents()).toEqual(["qwen-code", "codex-acp"]));
     expect(screen.queryByRole("region", { name: "Install Codex" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Codex", pressed: true })).toBeDefined();
+    expect(screen.getByRole("button", { name: "All agents" }).textContent).toContain("Codex");
     expect((screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement).disabled).toBe(false);
   });
 

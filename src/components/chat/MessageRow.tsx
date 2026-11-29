@@ -154,8 +154,7 @@ export const MessageRow = memo(function MessageRow({
       title={isUser ? timeLabel : undefined}
       className={`text-left select-text [&_button]:select-none ${
         isUser
-          ? // A soft fill with no edge and a 14px corner, so your message never reads as a card.
-            "ml-auto max-w-[80%] rounded-[14px] bg-chip px-3.5 py-2.5 text-body text-fg"
+          ? "ml-auto max-w-[80%] rounded-2xl rounded-br-sm bg-chip px-3.5 py-2.5 text-body text-fg"
           : "w-full text-body text-fg-secondary"
       }`}
     >
@@ -233,15 +232,6 @@ export const MessageRow = memo(function MessageRow({
           card={message.artifactCard}
           state={artifactIds === undefined || artifactIds.has(cardIdOf(message.artifactCard)) ? "open" : "removed"}
           onOpen={onOpenArtifact}
-        />
-      )}
-
-      {/* What happens next, under a turn that ended on its own */}
-      {message.role === "agent" && message.endedNormally && (nextStep?.messageId === message.id || message.nextStep) && (
-        <NextStepBox
-          step={message.nextStep}
-          agentName={agentName}
-          view={nextStep === undefined ? undefined : nextStep?.messageId === message.id ? nextStep : null}
         />
       )}
     </div>
@@ -345,6 +335,14 @@ export const MessageRow = memo(function MessageRow({
                   ? { speaking, onToggle: () => onToggleReadAloud(message.id, message.content) }
                   : undefined
               }
+            />
+          )}
+          {/* What happens next, cleanly below the reply's own actions */}
+          {message.role === "agent" && message.endedNormally && (nextStep?.messageId === message.id || message.nextStep) && (
+            <NextStepBox
+              step={message.nextStep}
+              agentName={agentName}
+              view={nextStep === undefined ? undefined : nextStep?.messageId === message.id ? nextStep : null}
             />
           )}
         </div>

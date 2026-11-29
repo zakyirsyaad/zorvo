@@ -307,25 +307,28 @@ export function TopBar({
       {/* Left: with the sidebar hidden, its show button and the session history; then what is open.
           It clips, so a crowded bar never paints its chips over the right-hand ones. */}
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch overflow-hidden">
-        {onShowSidebar && (
-          // The three sit close together, as one control, with the title 4px after them.
-          <div className="-mr-2 flex shrink-0 items-center">
-            <IconButton label="Show sidebar" tone="secondary" onClick={onShowSidebar}>
-              <PanelLeft size={14} />
-            </IconButton>
+        {(onShowSidebar || canGoBack || canGoForward) && (
+          <div className="flex shrink-0 items-center gap-0.5">
+            {onShowSidebar && (
+              <IconButton label="Show sidebar" size="sm" tone="secondary" onClick={onShowSidebar}>
+                <PanelLeft size={14} />
+              </IconButton>
+            )}
             <IconButton
               label="Back"
+              size="sm"
               onClick={canGoBack ? onBack : undefined}
               disabled={!canGoBack}
-              className="-ml-2 disabled:text-fg-subtle disabled:opacity-100"
+              className="disabled:text-fg-subtle disabled:opacity-100"
             >
               <ChevronLeft size={14} />
             </IconButton>
             <IconButton
               label="Forward"
+              size="sm"
               onClick={canGoForward ? onForward : undefined}
               disabled={!canGoForward}
-              className="-ml-2.5 disabled:text-fg-subtle disabled:opacity-100"
+              className="disabled:text-fg-subtle disabled:opacity-100"
             >
               <ChevronRight size={14} />
             </IconButton>

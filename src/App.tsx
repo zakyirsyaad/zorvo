@@ -115,6 +115,7 @@ import { useSessionActions } from "./hooks/useSessionActions";
 import { useWorkspaceTerminals, type WorkspaceTerminals } from "./hooks/useWorkspaceTerminals";
 import { useTerminalDrawer } from "./hooks/useTerminalDrawer";
 import { useTerminalRunHandler } from "./hooks/useTerminalRunHandler";
+import { useAppShortcuts } from "./hooks/useAppShortcuts";
 import { readFolderTerminal } from "./lib/terminal-read";
 import { useDraftSessionList } from "./hooks/useDraftSessionList";
 import { useSessionFork } from "./hooks/useSessionFork";
@@ -1371,6 +1372,27 @@ export default function App() {
   // The overview card beside the chat, worked out from what the app already holds; only again when one of those changes,
   // since a streamed reply renders App on every frame.
   const isActiveSessionBusy = activeSession ? isSessionBusy(activeSession.id) : false;
+
+  useAppShortcuts({
+    disabled: isLoaded && !state.settings.onboardingCompleted,
+    onNewSession: () => openNewSession(),
+    onSearchSessions: () => {
+      setSidebarHidden(false);
+      setTimeout(() => {
+        const btn = document.querySelector<HTMLButtonElement>('button[aria-label="Search sessions"]');
+        btn?.click();
+      }, 0);
+    },
+    onToggleSidebar: () => setSidebarHidden((hidden) => !hidden),
+    onToggleSettings: () => (settingsPage.section !== null ? settingsPage.close() : settingsPage.open("general")),
+    onCloseSettings: () => settingsPage.close(),
+    isSettingsOpen: settingsPage.section !== null,
+    onBack: canGoBack ? () => navigateTo(!activeSession ? lastViewedSessionId : navigation.back()) : undefined,
+    onForward: navigation.canGoForward ? () => navigateTo(navigation.forward()) : undefined,
+    onStopAgent: activeSession && isActiveSessionBusy ? () => void handleInterrupt(activeSession.id) : undefined,
+    onToggleInspector:
+      inspectorTabs.length > 0 ? () => (inspector.tab ? inspector.close() : inspector.show(inspectorTabs[0])) : undefined,
+  });
   const sessionOverview = useMemo(
     () =>
       activeSession

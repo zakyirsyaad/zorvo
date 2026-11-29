@@ -58,6 +58,13 @@ function factChips(facts: NextStepFacts): string[] {
  * sees in the repository, and buttons that send their words as the user's message. Copy and look
  * follow the artboards `NextStepChat` and `NextStepStates`.
  */
+function factChipTone(text: string): string {
+  if (/failed|conflict/i.test(text)) return "bg-danger-surface text-danger";
+  if (/running|pending|not committed|not pushed/i.test(text)) return "bg-attention-surface text-status-attention";
+  if (/passed/i.test(text)) return "bg-chip text-status-running";
+  return "bg-chip text-fg-secondary";
+}
+
 export function NextStepBox({ step, agentName, view }: NextStepBoxProps) {
   const pickId = useId();
   const isActive = view !== null && view !== undefined;
@@ -80,13 +87,13 @@ export function NextStepBox({ step, agentName, view }: NextStepBoxProps) {
   return (
     <section
       aria-label="Next step"
-      className={`mt-4 flex w-full flex-col gap-3 rounded-xl border border-border bg-surface-2 px-4 py-3.5 ${isActive ? "" : "opacity-60"}`}
+      className={`mt-4 flex w-full flex-col gap-3 border-t border-border pt-3.5 ${isActive ? "" : "opacity-60"}`}
     >
       <div className="flex items-center gap-1.5 text-ui-sm text-fg-subtle">
         <ZorvoSymbol className="size-3.5" strokeWidth={4.2} />
         {source}
       </div>
-      {step?.recap && <p className="whitespace-pre-wrap break-words text-ui text-fg-secondary">{escapeVisibleLines(step.recap)}</p>}
+      {step?.recap && <p className="whitespace-pre-wrap break-words text-ui text-fg-muted">{escapeVisibleLines(step.recap)}</p>}
       {chips.length > 0 && (
         <ul aria-label="What Zorvo sees" className="flex flex-wrap gap-1.5">
           {facts.branch && (
@@ -96,7 +103,7 @@ export function NextStepBox({ step, agentName, view }: NextStepBoxProps) {
             </li>
           )}
           {chips.map((chip) => (
-            <li key={chip} className="flex h-[22px] items-center rounded-md bg-chip px-1.5 text-ui-sm text-fg-secondary">
+            <li key={chip} className={`flex h-[22px] items-center rounded-md px-1.5 text-ui-sm ${factChipTone(chip)}`}>
               {chip}
             </li>
           ))}

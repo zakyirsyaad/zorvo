@@ -133,18 +133,23 @@ export function ActionCard({ card, onChoose, disabled = false, agentName = "The 
   const zorvoTool = usableZorvoTool(card.zorvoTool);
   const title = zorvoTool ? card.title : permissionTitle(agentName, card.prompt);
   const showsPrompt = !zorvoTool && !titleHoldsPrompt(card.prompt);
+  const isPending = card.status === "pending";
   return (
     <div
       data-testid={`action-card-${card.id}`}
-      // The card's own surface: amber only in the icon and the thin edge, so the request reads calm.
-      className="my-3 flex flex-col gap-3 rounded-panel border border-attention-border bg-surface-2 px-4 py-3.5 text-left transition-all"
+      className={`my-3 flex flex-col gap-3 rounded-panel border px-4 py-3.5 text-left transition-all ${
+        isPending ? "border-attention-border bg-attention-surface" : "border-border bg-surface-2"
+      }`}
     >
       {/* One sentence says what the agent wants; the agent's own title follows only when the sentence cannot hold it. */}
       <div className="flex items-center gap-2">
-        <AlertTriangle className="size-3.5 shrink-0 text-status-attention" aria-hidden="true" />
+        <AlertTriangle
+          className={`size-3.5 shrink-0 ${isPending ? "text-status-attention" : "text-fg-muted"}`}
+          aria-hidden="true"
+        />
         <h2 className="min-w-0 flex-1 text-ui font-semibold text-fg">{title}</h2>
         {/* Only while the request is open: an answered card says what was chosen instead. */}
-        {card.status === "pending" && <span className="shrink-0 text-caption text-fg-muted">Waiting for you</span>}
+        {isPending && <span className="shrink-0 text-caption text-fg-muted">Waiting for you</span>}
       </div>
 
       {showsPrompt && card.prompt.trim() && (

@@ -181,6 +181,8 @@ export function ActivityPanel({ messages, transcript, session, agentName, isRepo
             )}
             {entries.length === 0 ? (
               <p className="text-fg-muted">Nothing yet. What the agent does shows here.</p>
+            ) : turns.length === 0 ? (
+              <p className="text-fg-muted">No matching activity in this filter.</p>
             ) : (
               turns.map((turn) => <TurnGroup key={turn.number ?? "earlier"} turn={turn} isBusy={isBusy} onJump={onJump} />)
             )}

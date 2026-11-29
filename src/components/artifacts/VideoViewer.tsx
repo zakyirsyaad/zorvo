@@ -78,7 +78,7 @@ export function VideoViewer({ sessionId, video, onBack, onView, isExpanded, onTo
             </IconButton>
           }
         >
-          <PopoverOption onSelect={remove}>Remove from Output</PopoverOption>
+          <PopoverOption onSelect={remove}>Remove from Artifacts</PopoverOption>
         </Popover>
       </div>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 bg-surface-2 p-2.5">

@@ -98,7 +98,7 @@ export function BrowserToolbar({ tabs, active, engine, panel, busy, overlay, onO
         </div>
       </Popover>
       </div>} />
-    <div role="toolbar" aria-label="Browser navigation" className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 [&_svg]:stroke-1">
+    <div role="toolbar" aria-label="Browser navigation" className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
     <div className="flex shrink-0 items-center">
       <IconButton label="Navigate back" size="md" disabled={busy || !active?.canGoBack} onClick={() => onAction({ operation: "back", tabId: active?.id })}><ArrowLeft size={16} /></IconButton>
       <IconButton label="Navigate forward" size="md" disabled={busy || !active?.canGoForward} onClick={() => onAction({ operation: "forward", tabId: active?.id })}><ArrowRight size={16} /></IconButton>

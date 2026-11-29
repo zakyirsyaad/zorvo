@@ -146,7 +146,10 @@ export function AgentChipRow({
       data-agent-chips=""
       className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <div
+        data-agent-group={activeOption?.value}
+        className="flex min-w-0 flex-wrap items-center gap-1.5"
+      >
         <AgentMultiPicker
           options={options}
           selected={selected}

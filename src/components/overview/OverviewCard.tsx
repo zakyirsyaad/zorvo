@@ -437,7 +437,7 @@ const CHECKS_TONE: Record<PullRequestChecksTone, string> = {
 
 const CHECKS_DOT: Record<Exclude<PullRequestChecksTone, "passing">, string> = {
   failing: "bg-danger",
-  running: "bg-status-attention",
+  running: "bg-status-attention motion-safe:animate-pulse",
 };
 
 /** One pull request of the session; a click opens it on GitHub. */

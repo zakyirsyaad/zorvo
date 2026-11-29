@@ -4,6 +4,10 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pull request checks stop getting stuck on "running".** While an open pull request in the active folder has running checks, Zorvo polls every 10 s as long as the window is visible (even when unfocused), refreshes on visibility return, prioritizes the active folder first, and no longer drops interval ticks on timer jitter.
+
 ## [0.23.0] - 2026-11-28
 
 ### Added

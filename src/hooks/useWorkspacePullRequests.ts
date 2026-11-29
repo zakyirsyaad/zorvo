@@ -3,12 +3,16 @@ import { invoke } from '@tauri-apps/api/core';
 import type { FolderPullRequests } from '../lib/pull-request-look';
 import { MAX_FAILED_READS, type PullRequestStatus } from './usePullRequest';
 
-/** A focus reads a folder again once its last read is this old. */
+/** A focus or visibility return reads a folder again once its last read is this old. */
 export const FOCUS_REFRESH_MS = 15_000;
 /** A turn end reads a folder again once its last read is this old: an agent may have pushed or opened one. */
 export const TURN_REFRESH_MS = 5_000;
-/** The folder of the session on screen is read this often while the window is in front: its checks may be running. */
+/** The folder of the session on screen is read this often while an open PR has running checks. */
+export const PENDING_REFRESH_MS = 10_000;
+/** The folder of the session on screen is read this often while focused and idle. */
 export const LIVE_REFRESH_MS = 30_000;
+/** Tolerance for browser timer coalescing so a slightly early interval tick is never skipped. */
+const TIMER_JITTER_MS = 1_000;
 
 interface Answer {
   branch: string | null;
@@ -24,12 +28,20 @@ function countsOf(folders: readonly string[]): Map<string, number> {
   return counts;
 }
 
+/** True when any open (including draft) PR in `folder` still has running/queued checks. */
+function hasPendingChecks(folder: FolderPullRequests | undefined): boolean {
+  if (!folder) return false;
+  return folder.pullRequests.some((pr) => pr.state === 'open' && pr.checks.pending > 0);
+}
+
 /**
  * The pull requests of each session folder, one `gh pr list` per folder, kept in memory: read when a
- * folder first appears, on window focus at most every 2 minutes, when a session there ends its turn
- * (it leaves `busyFolders`, the folder of every session at work) at most once a minute, and every minute
- * for `liveFolder` (the session on screen) while the window is in front. Nothing is read while `isEnabled` is false (gh missing or signed out),
- * and the backend runs nothing for a folder without a github.com remote. Reads go one at a time.
+ * folder first appears, on window focus or visibility return at most every `FOCUS_REFRESH_MS`, when a
+ * session there ends its turn (it leaves `busyFolders`, the folder of every session at work) at most
+ * once every `TURN_REFRESH_MS`, every `PENDING_REFRESH_MS` for `liveFolder` while any open PR has
+ * running checks and the window is visible, and every `LIVE_REFRESH_MS` while focused and idle.
+ * Nothing is read while `isEnabled` is false (gh missing or signed out), and the backend runs nothing
+ * for a folder without a github.com remote. Reads go one at a time, with `liveFolder` prioritized.
  *
  * A failed read is quiet and keeps what was shown; after `MAX_FAILED_READS` failures in a row the
  * folder's pull requests are dropped, so old checks never stay on screen as if current.
@@ -42,6 +54,7 @@ export function useWorkspacePullRequests(
 ): ReadonlyMap<string, FolderPullRequests> {
   const [folders, setFolders] = useState<ReadonlyMap<string, FolderPullRequests>>(NONE);
   const readAt = useRef(new Map<string, number>());
+  const inFlight = useRef(new Set<string>());
   const failures = useRef(new Map<string, number>());
   const queue = useRef<Promise<void>>(Promise.resolve());
   const isMounted = useRef(true);
@@ -66,6 +79,8 @@ export function useWorkspacePullRequests(
 
   const read = useCallback(
     (path: string) => {
+      if (inFlight.current.has(path)) return;
+      inFlight.current.add(path);
       readAt.current.set(path, Date.now());
       queue.current = queue.current.then(async () => {
         try {
@@ -78,6 +93,8 @@ export function useWorkspacePullRequests(
           const failed = (failures.current.get(path) ?? 0) + 1;
           failures.current.set(path, failed);
           if (failed >= MAX_FAILED_READS) setFolder(path, null);
+        } finally {
+          inFlight.current.delete(path);
         }
       });
     },
@@ -96,8 +113,15 @@ export function useWorkspacePullRequests(
     [read],
   );
   const readOlderThan = useCallback(
-    (age: number) => readIfOlder(pathsKey ? pathsKey.split('\n') : [], age),
-    [pathsKey, readIfOlder],
+    (age: number) => {
+      const listed = pathsKey ? pathsKey.split('\n') : [];
+      const ordered =
+        liveFolder && listed.includes(liveFolder)
+          ? [liveFolder, ...listed.filter((path) => path !== liveFolder)]
+          : listed;
+      readIfOlder(ordered, age);
+    },
+    [liveFolder, pathsKey, readIfOlder],
   );
 
   // A folder that appears is read at once; one already read waits for its next refresh. After gh was
@@ -109,21 +133,36 @@ export function useWorkspacePullRequests(
     if (isEnabled) readOlderThan(Number.POSITIVE_INFINITY);
   }, [isEnabled, readOlderThan]);
 
-  // The session on screen keeps its checks current, every minute while the window is in front.
+  const liveHasPending = hasPendingChecks(liveFolder ? folders.get(liveFolder) : undefined);
+
+  // Keep the active folder's checks current: faster (and even while unfocused, as long as the window
+  // is visible) while an open PR has running checks; quieter focused-only polling once settled.
   useEffect(() => {
     if (!isEnabled || !liveFolder) return;
+    const interval = liveHasPending ? PENDING_REFRESH_MS : LIVE_REFRESH_MS;
     const timer = setInterval(() => {
-      if (document.hasFocus()) readIfOlder([liveFolder], LIVE_REFRESH_MS);
-    }, LIVE_REFRESH_MS);
+      const shouldPoll = liveHasPending ? document.visibilityState !== 'hidden' : document.hasFocus();
+      if (shouldPoll) readIfOlder([liveFolder], interval - TIMER_JITTER_MS);
+    }, interval);
     return () => clearInterval(timer);
-  }, [isEnabled, liveFolder, readIfOlder]);
+  }, [isEnabled, liveFolder, liveHasPending, readIfOlder]);
 
   useEffect(() => {
     if (!isEnabled) return;
-    const onFocus = () => readOlderThan(FOCUS_REFRESH_MS);
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [isEnabled, readOlderThan]);
+    const onReturn = () => {
+      if (liveFolder && liveHasPending) readIfOlder([liveFolder], TURN_REFRESH_MS);
+      readOlderThan(FOCUS_REFRESH_MS);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') onReturn();
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [isEnabled, liveFolder, liveHasPending, readIfOlder, readOlderThan]);
 
   // A folder that holds fewer busy sessions than before had a turn end there.
   const busyKey = [...busyFolders].sort().join('\n');

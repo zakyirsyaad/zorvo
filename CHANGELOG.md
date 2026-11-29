@@ -4,18 +4,18 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
-### Changed
-
-- **Flush edge-to-edge layout, cleaner New Session agent selector, and aligned Sidebar.** Removed the outer inset margin and double border around the main sheet and Inspector in favor of a flush 1px split; replaced the crowded draft agent chip row with a single agent dropdown, separate model picker, and explicit **Compare** toggle; aligned sidebar folder counts and summaries flush right (`SHOW_IN_ROW`) with a direct **Open folder** button; centered **Continue a session** below the draft composer; and upgraded **Remove project** for projects with sessions to a confirmation dialog listing active, pinned, and archived session counts.
+## [0.24.0] - 2026-11-30
 
 ### Added
 
-- **Global macOS keyboard shortcuts (`useAppShortcuts`).** Added `Cmd+N` (new session), `Cmd+K` (search sessions), `Cmd+B` (toggle sidebar), `Cmd+,` (toggle Settings, plus `Escape` to leave Settings), `Cmd+[` / `Cmd+]` (Back / Forward), `Cmd+.` (stop active agent), and `Cmd+Shift+I` (toggle Inspector), plus always-reachable Back/Forward buttons in the top bar without overlapping hitboxes.
 - **Run shell commands from chat and let agents read the Terminal.** Single-line shell code blocks (`bash`, `sh`, `zsh`, `shell`, `console`) render as a compact bar with a **Run in terminal** (`▷`) button, and multi-line blocks get a safe **Paste in terminal** action (bracketed paste without auto-executing, or clipboard fallback on older shells). Clicking `▷` opens the Inspector's Terminal tab (reusing an idle shell or opening a fresh tab when a foreground process is running) and reveals a **Show terminal** (`>_`) button to jump back anytime. Coordinator agents also get `read_terminal` to inspect ANSI-stripped, secret-redacted output from workspace terminals in the session's folder.
+- **Global macOS keyboard shortcuts (`useAppShortcuts`).** Added `Cmd+N` (new session), `Cmd+K` (search sessions), `Cmd+B` (toggle sidebar), `Cmd+,` (toggle Settings, plus `Escape` to leave Settings), `Cmd+[` / `Cmd+]` (Back / Forward), `Cmd+.` (stop active agent), and `Cmd+Shift+I` (toggle Inspector), plus always-reachable Back/Forward buttons in the top bar without overlapping hitboxes.
 
 ### Changed
 
+- **Flush edge-to-edge layout, cleaner New Session agent selector, and aligned Sidebar.** Removed the outer inset margin and double border around the main sheet and Inspector in favor of a flush 1px split; replaced the crowded draft agent chip row with a single agent dropdown, separate model picker, and explicit **Compare** toggle; aligned sidebar folder counts and summaries flush right (`SHOW_IN_ROW`) with a direct **Open folder** button; centered **Continue a session** below the draft composer; and upgraded **Remove project** for projects with sessions to a confirmation dialog listing active, pinned, and archived session counts.
 - **Calmer chat stream, clickable diff line numbers, and Inspector tab overflow.** Placed message actions (`Copy`, `Fork`, `Read aloud`) directly under the reply before `Next step`, lightened `ArtifactCardRow` and `NextStepBox` (with semantic colors on status chips), added a distinct queue icon + macOS IME Enter guard on the composer, added a **New reply** pill when scrolled up during a turn, made clicking any line number in `DiffView` open a comment, added **Select all / Deselect all**, file filtering, and `Cmd+Enter` commit in `ChangesPanel`, and added `scrollIntoView`, an **All inspector tabs** overflow menu, and full artifact counts in `Inspector`.
+- Refreshed bundled ACP registry history and icons (46 agents) and updated pinned runtimes (Node.js 26.13.1, uv 0.13.9).
 
 ### Fixed
 
@@ -643,7 +643,8 @@ Tagged but never published; its fix shipped in 0.11.2.
 
 - Approval safety, terminal handling, the stream parser and working folders. ([#1])
 
-[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/zakyirsyaad/zorvo/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.21.2...v0.22.0

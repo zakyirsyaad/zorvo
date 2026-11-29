@@ -202,7 +202,7 @@ secrets are added with no other change. Setting the certificate but not the
 identity fails the build, since `-` does not match the certificate. Setting
 `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` without the certificate and
 identity now also fails it: with any identity set, the bundler sends the app to
-notarization (`tauri-bundler` in the pinned `@tauri-apps/cli` 2.12.4, `macos/app.rs`),
+notarization (`tauri-bundler` in the pinned `@tauri-apps/cli` 2.12.6, `macos/app.rs`),
 and an ad-hoc app is not one Apple notarizes (read from that source; not run).
 
 What an ad-hoc signature fixes and what it does not:

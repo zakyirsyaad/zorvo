@@ -74,11 +74,11 @@ describe("MarkdownRenderer", () => {
   });
 
   it("keeps the language label and Copy button on fenced code", () => {
-    render(<MarkdownRenderer content={"```bash\npnpm test\n```"} />);
+    render(<MarkdownRenderer content={"```ts\nconst answer = 42;\n```"} />);
 
-    expect(screen.getByText("bash")).toBeDefined();
+    expect(screen.getByText("ts")).toBeDefined();
     expect(screen.getByRole("button", { name: /copy code/i })).toBeDefined();
-    expect(screen.getByText("pnpm test")).toBeDefined();
+    expect(screen.getByText("const answer = 42;")).toBeDefined();
   });
 
   it("never renders raw HTML from an agent", () => {

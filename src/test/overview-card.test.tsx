@@ -188,6 +188,9 @@ describe("OverviewCard", () => {
     expect(failed.className).toContain("text-danger");
     expect(running.className).toContain("text-status-attention");
     expect(passed.className).toContain("text-status-running");
+    expect(running.querySelector("span")).toHaveClass("bg-status-attention", "motion-safe:animate-pulse");
+    expect(failed.querySelector("span")).toHaveClass("bg-danger");
+    expect(failed.querySelector("span")).not.toHaveClass("motion-safe:animate-pulse");
   });
 
   it("renders nothing when collapsed instead of a floating pill", () => {

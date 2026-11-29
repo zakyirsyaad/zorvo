@@ -34,14 +34,14 @@
   <img src="docs/assets/zorvo-reel.gif" alt="A short tour of Zorvo: one prompt sent to four agents, keeping the best result, handing a task to another agent, and reviewing a diff line by line." width="600">
 </p>
 
-**New in 0.21:** agents can make videos. Ask for motion graphics and the agent
-writes a composition, previews it beside the chat and renders MP4s on your Mac.
-Rewind can put back the files the agent changed, and each file in the Changes
-tab has its own Discard. 0.20 let the Browser tab take the whole window, and
-0.19 added a box under a finished turn with the agent's recap and buttons for
-the next step, such as Commit or Create PR. From 0.14.1, Zorvo is signed and
-notarized by Apple, so macOS opens it like any other app you download. The
-[changelog](CHANGELOG.md) has the rest.
+**New in 0.23:** continue a conversation with another agent from the composer's
+agent menu or **Fork from here**, manage project folders from a right-click
+menu in the sidebar, and toggle the session Overview from the top bar (with
+inline PR check badges). Browser permissions and one-time WebKit file uploads
+now sit in ordinary chat cards, and the composer uses one Send / Stop button
+while a turn runs. 0.21 added motion-graphics videos rendered on your Mac,
+**Rewind + files** and per-file Discard; from 0.14.1, Zorvo is signed and
+notarized by Apple. The [changelog](CHANGELOG.md) has the rest.
 
 > **NEAR hackathon judges:** start with [docs/hackathon/README.md](docs/hackathon/README.md). The
 > submitted state is the tag
@@ -104,6 +104,10 @@ notarized by Apple, so macOS opens it like any other app you download. The
   can show a form or a question card in the chat, or send you to a web page.
 - **Pick up where you left off.** Continue a session you started in an agent's
   own CLI, and sessions resume after a restart.
+- **Continue with another agent.** Pick another agent from the composer's agent
+  menu, and your next message opens a session with that agent carrying the
+  conversation so far, or pick one from **Fork from here** under any reply. The
+  new session marks where it continued.
 - **Compare agents.** In a git repository, tick up to four agents at the top
   of the new-session card, choose each one's model beside its name, and send
   one prompt to all of them. Each agent works in its own worktree and uses its
@@ -207,13 +211,18 @@ Private mode is off until you turn it on, and works with Qwen Code.
   arrow over the message box takes you back to the newest message.
 - **A next step when a turn ends.** Under the agent's last reply, a box shows
   what changed in the repository, the agent's short recap and its question,
-  with buttons such as **Commit**, **Create PR** or **Merge**. A button sends
-  its words as your message, so the agent does the work with its own tools.
+  with buttons such as **Commit**, **Push**, **Create PR**, **Merge**, or up to
+  three custom replies from the agent. A button sends its words as your
+  message, so the agent does the work with its own tools.
 - **A session overview beside the chat.** A panel on the right of the chat
   says where the session works (its changes, its folder, its branch), what is
   running, the files you attached, the pages and files the agent made, and the
-  pull requests it opened. A click opens the matching tab, and the panel folds
-  to a pill.
+  pull requests it opened with inline check badges. A click opens the matching
+  tab, and the top-bar button beside **Inspector** opens and closes the panel
+  (showing a dot when tasks are running while it is closed).
+- **Let an agent look at another app (optional).** Turn on computer use in
+  Settings to let an agent inspect macOS app windows you explicitly allow per
+  session. Looking only — Zorvo does not click or type in other apps.
 - **One inspector beside the chat.** The top bar's **Inspector** button opens a
   panel with six tabs: Changes, Activity, Files, Artifacts, Browser and
   Terminal. Drag its edge to resize it; Zorvo remembers the width.
@@ -264,7 +273,10 @@ Private mode is off until you turn it on, and works with Qwen Code.
 - **Sessions by folder.** Sessions are titled from your first message and saved
   on your Mac. Each row says in words what its agent is doing ("Working",
   "Waiting for you", "Finished, unread"). Rename, pin and archive them, or open
-  one in its own window. **Hide sidebar** gives the chat the whole window.
+  one in its own window. Right-click a project folder (or use its hover `⋯`
+  menu) to start a new session, reveal it in Finder, copy its path, collapse or
+  expand it, archive idle sessions, or remove the project from Zorvo without
+  deleting files on disk. **Hide sidebar** gives the chat the whole window.
 - **Fork and rewind.** Fork any reply into a new session, or rewind to before
   one of your messages and send it again, edited. **Rewind + files** also puts
   back the files the agent reported changing since that message, from a git

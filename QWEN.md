@@ -55,7 +55,7 @@ src-tauri/              Rust backend
   src/artifacts/        pages, canvases, design systems, inline visuals,
                         motion/video renderer, shared child wry webview
   src/browser/          native WebKit Browser panel (outside Tauri IPC)
-  src/browser_commands.rs, browser_debug.rs, browser_upload.rs
+  src/browser_commands.rs, browser_upload.rs
   src/computer_use/     looking-only macOS app inspection via pinned cua-driver
   src/installer/        agent/runtime installs, npm bin resolution, pinned hashes
   src/private_mode/     opt-in Private mode: Keychain, loopback NEAR AI proxy,
@@ -69,7 +69,7 @@ src-tauri/              Rust backend
   src/workspace_terminal.rs, pty_session.rs, background_processes.rs
   src/files.rs, file_preview.rs, media.rs, pasted_images.rs, instruction_files.rs
   resources/            bundled registry history/icons, runtimes.json,
-                        cua-driver.json, browser-cdp/, zorvo-private-mcp.mjs
+                        cua-driver.json, zorvo-private-mcp.mjs
   tests/it/             integration tests (one binary)
   tests/                standalone test binaries (installer_state_test,
                         spawn_test, private_proxy_test, canvas_render,
@@ -124,7 +124,6 @@ Credits server & standalone Node tests (from the root):
 pnpm --filter zorvo-credits-server typecheck
 pnpm --filter zorvo-credits-server test
 node --test src-tauri/resources/zorvo-private-mcp.test.mjs
-node --test src-tauri/resources/browser-cdp/runtime.test.mjs
 ```
 
 Site (from the root):
@@ -155,12 +154,16 @@ hook in `src/hooks/` or a helper in `src/lib/`.
 into chat messages by `src/lib/acp-events.ts`. Modes, models and config options
 are reported by the agent at session start (`useAcpSessions.ts`,
 `lib/acp-draft.ts`) and surfaced through `lib/composer-controls.ts`. Supports
-queued messages while a turn is running (`useQueuedMessages`), ACP elicitation
-forms/URLs (`acp/elicitation/`), stalled-agent detection with forced `End agent`
+continuing a conversation with another agent (via the composer agent menu or
+**Fork from here**), queued messages while a turn is running in a single
+Send/Stop composer slot (`useQueuedMessages`), ACP elicitation forms/URLs
+(`acp/elicitation/`), stalled-agent detection with forced `End agent`
 (`AgentStallNotice`, `acp_end_agent`), background task tabs for subagents and
 shells (`useTaskTabs`), a live Context breakdown tab (`ContextPanel`), a
-session Overview panel (`OverviewCard`), and a post-turn Next step box
-(`wrap_up`, `useNextStep`).
+session Overview panel toggled from the top bar (`OverviewCard`, with inline PR
+check badges), a right-click/hover folder context menu in the sidebar, and a
+post-turn Next step box (`wrap_up` with `push` and up to three custom replies,
+`useNextStep`).
 
 **Agent profiles and CLI launch (trust boundary).** Registry data is fetched by
 the Rust backend, never the webview. The UI sends only an agent id (and a
@@ -226,20 +229,25 @@ and switch themes via `_ds/`. Artifact, canvas and design-system comments share
 the composer review slot with diff comments.
 
 **In-app Browser.** `src-tauri/src/browser/`, `browser_commands.rs` and
-`browser_debug.rs` provide an expandable native WebKit Browser tab outside Tauri
-IPC (one non-persistent data store per session, separate config per tab). Plain
-clicks on `http(s)` links in chat open in Zorvo's Browser panel. Agent calls to
-`browser` require a memory-only session grant (and a separate one-time approval
-for file uploads), validated against the backend's pending-call table. Optional
-Chromium/Brave CDP debugging runs in a separate worker process
-(`resources/browser-cdp/`) with its own temp profile, never sharing pages or
-cookies with WebKit, with optional user-triggered Lighthouse installation.
+`browser_upload.rs` provide an expandable WebKit-only native Browser tab
+outside Tauri IPC (one non-persistent data store per session, separate config
+per tab, 8-session cap naming active sessions). Plain clicks on `http(s)` links
+in chat open in Zorvo's Browser panel; the address bar accepts destinations
+only and never sends search text to a provider. Agent calls to `browser`
+require a memory-only session grant approved on an ordinary chat card
+(`useAgentTools`, `useBrowserToolCards`), and file uploads (`files.upload`)
+require a separate one-time approval chat card validated against the backend's
+pending-call table. Snapshots omit passwords and sensitive autocomplete values,
+automatic popups are blocked with a quiet notice, agent exit revokes the grant
+without closing the user's tabs, and archiving/deleting a session closes its
+browser views. Chromium/CDP debugging is deferred to a follow-up.
 
 **Computer use (looking only).** `src-tauri/src/computer_use/` lets agents read
 macOS app windows via a pinned, SHA-256 and Apple-codesign verified
 `trycua/cua-driver` binary (`src-tauri/resources/cua-driver.json`, fetched by
 `pnpm cua-driver:fetch`). Six tools (`list_apps`, `request_access`,
-`list_windows`, `get_window_state`, `zoom`, `verify_state`) sit behind
+`list_windows`, `get_window_state`, `zoom`, `verify_state`) are introduced in
+the session tools context (`agent-tools-context.ts`) and sit behind
 per-session, per-app grants and app tiers (`Never`/`ViewOnly`/`ClickOnly`/`Full`).
 Acting (click/type) is not built. A floating `computer-use-pill` window
 (`index.html?pill=1`) stays visible during active reads.
@@ -269,8 +277,8 @@ size-throttled (`useTranscripts`) and tool diffs are stored as rendered rows
 (`lib/diff-rows.ts`), never full before/after file texts. Frontend
 validation/normalization of loaded state is in `src/lib/persistence.ts`. On load
 the UI calls `end_orphaned_sessions`, which stops orphaned backend agents and
-closes native overlays (`artifacts::view::close`, `browser::close_all`,
-`browser_debug::close`) so reloads never leave stale native views on screen.
+closes native overlays (`artifacts::view::close`, `browser::close_all`) so
+reloads never leave stale native views on screen.
 
 **Path checks.** Every backend command that reads or runs in a folder supplied
 by the UI must first call `files::ensure_known_workspace` (canonicalized,
@@ -410,7 +418,6 @@ sign-in checks without refetching the registry.
 - **Standalone Node & Workers suites:** `server/` runs its own Vitest Workers
   suite (`pnpm --filter zorvo-credits-server test`); bundled Node scripts run
   with `node --test` (`src-tauri/resources/zorvo-private-mcp.test.mjs`,
-  `src-tauri/resources/browser-cdp/runtime.test.mjs`,
   `experiments/browser-wk/*.test.mjs`).
 - **Contract test:** `src/test/tauri-contract.test.ts` reads both sides' source
   and checks every `invoke('name', { keys })` against `generate_handler!` and
@@ -427,9 +434,8 @@ sign-in checks without refetching the registry.
 ## CI and releases
 
 - **CI** (`.github/workflows/ci.yml`):
-  - `frontend`: `pnpm lint`, `node --test` on `experiments/browser-wk/*.test.mjs`
-    and `src-tauri/resources/browser-cdp/runtime.test.mjs`, `pnpm test`,
-    `pnpm build`.
+  - `frontend`: `pnpm lint`, `node --test` on `experiments/browser-wk/*.test.mjs`,
+    `pnpm test`, `pnpm build`.
   - `server`: `pnpm --filter zorvo-credits-server typecheck`,
     `pnpm --filter zorvo-credits-server test`,
     `node --test src-tauri/resources/zorvo-private-mcp.test.mjs`.
@@ -476,7 +482,7 @@ checkout builds its own `target`.
 | `README.md` | What Zorvo does, install, agents, privacy, troubleshooting |
 | `CLAUDE.md` | Deep architecture reference (the most detailed source) |
 | `docs/development.md` | How it works, checks, release process, roadmap |
-| `docs/development-browser.md` | Native WebKit Browser & Chromium CDP debug details |
+| `docs/development-browser.md` | Native WebKit Browser panel architecture and details |
 | `CONTRIBUTING.md` | Setup, change workflow, ground rules |
 | `docs/design-system/README.md` | Tokens, type, color, space, motion, copy rules |
 | `docs/superpowers/specs/` | Feature design specs (artifacts, browser, motion, design systems, agent tools, etc.) |

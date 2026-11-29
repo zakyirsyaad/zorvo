@@ -8,7 +8,7 @@ use crate::artifacts::visuals::{
     MAX_VISUAL_BYTES, NEEDS_TITLE_VISUAL, VISUAL_EMPTY, VISUAL_ONE_SOURCE, VISUAL_TOO_LARGE,
 };
 
-pub const TOOL_NAMES: [&str; 14] = [
+pub const TOOL_NAMES: [&str; 15] = [
     "list_agents",
     "start_worker",
     "send",
@@ -23,7 +23,10 @@ pub const TOOL_NAMES: [&str; 14] = [
     "wrap_up",
     "render_motion",
     "render_status",
+    "read_terminal",
 ];
+pub const MAX_TERMINAL_NAME_CHARS: usize = 100;
+pub const MAX_TERMINAL_LINES: u64 = 500;
 /// The tools answered in the backend by the motion renderer, never by the webview.
 pub const MOTION_TOOL_NAMES: [&str; 2] = ["render_motion", "render_status"];
 /// The most stills one `render_motion` call asks for, and the longest `render_status` waits.
@@ -220,6 +223,18 @@ pub fn tool_list() -> Value {
                 "additionalProperties": false
             }
         }),
+        json!({
+            "name": "read_terminal",
+            "description": "Read recent output from a workspace terminal tab in this folder (ANSI-stripped and secret-redacted). Omit terminal to read the active tab, or pass a tab label like 'zsh 1' or tab id. Never reads sign-in terminals or other folders.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "terminal": { "type": "string", "maxLength": MAX_TERMINAL_NAME_CHARS, "description": "Optional tab label (e.g. 'zsh 1') or tab id. Omit for the active terminal tab in this folder." },
+                    "lines": { "type": "integer", "minimum": 1, "maximum": MAX_TERMINAL_LINES, "description": "Trailing lines to return (1-500, default 200)." }
+                },
+                "additionalProperties": false
+            }
+        }),
     ]);
     tools
 }
@@ -310,6 +325,7 @@ pub fn validate(tool: &str, args: &Value) -> Result<Value, String> {
         "wrap_up" => &["recap", "ask", "pick", "replies"],
         "render_motion" => &["motion", "formats", "frames"],
         "render_status" => &["job", "wait"],
+        "read_terminal" => &["terminal", "lines"],
         _ => return Err("That tool does not exist.".to_string()),
     };
     if object.keys().any(|key| !allowed.contains(&key.as_str())) {
@@ -372,6 +388,16 @@ pub fn validate(tool: &str, args: &Value) -> Result<Value, String> {
             put_name(&mut clean, object, "job", true)?;
             put_wait(&mut clean, object)?;
         }
+        "read_terminal" => {
+            put_bounded(
+                &mut clean,
+                object,
+                "terminal",
+                MAX_TERMINAL_NAME_CHARS,
+                false,
+            )?;
+            put_terminal_lines(&mut clean, object)?;
+        }
         "show_visual" => {
             put_visual_source(&mut clean, object)?;
             put_title(&mut clean, object)?;
@@ -382,6 +408,28 @@ pub fn validate(tool: &str, args: &Value) -> Result<Value, String> {
         _ => {}
     }
     Ok(Value::Object(clean))
+}
+
+fn put_terminal_lines(
+    clean: &mut Map<String, Value>,
+    object: &Map<String, Value>,
+) -> Result<(), String> {
+    let Some(value) = object.get("lines") else {
+        return Ok(());
+    };
+    if value.is_null() {
+        return Ok(());
+    }
+    let Some(n) = value.as_u64() else {
+        return Err(format!(
+            "lines must be an integer between 1 and {MAX_TERMINAL_LINES}."
+        ));
+    };
+    if !(1..=MAX_TERMINAL_LINES).contains(&n) {
+        return Err(format!("lines must be between 1 and {MAX_TERMINAL_LINES}."));
+    }
+    clean.insert("lines".to_string(), json!(n));
+    Ok(())
 }
 
 fn string_of<'a>(
@@ -972,7 +1020,8 @@ mod tests {
                 "browser_guide",
                 "wrap_up",
                 "render_motion",
-                "render_status"
+                "render_status",
+                "read_terminal"
             ]
         );
         for tool in tools {
@@ -1278,9 +1327,10 @@ mod tests {
 
     #[test]
     fn there_are_twelve_tools_and_wrap_up_is_one() {
-        assert_eq!(TOOL_NAMES.len(), 14);
+        assert_eq!(TOOL_NAMES.len(), 15);
         assert!(TOOL_NAMES.contains(&"show_visual"));
         assert!(TOOL_NAMES.contains(&"wrap_up"));
+        assert!(TOOL_NAMES.contains(&"read_terminal"));
         let listed: Vec<String> = tool_list()
             .as_array()
             .unwrap()
@@ -1288,11 +1338,30 @@ mod tests {
             .map(|tool| tool["name"].as_str().unwrap().to_string())
             .collect();
         assert!(listed.contains(&"wrap_up".to_string()));
+        assert!(listed.contains(&"read_terminal".to_string()));
         assert!(worker_tool_list()
             .as_array()
             .unwrap()
             .iter()
-            .all(|tool| tool["name"] != "wrap_up"));
+            .all(|tool| tool["name"] != "wrap_up" && tool["name"] != "read_terminal"));
+    }
+
+    #[test]
+    fn read_terminal_validates_optional_terminal_and_lines() {
+        assert_eq!(validate("read_terminal", &json!({})), Ok(json!({})));
+        assert_eq!(
+            validate(
+                "read_terminal",
+                &json!({"terminal": "  zsh 1  ", "lines": 50})
+            ),
+            Ok(json!({"terminal": "zsh 1", "lines": 50}))
+        );
+        assert!(validate("read_terminal", &json!({"lines": 0})).is_err());
+        assert!(validate("read_terminal", &json!({"lines": 501})).is_err());
+        assert!(validate("read_terminal", &json!({"lines": 10.5})).is_err());
+        assert!(validate("read_terminal", &json!({"terminal": 123})).is_err());
+        assert!(validate("read_terminal", &json!({"terminal": "t".repeat(101)})).is_err());
+        assert!(validate("read_terminal", &json!({"extra": true})).is_err());
     }
 
     #[test]

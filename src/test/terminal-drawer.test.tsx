@@ -31,9 +31,22 @@ function tab(id: string, folderPath: string, number: number, status: "live" | "e
 }
 
 function fakeTerminals(tabs: WorkspaceTerminalTab[], overrides: Partial<WorkspaceTerminals> = {}): WorkspaceTerminals {
+  const selected = new Map<string, string>();
+  const tabsFor = overrides.tabsFor ?? ((folderPath: string) => tabs.filter((t) => t.folderPath === folderPath));
   return {
     output: createPtyOutputStore(),
-    tabsFor: (folderPath) => tabs.filter((t) => t.folderPath === folderPath),
+    tabsFor,
+    activeTabFor: (folderPath) => {
+      const list = tabsFor(folderPath);
+      const id = selected.get(folderPath);
+      return (id ? list.find((t) => t.id === id) : undefined) ?? list[list.length - 1];
+    },
+    selectTab: (folderPath, tabId) => {
+      selected.set(folderPath, tabId);
+    },
+    hasBracketedPaste: () => false,
+    waitForOutput: async () => {},
+    waitForBracketedPaste: async () => false,
     liveCount: tabs.filter((t) => t.status === "live").length,
     open: vi.fn(async () => null),
     close: vi.fn(),

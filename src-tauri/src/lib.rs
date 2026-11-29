@@ -791,6 +791,7 @@ pub fn run() {
             send_input,
             workspace_terminal::workspace_terminal_open,
             workspace_terminal::workspace_terminal_close,
+            workspace_terminal::workspace_terminal_is_busy,
             resize_session,
             terminate_session,
             end_orphaned_sessions,

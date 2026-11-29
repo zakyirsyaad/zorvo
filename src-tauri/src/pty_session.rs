@@ -391,6 +391,26 @@ impl PtySessionManager {
             .unwrap_or(false)
     }
 
+    /// Whether a foreground job other than the shell itself currently owns the
+    /// PTY's controlling process group. Returns `true` when the session is
+    /// missing or cannot be queried so callers open a fresh shell rather than
+    /// writing into an unknown process.
+    pub fn has_foreground_process(&self, session_id: &str) -> bool {
+        let Ok(sessions) = self.sessions.lock() else {
+            return true;
+        };
+        let Some(handle) = sessions.get(session_id) else {
+            return true;
+        };
+        let Some(shell_pid) = handle.pid.and_then(|p| i32::try_from(p).ok()) else {
+            return true;
+        };
+        match handle.master.process_group_leader() {
+            Some(leader) => leader != shell_pid,
+            None => true,
+        }
+    }
+
     /// Kills the running child process and cleans up the session.
     pub fn kill_session(&self, session_id: &str) -> Result<(), String> {
         if self.kill_session_if_present(session_id)? {
@@ -571,5 +591,49 @@ mod tests {
         assert!(pid
             .expect("pid_of blocked on the child's lock")
             .is_some_and(|pid| pid > 0));
+    }
+
+    #[test]
+    fn has_foreground_process_distinguishes_idle_shell_from_running_job() {
+        let manager = PtySessionManager::default_manager();
+        assert!(manager.has_foreground_process("missing-shell"));
+
+        let cwd = std::env::current_dir()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        manager
+            .start_session(
+                "fg-test",
+                &cwd,
+                "/bin/zsh",
+                &["-f".to_string(), "-i".to_string()],
+                &[],
+            )
+            .expect("start zsh");
+
+        // Wait up to 2s for zsh to settle idle at its prompt.
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while manager.has_foreground_process("fg-test") && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(
+            !manager.has_foreground_process("fg-test"),
+            "idle zsh should not report a foreground job"
+        );
+
+        // Start a foreground sleep and verify tcgetpgrp detects it.
+        manager
+            .write_stdin("fg-test", "sleep 5\r")
+            .expect("write sleep");
+        let busy_deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !manager.has_foreground_process("fg-test")
+            && std::time::Instant::now() < busy_deadline
+        {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let is_busy = manager.has_foreground_process("fg-test");
+        let _ = manager.kill_session_if_present("fg-test");
+        assert!(is_busy, "running foreground sleep should report busy");
     }
 }

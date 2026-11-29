@@ -2,11 +2,19 @@ import { memo, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { invoke } from "@tauri-apps/api/core";
-import { Copy, Check } from "lucide-react";
+import { Copy, Check, Play, Terminal } from "lucide-react";
 import { OPENABLE_URL } from "../lib/link-menu";
 import { requestBrowserOpen } from "../lib/browser";
 import { readWindowMode } from "../lib/window-mode";
 import { fileLinkPath, isFileLink, requestFileLinkOpen } from "../lib/file-links";
+import {
+  isRunnableShellLanguage,
+  isSingleLineCommand,
+  prepareShellCommand,
+  requestTerminalFocus,
+  requestTerminalRun,
+} from "../lib/terminal-run";
+import { IconButton } from "./ui/IconButton";
 
 /** A link to a page, which Zorvo's browser can show. */
 const WEB_URL = /^https?:\/\//i;
@@ -14,37 +22,98 @@ const WEB_URL = /^https?:\/\//i;
 const COPIED_FEEDBACK_MS = 2000;
 const LANGUAGE_CLASS = /language-([\w-]+)/;
 
-/** Fenced code with its language and a Copy button. */
+/** Fenced code with Copy, plus Run/Paste in terminal (`▷`) and Show terminal (`>_`) for shell blocks in the main window. */
 function CodeBlock({ language, code }: { language?: string; code: string }) {
   const [isCopied, setIsCopied] = useState(false);
+  const [launchedTerminalId, setLaunchedTerminalId] = useState<string | null>(null);
+  const isMain = readWindowMode(window.location.search).kind === "main";
+  const command = prepareShellCommand(code, language);
+  const runnable = isMain && isRunnableShellLanguage(language) && command.length > 0;
+  const singleLine = runnable && isSingleLineCommand(command);
+
   const handleCopy = () => {
     if (!navigator?.clipboard?.writeText) return;
-    navigator.clipboard.writeText(code);
+    navigator.clipboard.writeText(singleLine ? command : code);
     setIsCopied(true);
     setTimeout(() => setIsCopied(false), COPIED_FEEDBACK_MS);
   };
+
+  const handleRun = () => {
+    requestTerminalRun(command, {
+      execute: singleLine,
+      onLaunched: (terminalId) => setLaunchedTerminalId(terminalId),
+    });
+  };
+
+  if (singleLine) {
+    return (
+      <div className="my-2.5 flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-2 px-3 py-2">
+        <pre className="min-w-0 flex-1 overflow-x-auto font-mono text-xs text-fg-secondary">
+          <code>{code.replace(/\n$/, "")}</code>
+        </pre>
+        <div className="flex shrink-0 items-center gap-0.5 select-none">
+          {launchedTerminalId && (
+            <IconButton
+              label="Show terminal"
+              size="sm"
+              onClick={() => requestTerminalFocus(launchedTerminalId)}
+            >
+              <Terminal className="size-3.5" aria-hidden="true" />
+            </IconButton>
+          )}
+          <IconButton label="Run in terminal" size="sm" onClick={handleRun}>
+            <Play className="size-3.5" aria-hidden="true" />
+          </IconButton>
+          <IconButton label={isCopied ? "Copied" : "Copy code"} size="sm" onClick={handleCopy}>
+            {isCopied ? (
+              <Check className="size-3.5 text-status-running" aria-hidden="true" />
+            ) : (
+              <Copy className="size-3.5" aria-hidden="true" />
+            )}
+          </IconButton>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-border bg-ground">
       <div className="flex items-center justify-between border-b border-border bg-surface-2 px-3 py-1.5 text-[11px] font-mono text-fg-muted select-none">
         <span>{language || "text"}</span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          aria-label="Copy code"
-          className="flex items-center gap-1 text-fg-muted hover:text-fg-secondary transition-colors"
-        >
-          {isCopied ? (
-            <>
-              <Check className="h-3 w-3 text-status-running" />
-              <span className="text-status-running">Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy className="h-3 w-3" />
-              <span>Copy</span>
-            </>
+        <div className="flex items-center gap-1.5 select-none">
+          {runnable && launchedTerminalId && (
+            <IconButton
+              label="Show terminal"
+              size="xs"
+              onClick={() => requestTerminalFocus(launchedTerminalId)}
+            >
+              <Terminal className="size-3" aria-hidden="true" />
+            </IconButton>
           )}
-        </button>
+          {runnable && (
+            <IconButton label="Paste in terminal" size="xs" onClick={handleRun}>
+              <Play className="size-3" aria-hidden="true" />
+            </IconButton>
+          )}
+          <button
+            type="button"
+            onClick={handleCopy}
+            aria-label="Copy code"
+            className="focus-ring flex items-center gap-1 rounded text-fg-muted hover:text-fg-secondary transition-colors"
+          >
+            {isCopied ? (
+              <>
+                <Check className="h-3 w-3 text-status-running" />
+                <span className="text-status-running">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3 w-3" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
       <pre className="p-3 font-mono text-xs text-fg-secondary overflow-x-auto">
         <code>{code}</code>

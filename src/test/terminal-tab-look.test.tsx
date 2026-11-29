@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { createPtyOutputStore } from "../lib/pty-output-store";
@@ -21,18 +22,29 @@ import { TerminalDrawer } from "../components/terminal/TerminalDrawer";
 const tab = (id: string, number: number): WorkspaceTerminalTab => ({ id, folderPath: "/w/agent-desktop", number, status: "live", shell: "zsh" });
 
 function renderDrawer(tabs: WorkspaceTerminalTab[]) {
-  const terminals: WorkspaceTerminals = {
-    output: createPtyOutputStore(),
-    tabsFor: () => tabs,
-    liveCount: tabs.length,
-    open: vi.fn(async () => null),
-    close: vi.fn(),
-    closeFolder: vi.fn(),
-    send: vi.fn(),
-    resize: vi.fn(),
-  };
-  render(<TerminalDrawer folderPath="/w/agent-desktop" folderName="agent-desktop" terminals={terminals} startingFor={null} onStartShell={vi.fn(async () => null)} />);
-  return terminals;
+  const output = createPtyOutputStore();
+  const resize = vi.fn();
+  function Harness() {
+    const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+    const terminals: WorkspaceTerminals = {
+      output,
+      tabsFor: () => tabs,
+      activeTabFor: () => (selectedId ? tabs.find((t) => t.id === selectedId) : undefined) ?? tabs[tabs.length - 1],
+      selectTab: (_folder, tabId) => setSelectedId(tabId),
+      hasBracketedPaste: () => false,
+      waitForOutput: async () => {},
+      waitForBracketedPaste: async () => false,
+      liveCount: tabs.length,
+      open: vi.fn(async () => null),
+      close: vi.fn(),
+      closeFolder: vi.fn(),
+      send: vi.fn(),
+      resize,
+    };
+    return <TerminalDrawer folderPath="/w/agent-desktop" folderName="agent-desktop" terminals={terminals} startingFor={null} onStartShell={vi.fn(async () => null)} />;
+  }
+  render(<Harness />);
+  return { resize };
 }
 
 describe("the terminal tab as drawn", () => {

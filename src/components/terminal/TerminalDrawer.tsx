@@ -31,14 +31,13 @@ export function TerminalDrawer({
   onHide,
 }: TerminalDrawerProps) {
   const tabs = terminals.tabsFor(folderPath);
-  const [activeByFolder, setActiveByFolder] = useState<Record<string, string>>({});
   // Each shell's size as xterm last fit it, for the strip's readout: none until a fit.
   const [sizes, setSizes] = useState<Record<string, { cols: number; rows: number }>>({});
-  const activeTab = pickActive(tabs, activeByFolder[folderPath]);
+  const activeTab = terminals.activeTabFor(folderPath) ?? pickActive(tabs, undefined);
   // The tab whose view takes keyboard focus when it mounts: set by an action in
   // the drawer (opening it, New terminal, picking a tab, Start a new shell),
   // never by a session switch. The view reads it only on mount.
-  const [focusTabId, setFocusTabId] = useState<string | null>(() => pickActive(tabs, undefined)?.id ?? null);
+  const [focusTabId, setFocusTabId] = useState<string | null>(() => (terminals.activeTabFor(folderPath) ?? pickActive(tabs, undefined))?.id ?? null);
   // The folder whose first shell was starting when the drawer last looked: that
   // shell is not in the list yet, so its tab takes focus when it appears.
   const isStarting = startingFor === folderPath && tabs.length === 0;
@@ -79,7 +78,7 @@ export function TerminalDrawer({
   };
 
   const select = (id: string) => {
-    setActiveByFolder((current) => ({ ...current, [folderPath]: id }));
+    terminals.selectTab(folderPath, id);
     // The view in front is already mounted, so it is focused directly; another one mounts focused.
     if (id === activeTab?.id) viewRef.current?.focus();
     else setFocusTabId(id);
@@ -103,7 +102,7 @@ export function TerminalDrawer({
     const forFolder = folderPath;
     const id = await open(forFolder);
     if (!id) return;
-    setActiveByFolder((current) => ({ ...current, [forFolder]: id }));
+    terminals.selectTab(forFolder, id);
     // Opened for a folder you have left since: it shows without taking focus.
     if (folderRef.current === forFolder) setFocusTabId(id);
   };

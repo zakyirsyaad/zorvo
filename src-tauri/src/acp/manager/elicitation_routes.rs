@@ -200,7 +200,7 @@ impl AcpManager {
             };
             let id = &pending.app_session_id;
             let session_known = routes.sessions.contains_key(id)
-                || routes.opening.values().any(|opening| opening == id)
+                || routes.opening.values().any(|opening| opening.contains(id))
                 || routes.by_acp_id.values().any(|routed| routed == id);
             if session_known && pending.connection.strong_count() > 0 {
                 routes.elicitations.put_back(key.to_string(), pending);
@@ -297,7 +297,15 @@ fn session_for(routes: &Routes, connection_key: u64, params: &Value) -> Option<S
     params["sessionId"]
         .as_str()
         .and_then(|acp_id| routes.by_acp_id.get(&(connection_key, acp_id.to_string())))
-        .or_else(|| routes.opening.get(&connection_key))
+        .or_else(|| {
+            routes.opening.get(&connection_key).and_then(|opening| {
+                if opening.len() == 1 {
+                    opening.iter().next()
+                } else {
+                    None
+                }
+            })
+        })
         .cloned()
 }
 

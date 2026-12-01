@@ -321,6 +321,11 @@ impl AcpConnection {
         }
     }
 
+    /// True while the agent process is still running.
+    pub fn is_alive(&self) -> bool {
+        self.pid().is_some()
+    }
+
     /// Ends the agent and everything it started. An agent may run its real
     /// process as a child (Qwen Code's launcher does), and a stuck one ignores
     /// TERM: killing only the process Zorvo started left it, and what it ran,

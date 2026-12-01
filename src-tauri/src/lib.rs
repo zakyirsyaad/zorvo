@@ -837,6 +837,7 @@ pub fn run() {
             github::github_status,
             github::github_start_sign_in,
             write_fork_handoff,
+            acp::commands::acp_prewarm_agent,
             acp::commands::acp_start_session,
             acp::commands::acp_reopen_session,
             acp::commands::acp_import_session,

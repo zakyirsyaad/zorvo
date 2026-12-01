@@ -170,6 +170,7 @@ export function useAcpEngine({
   // Sessions running an unsolicited background turn (updates arriving outside a `session/prompt`).
   const [backgroundTurns, setBackgroundTurns] = useState<ReadonlySet<string>>(new Set());
   const backgroundTurnsRef = useRef(new Set<string>());
+  const backgroundTurnSinceRef = useRef(new Map<string, number>());
   const backgroundTurnCancelRef = useRef(new Set<string>());
   const backgroundTurnTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const pendingBgUpdatesRef = useRef(new Map<string, unknown[]>());
@@ -181,8 +182,15 @@ export function useAcpEngine({
     }
   }, []);
   const markBackgroundTurn = useCallback((sessionId: string, isActive: boolean) => {
-    if (isActive) backgroundTurnsRef.current.add(sessionId);
-    else backgroundTurnsRef.current.delete(sessionId);
+    if (isActive) {
+      backgroundTurnsRef.current.add(sessionId);
+      if (!backgroundTurnSinceRef.current.has(sessionId)) {
+        backgroundTurnSinceRef.current.set(sessionId, Date.now());
+      }
+    } else {
+      backgroundTurnsRef.current.delete(sessionId);
+      backgroundTurnSinceRef.current.delete(sessionId);
+    }
     setBackgroundTurns((prev) => {
       if (isActive === prev.has(sessionId)) return prev;
       const next = new Set(prev);
@@ -1245,7 +1253,7 @@ export function useAcpEngine({
     isStarting,
     isPreparing,
     isBackgroundTurn,
-    busySinceOf: acp.busySinceOf,
+    busySinceOf: (sessionId: string) => acp.busySinceOf(sessionId) ?? backgroundTurnSinceRef.current.get(sessionId),
     /** The failed requests in a row the session's agent reported, if any. */
     failuresOf: (sessionId: string) => agentFailures.failures[sessionId],
     canFork: acp.canFork,

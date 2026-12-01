@@ -101,7 +101,7 @@ export function useAllAgentTasks({
   const eligible = useMemo(() => {
     const entries: { id: string; acpSessionId: string; launched: number; turnKey: number; signature: string }[] = [];
     for (const session of sessions) {
-      const isRunning = session.status === "running";
+      const isRunning = session.status !== "terminated";
       const launched = launchedAgentCount(transcripts[session.id] ?? []);
       if (!canAskAgentTasks({ agentId: session.profileId, isRunning, launched })) continue;
       const acpSessionId = session.acpSessionId ?? "";

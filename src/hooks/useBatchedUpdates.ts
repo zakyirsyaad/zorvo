@@ -37,50 +37,69 @@ export function useBatchedUpdates(
   const frameRef = useRef<ReturnType<typeof requestAnimationFrame> | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const flush = useCallback(() => {
-    if (frameRef.current !== null) {
-      cancelAnimationFrame(frameRef.current);
-      frameRef.current = null;
-    }
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    const pending = pendingRef.current;
-    if (pending.length === 0) return;
-    pendingRef.current = [];
-    const bySession = new Map<string, MessageUpdater[]>();
-    for (const { sessionId, updater } of pending) {
-      const updaters = bySession.get(sessionId);
-      if (updaters) updaters.push(updater);
-      else bySession.set(sessionId, [updater]);
-    }
-    for (const [sessionId, updaters] of bySession) {
-      let latest: ChatMessage[] | undefined;
-      // Synchronous, so a caller that flushes before reading the transcript
-      // (a turn end handing a message back) sees the applied result.
-      flushSync(() => {
-        updateMessagesRef.current(sessionId, (prev) => {
-          const next = updaters.reduce((messages, updater) => updater(messages), prev);
-          latest = next;
-          return next;
-        });
-      });
-      if (latest !== undefined) onFlushedRef.current?.(sessionId, latest);
-    }
-  }, [updateMessagesRef, onFlushedRef]);
+  const runFlush = useCallback(
+    (isSync: boolean) => {
+      if (frameRef.current !== null) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      const pending = pendingRef.current;
+      if (pending.length === 0) return;
+      pendingRef.current = [];
+      const bySession = new Map<string, MessageUpdater[]>();
+      for (const { sessionId, updater } of pending) {
+        const updaters = bySession.get(sessionId);
+        if (updaters) updaters.push(updater);
+        else bySession.set(sessionId, [updater]);
+      }
+      for (const [sessionId, updaters] of bySession) {
+        let latest: ChatMessage[] | undefined;
+        let finishedApply = false;
+        let notified = false;
+        const apply = () => {
+          updateMessagesRef.current(sessionId, (prev) => {
+            const next = updaters.reduce((messages, updater) => updater(messages), prev);
+            latest = next;
+            if (finishedApply && !notified && onFlushedRef.current) {
+              notified = true;
+              queueMicrotask(() => onFlushedRef.current?.(sessionId, next));
+            }
+            return next;
+          });
+        };
+        // Explicit `flush()` stays synchronous so a caller reading the transcript immediately
+        // (e.g. turn-end handing a message back) sees the applied result; rAF/timer streaming
+        // updates stay non-blocking so typing and scrolling stay smooth.
+        if (isSync) flushSync(apply);
+        else apply();
+        finishedApply = true;
+        if (latest !== undefined && !notified) {
+          notified = true;
+          onFlushedRef.current?.(sessionId, latest);
+        }
+      }
+    },
+    [updateMessagesRef, onFlushedRef],
+  );
+
+  const flush = useCallback(() => runFlush(true), [runFlush]);
+  const flushAsync = useCallback(() => runFlush(false), [runFlush]);
 
   const update = useCallback(
     (sessionId: string, updater: MessageUpdater) => {
       pendingRef.current.push({ sessionId, updater });
       if (frameRef.current === null && timerRef.current === null) {
-        frameRef.current = requestAnimationFrame(flush);
+        frameRef.current = requestAnimationFrame(flushAsync);
         // A hidden or minimized window pauses animation frames, and the main
         // window is the only writer: the timer keeps it parsing and saving.
-        timerRef.current = setTimeout(flush, MAX_FLUSH_DELAY_MS);
+        timerRef.current = setTimeout(flushAsync, MAX_FLUSH_DELAY_MS);
       }
     },
-    [flush],
+    [flushAsync],
   );
 
   const forget = useCallback((sessionId: string) => {

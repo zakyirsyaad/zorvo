@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useBackgroundProcesses } from './useBackgroundProcesses';
+import { useLatest } from './useLatest';
 import { backgroundTasksOf, type BackgroundTask } from '../lib/background-tasks';
 import type { ChatMessage, Session } from '../types';
 
@@ -44,18 +45,28 @@ export function useBackgroundTasks(args: BackgroundTasksArgs): BackgroundTasks {
   const hasLiveSessions = sessions.some((s) => s.status === 'running');
   const { processes, readAt, reload } = useBackgroundProcesses(hasLiveSessions, withPorts, onError);
 
+  const isBusyRef = useLatest(isBusy);
+  const busySinceRef = useLatest(busySince);
+  const needsApprovalRef = useLatest(needsApproval);
+  const busyKey = sessions
+    .filter((session) => isBusy(session.id))
+    .map((session) => `${session.id}:${busySince(session.id) ?? ''}:${needsApproval(session.id) ? 1 : 0}`)
+    .join(',');
+
   const tasks = useMemo(
     () =>
       backgroundTasksOf({
         sessions,
         transcripts,
-        isBusy,
-        busySince,
-        needsApproval,
+        isBusy: (id) => isBusyRef.current(id),
+        busySince: (id) => busySinceRef.current(id),
+        needsApproval: (id) => needsApprovalRef.current(id),
         processes,
         processesReadAt: readAt,
       }),
-    [sessions, transcripts, isBusy, busySince, needsApproval, processes, readAt],
+    // `busyKey` captures every change in busy/since/approval state across `sessions`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sessions, transcripts, processes, readAt, busyKey],
   );
 
   // The card and the task tab show a shell command's ports; finding them is slow, so only while one is on screen.

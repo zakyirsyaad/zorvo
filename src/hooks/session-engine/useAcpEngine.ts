@@ -21,6 +21,7 @@ import {
   CANCEL_SETTLE_MS,
   isBackgroundTurnStartUpdate,
   isLiveWorkUpdate,
+  isOpenTurnToolUpdate,
 } from '../../lib/session-activity';
 import { createId } from '../../lib/ids';
 import { AGENT_EXITED_REASON, cleanReason } from '../../lib/workers';
@@ -171,6 +172,7 @@ export function useAcpEngine({
   const backgroundTurnsRef = useRef(new Set<string>());
   const backgroundTurnCancelRef = useRef(new Set<string>());
   const backgroundTurnTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const pendingBgUpdatesRef = useRef(new Map<string, unknown[]>());
   const clearBackgroundTimer = useCallback((sessionId: string) => {
     const timer = backgroundTurnTimersRef.current.get(sessionId);
     if (timer !== undefined) {
@@ -197,8 +199,41 @@ export function useAcpEngine({
     };
   }, []);
   const agentFailures = useAgentFailures();
+  const settleBackgroundTurnRef = useRef<(sessionId: string, how: 'finished' | 'cancelled') => void>(() => {});
+  const armBackgroundSettle = useCallback(
+    (sessionId: string, delayMs: number, how: 'finished' | 'cancelled') => {
+      clearBackgroundTimer(sessionId);
+      backgroundTurnTimersRef.current.set(
+        sessionId,
+        setTimeout(() => {
+          backgroundTurnTimersRef.current.delete(sessionId);
+          settleBackgroundTurnRef.current(sessionId, how);
+        }, delayMs),
+      );
+    },
+    [clearBackgroundTimer],
+  );
   // An agent streams many updates per second: they apply once a frame, still in order.
-  const queued = useBatchedUpdates(updateMessages);
+  // Background-turn settle timers are scheduled here, after React's state updater finishes.
+  const queued = useBatchedUpdates(updateMessages, (sessionId, next) => {
+    const batch = pendingBgUpdatesRef.current.get(sessionId);
+    if (!batch?.length) return;
+    pendingBgUpdatesRef.current.delete(sessionId);
+    if (!backgroundTurnsRef.current.has(sessionId)) return;
+    const relevant = batch.filter((u) => {
+      const kind = typeof u === 'object' && u !== null ? (u as Record<string, unknown>).sessionUpdate : undefined;
+      return kind === 'tool_call_update' ? isOpenTurnToolUpdate(next, u) : true;
+    });
+    if (relevant.length === 0) return;
+    if (backgroundTurnCancelRef.current.has(sessionId)) {
+      if (relevant.some(isLiveWorkUpdate)) armBackgroundSettle(sessionId, CANCEL_SETTLE_MS, 'cancelled');
+      return;
+    }
+    const last = relevant[relevant.length - 1];
+    const delay = backgroundTurnSettleMs(next, last, isAwaitingUser(next));
+    if (delay === null) clearBackgroundTimer(sessionId);
+    else armBackgroundSettle(sessionId, delay, 'finished');
+  });
   /**
    * A change that is not a streamed chunk (the user answered, the turn ended):
    * land what the agent already sent first, then apply this at once.
@@ -265,19 +300,9 @@ export function useAcpEngine({
       if (!isStopped(sessionId)) handle(sessionId, ...args);
     };
 
-  const settleBackgroundTurnRef = useRef<(sessionId: string, how: 'finished' | 'cancelled') => void>(() => {});
-  const armBackgroundSettle = (sessionId: string, delayMs: number, how: 'finished' | 'cancelled') => {
-    clearBackgroundTimer(sessionId);
-    backgroundTurnTimersRef.current.set(
-      sessionId,
-      setTimeout(() => {
-        backgroundTurnTimersRef.current.delete(sessionId);
-        settleBackgroundTurnRef.current(sessionId, how);
-      }, delayMs),
-    );
-  };
   const dropBackgroundTurn = (sessionId: string) => {
     clearBackgroundTimer(sessionId);
+    pendingBgUpdatesRef.current.delete(sessionId);
     backgroundTurnCancelRef.current.delete(sessionId);
     markBackgroundTurn(sessionId, false);
   };
@@ -314,35 +339,27 @@ export function useAcpEngine({
         !startingRef.current.has(sessionId) &&
         !preparingRef.current.has(sessionId) &&
         !acp.isBusy(sessionId);
-      let tracksBackgroundTurn = false;
       if (isIdleForBackground) {
         if (backgroundTurnsRef.current.has(sessionId)) {
           const isUsage =
             typeof update === 'object' && update !== null && (update as Record<string, unknown>).sessionUpdate === 'usage_update';
           if (isLiveWorkUpdate(update) || isUsage) {
-            tracksBackgroundTurn = true;
-            if (backgroundTurnCancelRef.current.has(sessionId) && isLiveWorkUpdate(update)) {
-              armBackgroundSettle(sessionId, CANCEL_SETTLE_MS, 'cancelled');
-            }
+            const list = pendingBgUpdatesRef.current.get(sessionId);
+            if (list) list.push(update);
+            else pendingBgUpdatesRef.current.set(sessionId, [update]);
           }
         } else if (isBackgroundTurnStartUpdate(update)) {
-          tracksBackgroundTurn = true;
           unsettledTurn.current.add(sessionId);
           settledByExit.current.delete(sessionId);
           markBackgroundTurn(sessionId, true);
+          const list = pendingBgUpdatesRef.current.get(sessionId);
+          if (list) list.push(update);
+          else pendingBgUpdatesRef.current.set(sessionId, [update]);
         }
       }
-      queued.update(sessionId, (prev) => {
-        const next = isReplaying
-          ? applyReplayUpdate(prev, update, ctx(sessionId))
-          : applyAcpUpdate(prev, update, ctx(sessionId));
-        if (tracksBackgroundTurn && backgroundTurnsRef.current.has(sessionId) && !backgroundTurnCancelRef.current.has(sessionId)) {
-          const delay = backgroundTurnSettleMs(next, update, isAwaitingUser(next));
-          if (delay === null) clearBackgroundTimer(sessionId);
-          else armBackgroundSettle(sessionId, delay, 'finished');
-        }
-        return next;
-      });
+      queued.update(sessionId, (prev) =>
+        isReplaying ? applyReplayUpdate(prev, update, ctx(sessionId)) : applyAcpUpdate(prev, update, ctx(sessionId)),
+      );
     }),
     onPermission: unlessStopped((sessionId, request: PermissionRequestPayload) => {
       if (backgroundTurnsRef.current.has(sessionId)) clearBackgroundTimer(sessionId);

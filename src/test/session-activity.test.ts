@@ -5,6 +5,7 @@ import {
   hasOpenRunningTool,
   isBackgroundTurnStartUpdate,
   isLiveWorkUpdate,
+  isOpenTurnToolUpdate,
   isTurnActivePhase,
   isWorkingInSidebar,
   sessionPhaseOf,
@@ -118,6 +119,21 @@ describe('isBackgroundTurnStartUpdate and isLiveWorkUpdate', () => {
     expect(isLiveWorkUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 't-1' })).toBe(true);
     expect(isLiveWorkUpdate({ sessionUpdate: 'tool_call', toolCallId: 't-1' })).toBe(true);
     expect(isLiveWorkUpdate({ sessionUpdate: 'usage_update', used: 10, size: 100 })).toBe(false);
+  });
+
+  it('matches isOpenTurnToolUpdate only when toolCallId belongs to an open reply', () => {
+    const completed = agentMessage({
+      id: 'a-old',
+      isComplete: true,
+      tools: [{ id: 'bg-1', name: 'cargo test', status: 'running', kind: 'execute' }],
+    });
+    const open = agentMessage({
+      id: 'a-new',
+      tools: [{ id: 't-2', name: 'git push', status: 'running', kind: 'execute' }],
+    });
+    expect(isOpenTurnToolUpdate([completed, open], { sessionUpdate: 'tool_call_update', toolCallId: 'bg-1' })).toBe(false);
+    expect(isOpenTurnToolUpdate([completed, open], { sessionUpdate: 'tool_call_update', toolCallId: 't-2' })).toBe(true);
+    expect(isOpenTurnToolUpdate([completed, open], { sessionUpdate: 'tool_call', toolCallId: 't-2' })).toBe(false);
   });
 });
 

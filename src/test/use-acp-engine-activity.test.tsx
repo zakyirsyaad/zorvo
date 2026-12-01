@@ -433,4 +433,66 @@ describe("useAcpEngine activity lifecycle", () => {
     expect(engine.result.current.isBackgroundTurn("s-1")).toBe(false);
     expect(engine.result.current.isBusy("s-1")).toBe(false);
   });
+
+  it("ignores completed-turn background shell tool_call_update while settling or cancelling an active background-turn", async () => {
+    vi.useFakeTimers();
+    const onTurnSettled = vi.fn();
+    const engine = renderEngine({ onTurnSettled });
+    await act(async () => {
+      await engine.result.current.start(SESSION, { text: "start long bg shell" });
+    });
+    await emit({
+      kind: "update",
+      update: { sessionUpdate: "tool_call", toolCallId: "bg-1", title: "cargo test", kind: "execute", status: "in_progress" },
+    });
+    await emit({ kind: "turn-end", stopReason: "end_turn" });
+    onTurnSettled.mockClear();
+
+    // Unsolicited background-turn writes text and should settle in TEXT_IDLE_SETTLE_MS (5s),
+    // even if bg-1 from the earlier completed turn keeps streaming stdout every second.
+    await emit({
+      kind: "update",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done." } },
+    });
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+      });
+      await emit({
+        kind: "update",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "bg-1",
+          status: "in_progress",
+          content: [{ type: "content", content: { type: "text", text: `line ${i}` } }],
+        },
+      });
+    }
+    expect(engine.result.current.isBackgroundTurn("s-1")).toBe(false);
+    expect(onTurnSettled).toHaveBeenCalledWith("s-1", { how: "finished", isBackgroundTurn: true });
+
+    // Same for Stop: bg-1 stdout must not reset CANCEL_SETTLE_MS.
+    onTurnSettled.mockClear();
+    await emit({
+      kind: "update",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Another turn" } },
+    });
+    act(() => engine.result.current.interrupt("s-1", engine.messages()));
+    for (let i = 0; i < 4; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      await emit({
+        kind: "update",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "bg-1",
+          status: "in_progress",
+          content: [{ type: "content", content: { type: "text", text: `cancel line ${i}` } }],
+        },
+      });
+    }
+    expect(engine.result.current.isBackgroundTurn("s-1")).toBe(false);
+    expect(onTurnSettled).toHaveBeenCalledWith("s-1", { how: "cancelled", isBackgroundTurn: true });
+  });
 });

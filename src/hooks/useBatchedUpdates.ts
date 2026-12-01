@@ -29,8 +29,10 @@ const MAX_FLUSH_DELAY_MS = 50;
  */
 export function useBatchedUpdates(
   updateMessages: (sessionId: string, updater: MessageUpdater) => void,
+  onFlushed?: (sessionId: string, next: ChatMessage[]) => void,
 ): BatchedUpdates {
   const updateMessagesRef = useLatest(updateMessages);
+  const onFlushedRef = useLatest(onFlushed);
   const pendingRef = useRef<QueuedUpdate[]>([]);
   const frameRef = useRef<ReturnType<typeof requestAnimationFrame> | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -54,15 +56,19 @@ export function useBatchedUpdates(
       else bySession.set(sessionId, [updater]);
     }
     for (const [sessionId, updaters] of bySession) {
+      let latest: ChatMessage[] | undefined;
       // Synchronous, so a caller that flushes before reading the transcript
       // (a turn end handing a message back) sees the applied result.
       flushSync(() => {
-        updateMessagesRef.current(sessionId, (prev) =>
-          updaters.reduce((messages, updater) => updater(messages), prev),
-        );
+        updateMessagesRef.current(sessionId, (prev) => {
+          const next = updaters.reduce((messages, updater) => updater(messages), prev);
+          latest = next;
+          return next;
+        });
       });
+      if (latest !== undefined) onFlushedRef.current?.(sessionId, latest);
     }
-  }, [updateMessagesRef]);
+  }, [updateMessagesRef, onFlushedRef]);
 
   const update = useCallback(
     (sessionId: string, updater: MessageUpdater) => {

@@ -90,6 +90,20 @@ export function isLiveWorkUpdate(update: unknown): boolean {
   return update.sessionUpdate === 'tool_call_update' || isBackgroundTurnStartUpdate(update);
 }
 
+/**
+ * True when `update` is a `tool_call_update` targeting a tool inside an open reply of the current turn
+ * (ignoring stdout/status updates for background shells launched in earlier completed turns).
+ */
+export function isOpenTurnToolUpdate(messages: readonly ChatMessage[], update: unknown): boolean {
+  if (!isObject(update) || update.sessionUpdate !== 'tool_call_update' || typeof update.toolCallId !== 'string') {
+    return false;
+  }
+  const targetId = update.toolCallId;
+  return runningTurnReplyIndexes(messages).some((index) =>
+    messages[index]?.tools?.some((tool) => tool.id === targetId),
+  );
+}
+
 /** True when any open reply in the current turn still has a tool with `status === 'running'`. */
 export function hasOpenRunningTool(messages: readonly ChatMessage[]): boolean {
   for (const index of runningTurnReplyIndexes(messages)) {

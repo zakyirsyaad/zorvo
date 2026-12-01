@@ -6,6 +6,7 @@ import {
   applyReplayUpdate,
   closeImportedTurn,
   closeTurn,
+  markEmptyCommandReply,
   noteModeChange,
   pendingCardsInTurn,
   reopenPermissionCard,
@@ -268,7 +269,19 @@ export function useAcpEngine({
       unsettledTurn.current.delete(sessionId);
       agentFailures.clear(sessionId);
       forgetStopAsked(sessionId);
-      updateNow(sessionId, (prev) => closeTurn(prev, Date.now(), error ? undefined : stopReason));
+      const pendingPrompt = lastPromptRef.current.get(sessionId);
+      const emptyCommandId =
+        !wasEnded &&
+        !error &&
+        stopReason === 'end_turn' &&
+        pendingPrompt &&
+        goesAsTyped(sessionId, pendingPrompt.message)
+          ? pendingPrompt.message.id
+          : undefined;
+      updateNow(sessionId, (prev) => {
+        const closed = closeTurn(prev, Date.now(), error ? undefined : stopReason);
+        return emptyCommandId ? markEmptyCommandReply(closed, emptyCommandId) : closed;
+      });
       saveSoon?.(sessionId);
       if (isPrivateSession(sessionId)) onPrivateTurnEnd?.(sessionId);
       // Only a private session's agent is launched to report credits; an ordinary one's text is its own.

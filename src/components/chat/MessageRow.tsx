@@ -297,6 +297,11 @@ export const MessageRow = memo(function MessageRow({
             canRestoreFiles={Boolean(message.checkpoint)}
             onRewind={onRewind ? (options) => (options ? onRewind(message.id, options) : onRewind(message.id)) : undefined}
           />
+          {message.emptyCommandReply && (
+            <p role="note" className="mt-2 self-start text-ui-sm text-fg-muted">
+              {agentName} sent no reply to this command. Try a regular message if you expected output.
+            </p>
+          )}
         </>
       ) : (
         // The reply sits on the chat itself: no box and no fill under the pointer. Its actions show

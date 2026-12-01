@@ -13,7 +13,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import { useAcpEngine, type FirstMessage } from "../hooks/session-engine/useAcpEngine";
 import { fakeProfiles } from "./fixtures/agents";
-import type { Session } from "../types";
+import type { ChatMessage, Session } from "../types";
 import { MCP_PATH_CONTEXT, workerContext } from "../lib/agent-tools-context";
 import { isSlashCommand } from "../lib/slash-commands";
 
@@ -33,11 +33,14 @@ const SESSION: Session = {
 
 function renderEngine(session: Session = SESSION) {
   const spy = vi.spyOn(fakeWindow().__TAURI_INTERNALS__, "invoke");
+  let transcript: ChatMessage[] = [];
   const { result } = renderHook(() =>
     useAcpEngine({
       sessions: [session],
       agents: fakeProfiles,
-      updateMessages: () => {},
+      updateMessages: (_id, change) => {
+        transcript = change(transcript);
+      },
       patchSession: () => {},
       reportError: vi.fn(),
       rememberOptions: () => {},
@@ -58,12 +61,19 @@ function renderEngine(session: Session = SESSION) {
       act(async () => {
         await result.current.retryFailedTurn(session.id);
       }),
-    endTurn: (error?: string) =>
+    emitUpdate: (update: unknown) =>
       act(async () => {
         listeners.get("acp-event")?.({
-          payload: { sessionId: session.id, kind: "turn-end", ...(error ? { error } : { stopReason: "end_turn" }) },
+          payload: { sessionId: session.id, kind: "update", update },
         });
       }),
+    endTurn: (error?: string, stopReason = "end_turn") =>
+      act(async () => {
+        listeners.get("acp-event")?.({
+          payload: { sessionId: session.id, kind: "turn-end", ...(error ? { error } : { stopReason }) },
+        });
+      }),
+    messages: () => transcript,
     prompts: () =>
       spy.mock.calls.filter(([cmd]) => cmd === "acp_prompt").map(([, args]) => (args as { text: string }).text),
   };
@@ -130,6 +140,38 @@ describe("useAcpEngine with a slash command", () => {
     await engine.start({ text: "/Users/me/app is broken" });
 
     expect(engine.prompts()).toEqual([`${MCP_PATH_CONTEXT}\n\n/Users/me/app is broken`]);
+  });
+
+  it("marks a slash command when the agent ends the turn with no reply", async () => {
+    const engine = renderEngine();
+    await engine.start({ text: "/init" });
+    // A title update alone still leaves the chat without a reply.
+    await engine.emitUpdate({ sessionUpdate: "session_info_update", title: "Creating AGENTS.md instructions" });
+    await engine.endTurn();
+
+    expect(engine.messages()).toHaveLength(1);
+    expect(engine.messages()[0].emptyCommandReply).toBe(true);
+  });
+
+  it("does not mark a slash command when the agent sends a reply", async () => {
+    const engine = renderEngine();
+    await engine.start({ text: "/compact" });
+    await engine.emitUpdate({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Compacted." } });
+    await engine.endTurn();
+
+    expect(engine.messages()[0].emptyCommandReply).toBeUndefined();
+  });
+
+  it("does not mark a cancelled, failed, or plain-text empty turn", async () => {
+    const engine = renderEngine();
+    await engine.start({ text: "/init" });
+    await engine.endTurn(undefined, "cancelled");
+    await engine.send("/init");
+    await engine.endTurn("request failed");
+    await engine.send("fix the parser");
+    await engine.endTurn();
+
+    expect(engine.messages().every((m) => m.emptyCommandReply === undefined)).toBe(true);
   });
 
   describe("in a worker", () => {

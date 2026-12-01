@@ -36,4 +36,13 @@ describe('normalizeTranscript and the next step', () => {
     expect(message).not.toHaveProperty('nextStep');
     expect(message).not.toHaveProperty('endedNormally');
   });
+
+  it('keeps an emptyCommandReply mark only when it is true', () => {
+    const [kept, dropped] = normalizeTranscript([
+      { ...user, content: '/init', emptyCommandReply: true },
+      { ...user, id: 'u2', content: '/init', emptyCommandReply: 'yes' },
+    ]);
+    expect(kept.emptyCommandReply).toBe(true);
+    expect(dropped).not.toHaveProperty('emptyCommandReply');
+  });
 });

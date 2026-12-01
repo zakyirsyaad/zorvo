@@ -227,7 +227,52 @@ fn is_sibling_program(parent: &str, child: &str) -> bool {
     }
 }
 
-fn is_session_helper(row: &ProcessRow, by_pid: &HashMap<u32, &ProcessRow>) -> bool {
+fn is_zorvo_mcp_bridge(command: &str) -> bool {
+    command
+        .strip_suffix(" mcp-bridge")
+        .is_some_and(|binary| Path::new(binary).ends_with("zorvo"))
+}
+
+/// OpenCode runs `opencode-pty daemon` under `opencode serve` in its own
+/// process group to host PTYs; look through it so real shells inside still show.
+fn is_opencode_pty_daemon(parent: &str, child: &str) -> bool {
+    let Some(parent_binary) = parent.strip_suffix(" serve --stdio --port 0") else {
+        return false;
+    };
+    if !Path::new(parent_binary).ends_with("opencode") {
+        return false;
+    }
+    let Some((binary, rest)) = child.split_once(" daemon") else {
+        return false;
+    };
+    (rest.is_empty() || rest.starts_with(' '))
+        && Path::new(binary).ends_with("opencode-pty")
+        && !binary.contains(" /")
+}
+
+/// Whether `row` launched in the same startup wave as a sibling `zorvo mcp-bridge`
+/// under the same parent (agents such as OpenCode and Codex start every configured
+/// local stdio MCP server together in separate process groups when a session opens).
+fn started_alongside_bridge(row: &ProcessRow, children: &HashMap<u32, Vec<&ProcessRow>>) -> bool {
+    children.get(&row.ppid).is_some_and(|siblings| {
+        siblings.iter().any(|sibling| {
+            sibling.pid != row.pid
+                && is_zorvo_mcp_bridge(&sibling.command)
+                && row.elapsed_secs.abs_diff(sibling.elapsed_secs) <= LAUNCHER_START_SECS
+        })
+    })
+}
+
+fn is_session_helper(
+    row: &ProcessRow,
+    root_elapsed: Option<u64>,
+    children: &HashMap<u32, Vec<&ProcessRow>>,
+    by_pid: &HashMap<u32, &ProcessRow>,
+) -> bool {
+    // Shells are decided by `is_launcher` in `is_task`, never as session helpers.
+    if is_shell(&row.command) {
+        return false;
+    }
     let Some(parent) = by_pid.get(&row.ppid) else {
         return false;
     };
@@ -236,15 +281,14 @@ fn is_session_helper(row: &ProcessRow, by_pid: &HashMap<u32, &ProcessRow>) -> bo
         return false;
     }
     // Zorvo's MCP bridge, which Codex and OpenCode start in a group of its own.
-    if row
-        .command
-        .strip_suffix(" mcp-bridge")
-        .is_some_and(|binary| Path::new(binary).ends_with("zorvo"))
-    {
+    if is_zorvo_mcp_bridge(&row.command) {
         return true;
     }
     is_opencode_transport(&parent.command, &row.command)
+        || is_opencode_pty_daemon(&parent.command, &row.command)
         || is_sibling_program(&parent.command, &row.command)
+        || is_launcher(row, root_elapsed)
+        || started_alongside_bridge(row, children)
 }
 
 /// The tasks under `root` with no other task between them and it, a shell
@@ -268,7 +312,7 @@ fn tasks_below<'a>(
         if !visited.insert(row.pid) {
             continue;
         }
-        if is_task(row, root_elapsed) && !is_session_helper(row, by_pid) {
+        if is_task(row, root_elapsed) && !is_session_helper(row, root_elapsed, children, by_pid) {
             found.push(row);
         } else if let Some(list) = children.get(&row.pid) {
             stack.extend(list.iter().rev().copied());

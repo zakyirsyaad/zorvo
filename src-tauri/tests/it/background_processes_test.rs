@@ -167,6 +167,100 @@ fn skips_opencode_acp_transport_and_still_lists_work_launched_under_it() {
 }
 
 #[test]
+fn skips_opencode_startup_mcp_servers_and_pty_daemon() {
+    // OpenCode 2.4.3 as observed live: `opencode serve --stdio --port 0` starts
+    // every configured local stdio MCP server in its own process group right
+    // alongside Zorvo's bridge, and later spawns `opencode-pty daemon` for PTYs.
+    let rows = parse_ps(
+        "10 1 10 32:40 /Users/me/Library/Application Support/xyz.zorvo.desktop/tools/agents/opencode/2.4.3/opencode acp\n\
+         11 10 11 32:40 /Users/me/Library/Application Support/xyz.zorvo.desktop/tools/agents/opencode/2.4.3/opencode serve --stdio --port 0\n\
+         12 11 12 32:39 /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python /Users/me/.agents/skills/antislop-human/contrast-mcp.py\n\
+         13 11 13 32:39 /Applications/Zorvo.app/Contents/MacOS/zorvo mcp-bridge\n\
+         14 11 14 22:35 /Users/me/.cache/opencode/bin/opencode-pty/0.6.0/opencode-pty daemon --runtime-dir /Users/me/.local/state/opencode/pty --name abc\n",
+    );
+    let roots = [("session".to_owned(), 10)];
+    assert!(select_tasks(&rows, &roots).is_empty());
+
+    // A real shell running inside `opencode-pty daemon` is still found.
+    let with_pty_shell = parse_ps(
+        "10 1 10 32:40 /tools/opencode acp\n\
+         11 10 11 32:40 /tools/opencode serve --stdio --port 0\n\
+         14 11 14 22:35 /Users/me/.cache/opencode/bin/opencode-pty/0.6.0/opencode-pty daemon --name abc\n\
+         15 14 15 00:20 /bin/zsh -c pnpm dev\n",
+    );
+    assert_eq!(
+        select_tasks(&with_pty_shell, &roots)
+            .iter()
+            .map(|t| t.pid)
+            .collect::<Vec<_>>(),
+        [15]
+    );
+
+    // When `session/new` runs well after `opencode acp` starts, MCP servers launch
+    // in the same wave as `zorvo mcp-bridge`; real commands started later still show.
+    let delayed_init = parse_ps(
+        "10 1 10 01:30 /tools/opencode acp\n\
+         11 10 11 01:30 /tools/opencode serve --stdio --port 0\n\
+         12 11 12 00:30 /Applications/Zorvo.app/Contents/MacOS/zorvo mcp-bridge\n\
+         13 11 13 00:29 /usr/bin/python3 /Users/me/.agents/skills/antislop-human/contrast-mcp.py\n\
+         14 11 14 00:10 node vite\n",
+    );
+    assert_eq!(
+        select_tasks(&delayed_init, &roots)
+            .iter()
+            .map(|t| t.pid)
+            .collect::<Vec<_>>(),
+        [14]
+    );
+
+    // A user running `opencode-pty daemon` from a shell is still a task.
+    let from_shell = parse_ps(
+        "10 1 10 01:30 /tools/opencode acp\n\
+         11 10 11 01:30 /tools/opencode serve --stdio --port 0\n\
+         12 11 12 00:15 /bin/zsh -c /tools/opencode-pty daemon --name x\n\
+         13 12 13 00:15 /tools/opencode-pty daemon --name x\n",
+    );
+    assert_eq!(
+        select_tasks(&from_shell, &roots)
+            .iter()
+            .map(|t| t.pid)
+            .collect::<Vec<_>>(),
+        [12]
+    );
+
+    // Even when Zorvo's own bridge is absent (e.g. tools disabled), a startup MCP
+    // server launched with the agent itself is skipped while later commands show.
+    let without_bridge = parse_ps(
+        "10 1 10 05:00 /tools/opencode acp\n\
+         11 10 11 05:00 /tools/opencode serve --stdio --port 0\n\
+         12 11 12 04:59 /usr/bin/python3 /Users/me/.agents/skills/antislop-human/contrast-mcp.py\n\
+         13 11 13 00:10 node vite\n",
+    );
+    assert_eq!(
+        select_tasks(&without_bridge, &roots)
+            .iter()
+            .map(|t| t.pid)
+            .collect::<Vec<_>>(),
+        [13]
+    );
+}
+
+#[test]
+fn skips_user_mcp_server_started_alongside_codex_bridge() {
+    let folder = "/Users/me/Library/Application Support/xyz.zorvo.desktop/tools/agents/codex-acp/2.6.0/vendor/bin";
+    let rows = parse_ps(&format!(
+        "10 1 10 04:07 node /tools/codex-acp\n\
+         11 10 10 04:07 {folder}/codex app-server\n\
+         12 11 12 04:06 /Applications/Zorvo.app/Contents/MacOS/zorvo mcp-bridge\n\
+         13 11 13 04:05 /usr/bin/python3 /Users/me/.agents/skills/antislop-human/contrast-mcp.py\n\
+         14 11 14 00:10 node /project/node_modules/.bin/vitest\n"
+    ));
+    let roots = [("session".to_owned(), 10)];
+    let pids: Vec<_> = select_tasks(&rows, &roots).iter().map(|t| t.pid).collect();
+    assert_eq!(pids, [14]);
+}
+
+#[test]
 fn looks_through_the_internal_bridge_to_find_real_tasks() {
     let rows = parse_ps(
         "10 1 10 01:30 /tools/opencode acp\n\

@@ -4,6 +4,11 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Fixed
+
+- **OpenCode and Codex startup MCP servers and `opencode-pty` no longer show as running shell tasks.** Background process tracking now ignores local stdio MCP servers launched at session startup (alongside `zorvo mcp-bridge` or with the agent itself) and OpenCode's `opencode-pty daemon`, while still tracking real shell commands started under them.
+- **Slash commands that end without a reply now say so in the chat.** When an ACP agent finishes a slash command (such as `/init`) cleanly with no reply, tool call, or card, Zorvo shows a quiet note beneath the command suggesting a regular message if you expected output.
+
 ## [0.24.0] - 2026-11-30
 
 ### Added

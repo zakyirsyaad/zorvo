@@ -209,13 +209,12 @@ describe("stallNoticeText", () => {
     expect(stallNoticeText("Codex", { failures: { count: 1, source: "codex" }, silentForMs: 0 })).toBeNull();
   });
 
-  it("falls back to how long the agent has been silent, with no guess at the cause", () => {
-    // "It may be stuck" is the spec's line: it says what you may see, not why.
+  it("falls back to how long the agent has been silent, calmly and without claiming it is stuck", () => {
     // A model thinking at a high effort sends nothing for over a minute: that is not yet worth a word.
     expect(stallNoticeText("Gemini CLI", { silentForMs: 120_000 })).toBeNull();
     expect(stallNoticeText("Gemini CLI", { silentForMs: 179_999 })).toBeNull();
-    expect(stallNoticeText("Gemini CLI", { silentForMs: 180_000 })).toBe("Gemini CLI hasn't sent anything for 3 minutes. It may be stuck.");
-    expect(stallNoticeText("Gemini CLI", { silentForMs: 185_000 })).toBe("Gemini CLI hasn't sent anything for 3 minutes. It may be stuck.");
+    expect(stallNoticeText("Gemini CLI", { silentForMs: 180_000 })).toBe("No update from Gemini CLI for 3 minutes. Still working. You can wait or stop.");
+    expect(stallNoticeText("Gemini CLI", { silentForMs: 185_000 })).toBe("No update from Gemini CLI for 3 minutes. Still working. You can wait or stop.");
   });
 
   it("puts the agent's failure report before its silence", () => {
@@ -255,10 +254,11 @@ describe("a tool that runs for long", () => {
     expect(stallNoticeParts("Qwen Code", { runningTool: glob, silentForMs: STALL_TOOL_SILENCE_MS - 1 })).toBeNull();
   });
 
-  it("then names the agent, how long and the tool, with no guess at the cause", () => {
+  it("then names the agent, how long and the tool as a quiet notice", () => {
     expect(stallNoticeParts("Qwen Code", { runningTool: glob, silentForMs: 12 * 60_000 + 5_000 })).toEqual({
       title: "Qwen Code has been running one tool for 12 minutes.",
-      body: `${glob}. It may be stuck.`,
+      body: `${glob}.`,
+      tone: "quiet",
     });
   });
 
@@ -276,6 +276,41 @@ describe("activityKeyOf", () => {
     expect(activityKeyOf([agentReply({ content: "Hello" })])).not.toBe(activityKeyOf(base));
     expect(activityKeyOf([agentReply({ content: "Hel", thinking: "hm" })])).not.toBe(activityKeyOf(base));
   });
+
+  it("changes when a running subagent streams thinking or steps even while parent details stay unchanged", () => {
+    const start = [
+      agentReply({
+        tools: [{ id: "sub-1", name: "Explore", kind: "other", status: "running", thinking: "Checking", steps: [{ kind: "text", text: "Step 1" }] }],
+      }),
+    ];
+    const moreThinking = [
+      agentReply({
+        tools: [{ id: "sub-1", name: "Explore", kind: "other", status: "running", thinking: "Checking files", steps: [{ kind: "text", text: "Step 1" }] }],
+      }),
+    ];
+    const moreStepText = [
+      agentReply({
+        tools: [{ id: "sub-1", name: "Explore", kind: "other", status: "running", thinking: "Checking", steps: [{ kind: "text", text: "Step 1 done" }] }],
+      }),
+    ];
+    const addedToolStep = [
+      agentReply({
+        tools: [
+          {
+            id: "sub-1",
+            name: "Explore",
+            kind: "other",
+            status: "running",
+            thinking: "Checking",
+            steps: [{ kind: "text", text: "Step 1" }, { kind: "tools", toolIds: ["child-1"] }],
+          },
+        ],
+      }),
+    ];
+    expect(activityKeyOf(moreThinking)).not.toBe(activityKeyOf(start));
+    expect(activityKeyOf(moreStepText)).not.toBe(activityKeyOf(start));
+    expect(activityKeyOf(addedToolStep)).not.toBe(activityKeyOf(start));
+  });
 });
 
 describe("stallNoticeParts", () => {
@@ -287,17 +322,20 @@ describe("stallNoticeParts", () => {
     expect(parts).toEqual({
       title: "Qwen Code's requests to qwen3.5-coder failed 4 times in a row.",
       body: "Last error: 503 from api.example.com. Retry later.",
+      tone: "warning",
     });
   });
 
-  it("has no body for failures without a detail, and splits silence into the fact and the guess", () => {
+  it("uses warning tone for failures and quiet tone for normal silence", () => {
     expect(stallNoticeParts("Codex", { failures: { count: 3, source: "codex" }, silentForMs: 0 })).toEqual({
       title: "Codex's requests failed 3 times in a row.",
       body: undefined,
+      tone: "warning",
     });
     expect(stallNoticeParts("Codex", { silentForMs: 240_000 })).toEqual({
-      title: "Codex hasn't sent anything for 4 minutes.",
-      body: "It may be stuck.",
+      title: "No update from Codex for 4 minutes.",
+      body: "Still working. You can wait or stop.",
+      tone: "quiet",
     });
     expect(stallNoticeParts("Codex", { silentForMs: 1_000 })).toBeNull();
   });
@@ -308,10 +346,11 @@ describe("a Stop the agent does not act on", () => {
     expect(STOP_IGNORED_MS).toBe(10_000);
   });
 
-  it("says the agent has not stopped and what End agent does", () => {
+  it("says the agent has not stopped and what End agent does with warning tone", () => {
     expect(stopIgnoredParts("Qwen Code")).toEqual({
       title: "Qwen Code hasn't stopped.",
       body: "End agent stops its process now. You can continue this session afterwards.",
+      tone: "warning",
     });
   });
 });

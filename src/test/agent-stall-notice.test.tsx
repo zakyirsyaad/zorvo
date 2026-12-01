@@ -20,25 +20,55 @@ describe("AgentStallNotice", () => {
     vi.useRealTimers();
   });
 
-  it("says nothing for the first three minutes, then that the agent has sent nothing", () => {
+  it("says nothing for the first three minutes, then shows a calm quiet notice", () => {
     render(<AgentStallNotice agentName="Gemini CLI" messages={[question]} />);
 
     act(() => void vi.advanceTimersByTime(179_000));
     expect(screen.queryByRole("status")).toBeNull();
 
     act(() => void vi.advanceTimersByTime(2_000));
-    expect(screen.getByRole("status")).toHaveTextContent("Gemini CLI hasn't sent anything for 3 minutes.");
+    expect(screen.getByRole("status")).toHaveTextContent("No update from Gemini CLI for 3 minutes.");
   });
 
-  it("says the agent may be stuck, as a quiet notice, not an alert", () => {
-    render(<AgentStallNotice agentName="Qwen Code" messages={[question]} />);
+  it("uses muted clock styling and calm wording for quiet silence, not a warning", () => {
+    render(<AgentStallNotice agentName="Qwen Code" messages={[question]} onStop={vi.fn()} />);
     act(() => void vi.advanceTimersByTime(241_000));
     const notice = screen.getByRole("status");
-    expect(notice.textContent).toContain("Qwen Code hasn't sent anything for 4 minutes. It may be stuck.");
-    // A title in fg over a muted sentence, as drawn; only the clock carries the attention colour.
+    expect(notice.textContent).toContain("No update from Qwen Code for 4 minutes. Still working. You can wait or stop.");
+    expect(notice.querySelector(".lucide-clock")?.getAttribute("class")).toContain("text-fg-muted");
+    expect(notice.querySelector(".lucide-clock")?.getAttribute("class")).not.toContain("text-status-attention");
     expect(notice.querySelector("[data-notice-title]")?.className).toContain("text-fg");
     expect(notice.querySelector("[data-notice-body]")?.className).toContain("text-fg-muted");
     expect(notice.className).not.toContain("bg-attention-surface");
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  });
+
+  it("suppresses quiet silence while starting, but still shows real failures", () => {
+    const { rerender } = render(<AgentStallNotice agentName="OpenCode" messages={[question]} isStarting />);
+    act(() => void vi.advanceTimersByTime(240_000));
+    expect(screen.queryByRole("status")).toBeNull();
+
+    rerender(
+      <AgentStallNotice
+        agentName="OpenCode"
+        messages={[question]}
+        isStarting
+        failures={{ count: 2, source: "opencode", detail: "500" }}
+      />,
+    );
+    const notice = screen.getByRole("status");
+    expect(notice.querySelector(".lucide-clock")?.getAttribute("class")).toContain("text-status-attention");
+  });
+
+  it("resets the silence timer when a subagent streams steps or thinking", () => {
+    const sub = (thinking: string) =>
+      reply({ tools: [{ id: "sub-1", name: "Explore", kind: "other", status: "running", thinking }] });
+    const { rerender } = render(<AgentStallNotice agentName="OpenCode" messages={[question, sub("a")]} />);
+
+    act(() => void vi.advanceTimersByTime(4 * 60_000));
+    rerender(<AgentStallNotice agentName="OpenCode" messages={[question, sub("ab")]} />);
+    act(() => void vi.advanceTimersByTime(4 * 60_000));
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("starts counting again when the agent sends something, and hides the notice", () => {
@@ -62,8 +92,9 @@ describe("AgentStallNotice", () => {
 
     act(() => void vi.advanceTimersByTime(2_000));
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Claude Code has been running one tool for 5 minutes. pnpm build. It may be stuck.",
+      "Claude Code has been running one tool for 5 minutes. pnpm build.",
     );
+    expect(screen.getByRole("status").textContent).not.toContain("It may be stuck.");
   });
 
   it("shows the agent's failed requests at once, with the error it reported", () => {
@@ -139,6 +170,6 @@ describe("AgentStallNotice", () => {
   it("keeps the usual notice when nothing can end the agent", () => {
     render(<AgentStallNotice agentName="Qwen Code" messages={[question]} stopAskedAt={Date.now()} />);
     act(() => void vi.advanceTimersByTime(181_000));
-    expect(screen.getByRole("status")).toHaveTextContent("Qwen Code hasn't sent anything for 3 minutes.");
+    expect(screen.getByRole("status")).toHaveTextContent("No update from Qwen Code for 3 minutes.");
   });
 });

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ArrowDown } from "lucide-react";
 import { useArrivedKeys } from "../hooks/useArrivedKeys";
 import { MessageRow } from "./chat/MessageRow";
-import { WorkingIndicator } from "./chat/ReplyExtras";
+import { BackgroundTasksLine, WorkingIndicator } from "./chat/ReplyExtras";
 import { BackgroundAgentsNotice } from "./chat/BackgroundAgentsNotice";
 import type { AgentTasks } from "../lib/agent-tasks";
 import { visibleAgentTasks } from "../lib/session-overview";
@@ -82,6 +82,12 @@ export interface ChatCanvasProps {
   privateModel?: ModelPrice | null;
   /** True while the agent works on its turn: shown under the last message. */
   isWorking?: boolean;
+  /** True while the agent process is still starting: shows "Starting <Agent>…" and suppresses quiet silence notices. */
+  isStarting?: boolean;
+  /** Live background tasks (shells / subagents) running while the turn is idle. */
+  backgroundTaskCount?: number;
+  /** Opens the live background tasks view (Inspector Tasks tab or Overview card). */
+  onOpenBackgroundTasks?: () => void;
   /** The active next-step box; null when none is active; left out in a popout, which shows the words only. */
   nextStep?: NextStepView | null;
   /** Failed requests in a row the agent reported while it works. */
@@ -147,6 +153,9 @@ export function ChatCanvas({
   privateModelId,
   privateModel,
   isWorking = false,
+  isStarting = false,
+  backgroundTaskCount = 0,
+  onOpenBackgroundTasks,
   nextStep,
   failures,
   agentTasks,
@@ -185,8 +194,14 @@ export function ChatCanvas({
   const currentTurnStartsAt = lastUserIndex >= 0 ? lastUserIndex + 1 : Math.max(lastAgentIndex, 0);
   // The turn stays open while the agent works or waits on the user; the
   // working indicator hides in the latter case, but its replies are unfinished.
+  // An unsolicited background reply can open after an earlier completed reply with no user message
+  // in between: start the open turn at the first unfinished reply so completed ones keep their actions.
   const isTurnOpen = isWorking || isAwaitingUser(messages);
-  const runningTurnStartsAt = isTurnOpen ? lastUserIndex + 1 : visibleMessages.length;
+  let runningTurnStartsAt = visibleMessages.length;
+  if (isTurnOpen) {
+    const firstOpen = visibleMessages.findIndex((msg, index) => index > lastUserIndex && msg.role === "agent" && !msg.isComplete);
+    runningTurnStartsAt = firstOpen >= 0 ? firstOpen : visibleMessages.length;
+  }
 
   // Follow new output to the bottom while the user is there; once they scroll
   // up to read, leave the view alone.
@@ -345,11 +360,12 @@ export function ChatCanvas({
               showSubagentSteps={showSubagentSteps}
               appears={arrived.has(msg.id)}
               cardAppears={!arrived.has(msg.id) && arrived.has(cardKeyOf(msg) ?? "")}
+              deferLayout={index < visibleMessages.length - 12 && jumpTo?.messageId !== msg.id}
             />
           ))}
           {delegationStatus}
           {computerUseStatus}
-          {isWorking && <WorkingIndicator agentName={shownAgentName} since={workStartedAt} />}
+          {isWorking && <WorkingIndicator agentName={shownAgentName} since={workStartedAt} isStarting={isStarting} />}
           {isWorking && (
             <AgentStallNotice
               agentName={shownAgentName}
@@ -358,7 +374,11 @@ export function ChatCanvas({
               onStop={onStop}
               stopAskedAt={stopAskedAt}
               onEndAgent={onEndAgent}
+              isStarting={isStarting}
             />
+          )}
+          {!isTurnOpen && backgroundTaskCount > 0 && (
+            <BackgroundTasksLine count={backgroundTaskCount} onView={onOpenBackgroundTasks} />
           )}
           {!isTurnOpen && agentTasks && (
             <BackgroundAgentsNotice

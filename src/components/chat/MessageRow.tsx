@@ -81,7 +81,11 @@ export interface MessageRowProps {
   cardAppears?: boolean;
   /** The active next-step box (drawn under the reply it names), null when none is active, undefined in a popout. */
   nextStep?: NextStepView | null;
+  /** Defers offscreen WebKit layout/paint for older rows in long sessions. */
+  deferLayout?: boolean;
 }
+
+const OFFSCREEN_ROW_STYLE = { contentVisibility: "auto", containIntrinsicSize: "auto 120px" } as const;
 
 /** A subagent's steps in the reply itself, for a window that has no inspector to open them in. */
 function SubagentSteps({ tool, message, isTurnOver }: { tool: ToolExecution; message: ChatMessage; isTurnOver: boolean }) {
@@ -137,6 +141,7 @@ export const MessageRow = memo(function MessageRow({
   appears = false,
   cardAppears = false,
   nextStep,
+  deferLayout = false,
 }: MessageRowProps) {
   const isUser = message.role === "user";
   const timeLabel = timeLabelOf(message);
@@ -242,6 +247,7 @@ export const MessageRow = memo(function MessageRow({
       id={`message-${message.id}`}
       tabIndex={-1}
       data-testid={`chat-message-${message.id}`}
+      style={deferLayout ? OFFSCREEN_ROW_STYLE : undefined}
       className={`group focus-ring data-[jumped]:outline data-[jumped]:outline-1 data-[jumped]:outline-offset-1 data-[jumped]:outline-focus-ring flex flex-col ${isUser ? "items-end" : "items-start"} w-full max-w-chat mx-auto ${appears ? APPEAR : ""}`}
     >
       {isUser ? (

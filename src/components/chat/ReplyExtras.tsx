@@ -26,8 +26,8 @@ export const ThinkingBlock = memo(function ThinkingBlock({ text, isDone = false 
 /** Shown under the last message while the agent works on its turn. */
 const TICK_MS = 1000;
 
-/** "Claude Code is working" with the time since your message, under the last message while a turn runs. */
-export function WorkingIndicator({ agentName, since }: { agentName: string; since?: number }) {
+/** "Claude Code is working" (or "Starting Claude Code…") with the time since your message, under the last message while a turn runs. */
+export function WorkingIndicator({ agentName, since, isStarting = false }: { agentName: string; since?: number; isStarting?: boolean }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (since === undefined) return;
@@ -41,12 +41,40 @@ export function WorkingIndicator({ agentName, since }: { agentName: string; sinc
         <span data-working-logo="" className="flex shrink-0 text-fg">
           <ZorvoSymbol className="size-3.5" strokeWidth={4.2} isWorking />
         </span>
-        <span className="text-ui text-fg-secondary">{agentName} is working</span>
+        <span className="text-ui text-fg-secondary">
+          {isStarting ? `Starting ${agentName}…` : `${agentName} is working`}
+        </span>
         {/* Hidden from the live region: a time that ticks every second would be read out every second. */}
         {since !== undefined && (
           <span aria-hidden="true" className="text-caption text-fg-subtle tabular-nums">
             {formatElapsed(Math.max(0, now - since))}
           </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Quiet status line under the chat when the turn ended but background tasks still run. */
+export function BackgroundTasksLine({ count, onView }: { count: number; onView?: () => void }) {
+  if (count <= 0) return null;
+  const label = count === 1 ? "1 background task running" : `${count} background tasks running`;
+  return (
+    <div data-testid="background-tasks-line" role="status" className="mx-auto w-full max-w-chat">
+      <div className="flex items-center gap-2.5 py-1">
+        <span
+          aria-hidden="true"
+          className="size-2 shrink-0 rounded-full bg-status-running motion-safe:animate-pulse"
+        />
+        <span className="text-ui text-fg-secondary">{label}</span>
+        {onView && (
+          <button
+            type="button"
+            onClick={onView}
+            className="focus-ring cursor-pointer rounded px-1.5 py-0.5 text-ui-sm text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg"
+          >
+            View
+          </button>
         )}
       </div>
     </div>

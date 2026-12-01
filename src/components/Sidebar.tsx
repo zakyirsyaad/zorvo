@@ -45,6 +45,10 @@ export interface SidebarProps {
   defaultAgentId?: string;
   /** True while a session's agent is working on a turn. */
   isSessionBusy?: (sessionId: string) => boolean;
+  /** True while a session's agent is still starting. */
+  isSessionStarting?: (sessionId: string) => boolean;
+  /** True while a session has live background tasks running. */
+  hasBackgroundTasks?: (sessionId: string) => boolean;
   /** The pull request a session's row shows in place of its time. */
   pullRequestOf?: (session: Session) => PullRequestStatus | null;
   /** True while a session's agent waits for the user to answer a permission request. */
@@ -146,6 +150,8 @@ export function Sidebar({
   onNewSessionIn,
   defaultAgentId,
   isSessionBusy = () => false,
+  isSessionStarting = () => false,
+  hasBackgroundTasks = () => false,
   pullRequestOf,
   isSessionWaiting = () => false,
   usesComputer,
@@ -179,13 +185,14 @@ export function Sidebar({
   const listed = sessions.filter((s) => !isArchived(s) && (!isShownPinned(s) || runMemberIds.has(s.id)));
   const agentNameOf: AgentNameOf = (profileId) => agents.find((agent) => agent.id === profileId)?.name;
   // The filter narrows first, then the search; neither changes which session is open.
-  const filterTest: NodeTest = ({ session }) => matchesFilter(session, filter, isSessionWaiting, isSessionBusy);
+  const filterTest: NodeTest = ({ session }) =>
+    matchesFilter(session, filter, isSessionWaiting, isSessionBusy, hasBackgroundTasks);
   const groups = searchGroups(
     filterGroups(groupSessionsByWorkspace(workspaces, listed, runs), filter, filterTest),
     query,
     agentNameOf,
   );
-  const counts = filterCounts(sessions, isSessionWaiting, isSessionBusy);
+  const counts = filterCounts(sessions, isSessionWaiting, isSessionBusy, hasBackgroundTasks);
   const asNodes = (list: Session[]) => list.map((session) => ({ session, children: [] }));
   // Like a listed session, one is found by its own name or its project's.
   const isFound = (s: Session) => matches(query, s.name, folderNameOf(workspacePathOf(s)), workspacePathOf(s));
@@ -194,7 +201,7 @@ export function Sidebar({
       (s) =>
         isShownPinned(s) &&
         !runMemberIds.has(s.id) &&
-        matchesFilter(s, filter, isSessionWaiting, isSessionBusy) &&
+        matchesFilter(s, filter, isSessionWaiting, isSessionBusy, hasBackgroundTasks) &&
         isFound(s),
     )
     .sort((a, b) => b.createdAt - a.createdAt);
@@ -215,6 +222,8 @@ export function Sidebar({
     activeRunId: activeRunId ?? undefined,
     agentNameOf,
     isSessionBusy,
+    isSessionStarting,
+    hasBackgroundTasks,
     isSessionWaiting,
     usesComputer,
     onSelectSession,

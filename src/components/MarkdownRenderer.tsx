@@ -1,8 +1,9 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { invoke } from "@tauri-apps/api/core";
 import { Copy, Check, Play, Terminal } from "lucide-react";
+import { splitMarkdownBlocks } from "../lib/markdown-blocks";
 import { OPENABLE_URL } from "../lib/link-menu";
 import { requestBrowserOpen } from "../lib/browser";
 import { readWindowMode } from "../lib/window-mode";
@@ -231,17 +232,27 @@ const REMARK_PLUGINS = [remarkGfm];
  */
 const urlTransform: UrlTransform = (url, key) => (key === "href" && isFileLink(url) ? url : defaultUrlTransform(url));
 
+const MarkdownBlock = memo(function MarkdownBlock({ content }: { content: string }) {
+  return (
+    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS} urlTransform={urlTransform}>
+      {content}
+    </ReactMarkdown>
+  );
+});
+
 /**
  * Agent replies as GitHub-flavored Markdown (tables, task lists, links,
- * strikethrough). Raw HTML is not rendered. Memoized on `content`, so a
- * message that did not change is not parsed again while another one streams.
+ * strikethrough). Raw HTML is not rendered. Long streaming replies are split
+ * into top-level blocks memoized individually so earlier paragraphs are not
+ * reparsed on every streamed frame.
  */
 export const MarkdownRenderer = memo(function MarkdownRenderer({ content }: { content: string }) {
+  const blocks = useMemo(() => splitMarkdownBlocks(content), [content]);
   return (
     <div className="space-y-3 text-fg-secondary">
-      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS} urlTransform={urlTransform}>
-        {content}
-      </ReactMarkdown>
+      {blocks.map((block, index) => (
+        <MarkdownBlock key={index} content={block} />
+      ))}
     </div>
   );
 });

@@ -11,6 +11,10 @@ export interface SessionListContext {
   activeRunId?: string;
   agentNameOf: (profileId: string) => string | undefined;
   isSessionBusy: (sessionId: string) => boolean;
+  /** True while a session's agent process is still starting. */
+  isSessionStarting?: (sessionId: string) => boolean;
+  /** True while a session has live background tasks (shell / subagent) after its turn ended. */
+  hasBackgroundTasks?: (sessionId: string) => boolean;
   isSessionWaiting: (sessionId: string) => boolean;
   /** The session's agent may use apps on this Mac. */
   usesComputer?: (sessionId: string) => boolean;

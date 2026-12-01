@@ -108,11 +108,15 @@ export interface StallState {
   silentForMs: number;
 }
 
+/** Visual tone for the notice: warning only for real failures or ignored Stop, quiet for normal silence. */
+export type StallNoticeTone = 'warning' | 'quiet';
+
 /** The notice's text, or null while there is nothing worth saying. Only states what the agent reported. */
 /** The stall notice as a title and the sentence under it. Built apart, since a model name or an error may hold periods. */
 export interface StallNoticeParts {
   title: string;
   body?: string;
+  tone: StallNoticeTone;
 }
 
 function minutesText(ms: number): string {
@@ -126,19 +130,22 @@ export function stallNoticeParts(agentName: string, { failures, runningTool, sil
     return {
       title: `${agentName}'s requests${target} failed ${failures.count} times in a row.`,
       body: failures.detail ? `Last error: ${asSentence(failures.detail)}` : undefined,
+      tone: 'warning',
     };
   }
   if (runningTool !== undefined) {
     if (silentForMs < STALL_TOOL_SILENCE_MS) return null;
     return {
       title: `${agentName} has been running one tool for ${minutesText(silentForMs)}.`,
-      body: `${runningTool}. It may be stuck.`,
+      body: `${runningTool}.`,
+      tone: 'quiet',
     };
   }
   if (silentForMs < STALL_SILENCE_MS) return null;
   return {
-    title: `${agentName} hasn't sent anything for ${minutesText(silentForMs)}.`,
-    body: 'It may be stuck.',
+    title: `No update from ${agentName} for ${minutesText(silentForMs)}.`,
+    body: 'Still working. You can wait or stop.',
+    tone: 'quiet',
   };
 }
 
@@ -147,6 +154,7 @@ export function stopIgnoredParts(agentName: string): StallNoticeParts {
   return {
     title: `${agentName} hasn't stopped.`,
     body: 'End agent stops its process now. You can continue this session afterwards.',
+    tone: 'warning',
   };
 }
 
@@ -176,10 +184,24 @@ export function runningToolOf(messages: readonly ChatMessage[]): string | undefi
   return name.length > MAX_TOOL_NAME_CHARS ? `${name.slice(0, MAX_TOOL_NAME_CHARS)}…` : name;
 }
 
-/** Changes whenever the agent writes, thinks, updates a plan or a tool; equal while nothing arrives. */
+function stepKeyOf(steps: readonly NonNullable<ChatMessage['parts']>[number][] | undefined): string {
+  if (!steps?.length) return '';
+  return steps
+    .map((part) => {
+      if (part.kind === 'text') return `t${part.text.length}`;
+      if (part.kind === 'tools') return `c${part.toolIds.length}`;
+      return part.kind;
+    })
+    .join('.');
+}
+
+/** Changes whenever the agent writes, thinks, updates a plan or a tool (including subagent steps); equal while nothing arrives. */
 export function activityKeyOf(messages: readonly ChatMessage[]): string {
   const reply = lastAgentMessage(messages);
-  const tools = reply?.tools?.map((tool) => `${tool.id}:${tool.status}:${tool.details?.length ?? 0}`).join(',') ?? '';
+  const tools =
+    reply?.tools
+      ?.map((tool) => `${tool.id}:${tool.status}:${tool.details?.length ?? 0}:${tool.thinking?.length ?? 0}:${stepKeyOf(tool.steps)}`)
+      .join(',') ?? '';
   const plan = reply?.plan?.map((entry) => entry.status).join(',') ?? '';
   return [
     messages.length,

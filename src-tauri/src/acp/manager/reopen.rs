@@ -54,7 +54,34 @@ impl AcpManager {
         purpose: ReopenPurpose,
         mcp_servers: Value,
     ) -> Result<StartedSession, String> {
-        self.open(app_session_id, cwd, launch, |connection, init, key| {
+        self.reopen_with_pool(
+            app_session_id,
+            cwd,
+            launch,
+            acp_session_id,
+            purpose,
+            mcp_servers,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn reopen_with_pool(
+        &self,
+        app_session_id: &str,
+        cwd: &str,
+        launch: &AcpLaunch,
+        acp_session_id: &str,
+        purpose: ReopenPurpose,
+        mcp_servers: Value,
+        pool_tools_scope: Option<u8>,
+    ) -> Result<StartedSession, String> {
+        self.open(
+            app_session_id,
+            cwd,
+            launch,
+            pool_tools_scope,
+            |connection, init, key| {
             let capabilities = init["agentCapabilities"].clone();
             let Some(method) = reopen_method(&capabilities, purpose) else {
                 return Err(OpenError::Agent(CANNOT_REOPEN.to_string()));

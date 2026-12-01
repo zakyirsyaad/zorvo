@@ -4,11 +4,11 @@
 //! process as its source), so connections are shared and only killed when the
 //! last app session using them stops.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -17,6 +17,7 @@ use super::connection::{error_message, AcpConnection, EventSink};
 use super::context_usage;
 use super::elicitation::{Pending, PendingElicitations};
 use super::permission_response::permission_response;
+use super::pool::{IdlePool, PoolKey, PooledConnection, PooledKind};
 use super::prompt_blocks::prompt_blocks;
 use super::terminal_auth::SignInAttempts;
 use crate::private_mode::PrivateError;
@@ -173,6 +174,10 @@ struct SessionEntry {
     agent_capabilities: Value,
     /// The sign-in methods the agent reported, offered again when it refuses a prompt.
     auth_methods: Value,
+    /// The `initialize` answer of this connection, reused when sharing or parking it.
+    init: Value,
+    /// Present when this session's connection may be shared or parked in the warm idle pool.
+    pool_key: Option<PoolKey>,
     /// The folder the session works in.
     cwd: PathBuf,
     /// A Zorvo Private session: NEAR AI's credit and key refusals are reported
@@ -186,9 +191,11 @@ struct SessionEntry {
 }
 
 /// What opening a session learned that its entry keeps: the sign-in methods
-/// the agent reported, and whether the launch was private.
+/// the agent reported, its `initialize` answer, pool key, and whether the launch was private.
 struct EntryTraits {
     auth_methods: Value,
+    init: Value,
+    pool_key: Option<PoolKey>,
     private: bool,
     mcp_servers: Vec<serde_json::Value>,
 }
@@ -205,36 +212,44 @@ struct Routes {
     /// Requests keep to `by_acp_id`, so one sent mid-replay is answered as
     /// during any open instead of waiting on a session that is not registered.
     replaying: HashMap<(u64, String), String>,
-    /// connection key -> the app session `open()` is starting on it, for
-    /// requests sent before the answer that routes the session.
-    opening: HashMap<u64, String>,
+    /// connection key -> app sessions currently being opened on it, for
+    /// requests sent before the answer that routes each session.
+    opening: HashMap<u64, HashSet<String>>,
     /// Elicitation requests not yet answered or finished.
     elicitations: PendingElicitations,
+    /// Parked idle and draft pre-warmed connections available for reuse.
+    pool: IdlePool,
+    /// Keys with a draft pre-warm currently in flight so duplicate prewarms are skipped.
+    prewarming: HashSet<PoolKey>,
 }
 
 /// A session already taken off the routes by `AcpManager::detach`: its open
-/// elicitations still to answer `cancel`, and its agent to kill when no other
-/// session used it.
+/// elicitations still to answer `cancel`, and any connections to kill off-lock.
 #[derive(Default)]
 pub struct DetachedSession {
     requests: Vec<Pending>,
-    connection: Option<Arc<AcpConnection>>,
+    connections: Vec<Arc<AcpConnection>>,
 }
 
 impl DetachedSession {
     /// The second half of `AcpManager::stop`.
     pub fn end(self) {
         elicitation_routes::cancel_open(self.requests);
-        if let Some(connection) = self.connection {
+        for connection in self.connections {
             connection.kill();
         }
     }
 }
 
+/// How often the on-demand pool reaper wakes while parked connections exist.
+const REAPER_INTERVAL: Duration = Duration::from_secs(30);
+
 pub struct AcpManager {
     routes: Arc<Mutex<Routes>>,
     sink: Arc<AcpEventSink>,
     next_connection_key: AtomicU64,
+    /// Whether the on-demand pool reaper thread is currently running.
+    reaper_active: Arc<AtomicBool>,
     /// Terminal sign-ins still starting, so a cancel can end them.
     sign_ins: SignInAttempts,
     /// Opens the link of an accepted URL elicitation.
@@ -242,6 +257,19 @@ pub struct AcpManager {
     /// Told which agent process each session runs in, right after the
     /// process starts and before the session opens (agent tools' peer check).
     process_listener: Mutex<Option<ProcessListener>>,
+}
+
+impl Drop for AcpManager {
+    fn drop(&mut self) {
+        let parked = self
+            .routes
+            .lock()
+            .map(|mut routes| routes.pool.drain_all())
+            .unwrap_or_default();
+        for connection in parked {
+            connection.kill();
+        }
+    }
 }
 
 /// Called with an app session id and the pid of the agent process it runs in.
@@ -258,6 +286,7 @@ impl AcpManager {
             routes: Arc::new(Mutex::new(Routes::default())),
             sink: Arc::new(sink),
             next_connection_key: AtomicU64::new(1),
+            reaper_active: Arc::new(AtomicBool::new(false)),
             sign_ins: SignInAttempts::default(),
             url_opener: opener,
             process_listener: Mutex::new(None),
@@ -296,30 +325,274 @@ impl AcpManager {
         launch: &AcpLaunch,
         mcp_servers: Value,
     ) -> Result<StartedSession, String> {
-        self.open(app_session_id, cwd, launch, |connection, init, key| {
-            let session = open_request(
-                connection,
-                init,
-                "session/new",
-                json!({ "cwd": cwd, "mcpServers": all_servers(&launch.mcp_servers, &mcp_servers) }),
-                launch,
-                self.route_on_answer(key, app_session_id, None, true, false),
-            )?;
-            started_session(session, init["agentCapabilities"].clone()).map_err(OpenError::Agent)
-        })
+        self.start_with_pool(app_session_id, cwd, launch, mcp_servers, None)
     }
 
-    /// Spawns the agent, initializes ACP, opens a session with `open_session`
-    /// (which gets the connection's key) and registers it. On failure the
-    /// process is killed and its stderr tail is added to the error.
+    /// Like [`start`](Self::start), enabling shared live reuse and warm idle pooling when
+    /// `pool_tools_scope` is `Some(scope)`.
+    pub fn start_with_pool(
+        &self,
+        app_session_id: &str,
+        cwd: &str,
+        launch: &AcpLaunch,
+        mcp_servers: Value,
+        pool_tools_scope: Option<u8>,
+    ) -> Result<StartedSession, String> {
+        self.open(
+            app_session_id,
+            cwd,
+            launch,
+            pool_tools_scope,
+            |connection, init, key| {
+                let session = open_request(
+                    connection,
+                    init,
+                    "session/new",
+                    json!({ "cwd": cwd, "mcpServers": all_servers(&launch.mcp_servers, &mcp_servers) }),
+                    launch,
+                    self.route_on_answer(key, app_session_id, None, true, false),
+                )?;
+                started_session(session, init["agentCapabilities"].clone())
+                    .map_err(OpenError::Agent)
+            },
+        )
+    }
+
+    /// Pre-warms a draft agent by running `spawn` + `initialize` only (never `session/new`).
+    /// No-op if a live or parked connection already matches `(cwd, launch, pool_tools_scope)`.
+    pub fn prewarm(
+        &self,
+        cwd: &str,
+        launch: &AcpLaunch,
+        pool_tools_scope: u8,
+    ) -> Result<(), String> {
+        validate_cwd(cwd)?;
+        if launch.private {
+            return Ok(());
+        }
+        let key = PoolKey::from_launch(cwd, launch, pool_tools_scope);
+        let now = Instant::now();
+        let mut expired = Vec::new();
+        let should_spawn = {
+            let Ok(mut routes) = self.routes.lock() else {
+                return Ok(());
+            };
+            expired.extend(routes.pool.evict_expired(now));
+            let has_live = routes
+                .sessions
+                .values()
+                .any(|e| e.pool_key.as_ref() == Some(&key) && e.connection.is_alive());
+            !has_live && !routes.pool.has_key(&key, now) && routes.prewarming.insert(key.clone())
+        };
+        for conn in expired {
+            conn.kill();
+        }
+        if !should_spawn {
+            return Ok(());
+        }
+
+        let connection_key = self.next_connection_key.fetch_add(1, Ordering::SeqCst);
+        let spawned = AcpConnection::spawn(
+            &launch.program,
+            &launch.args,
+            cwd,
+            &launch.env,
+            |connection| self.connection_sink(connection_key, connection),
+        );
+        let connection = match spawned {
+            Ok(conn) => conn,
+            Err(err) => {
+                if let Ok(mut routes) = self.routes.lock() {
+                    routes.prewarming.remove(&key);
+                }
+                return Err(err);
+            }
+        };
+        let init = match initialize(&connection) {
+            Ok(init) => init,
+            Err(err) => {
+                connection.kill();
+                if let Ok(mut routes) = self.routes.lock() {
+                    routes.prewarming.remove(&key);
+                }
+                return Err(err);
+            }
+        };
+
+        let mut to_kill = Vec::new();
+        let parked_any = {
+            let Ok(mut routes) = self.routes.lock() else {
+                connection.kill();
+                return Ok(());
+            };
+            routes.prewarming.remove(&key);
+            let now = Instant::now();
+            let already_warm = routes
+                .sessions
+                .values()
+                .any(|e| e.pool_key.as_ref() == Some(&key) && e.connection.is_alive())
+                || routes.pool.has_key(&key, now);
+            if already_warm || !connection.is_alive() {
+                to_kill.push(connection);
+                false
+            } else {
+                to_kill.extend(routes.pool.park(
+                    PooledConnection {
+                        connection,
+                        connection_key,
+                        key,
+                        init,
+                        kind: PooledKind::Prewarmed,
+                        parked_at: now,
+                    },
+                    now,
+                ));
+                true
+            }
+        };
+        for conn in to_kill {
+            conn.kill();
+        }
+        if parked_any {
+            self.ensure_reaper();
+        }
+        Ok(())
+    }
+
+    /// Evicts and kills all parked/pre-warmed connections for `program` (called on sign-in/setup).
+    pub fn evict_program(&self, program: &str) {
+        let evicted = self
+            .routes
+            .lock()
+            .map(|mut routes| routes.pool.evict_program(program))
+            .unwrap_or_default();
+        for conn in evicted {
+            conn.kill();
+        }
+    }
+
+    fn ensure_reaper(&self) {
+        if self
+            .reaper_active
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return;
+        }
+        let routes_weak = Arc::downgrade(&self.routes);
+        let active = Arc::clone(&self.reaper_active);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(REAPER_INTERVAL);
+                let Some(routes) = routes_weak.upgrade() else {
+                    break;
+                };
+                let (evicted, is_empty) = {
+                    let Ok(mut guard) = routes.lock() else {
+                        break;
+                    };
+                    let evicted = guard.pool.evict_expired(Instant::now());
+                    let is_empty = guard.pool.is_empty();
+                    (evicted, is_empty)
+                };
+                for conn in evicted {
+                    conn.kill();
+                }
+                if is_empty {
+                    break;
+                }
+            }
+            active.store(false, Ordering::SeqCst);
+        });
+    }
+
+    /// Spawns (or reuses a warm) agent, initializes ACP, opens a session with `open_session`
+    /// (which gets the connection's key) and registers it. If a reused connection fails with
+    /// a transport or non-auth agent error, falls back once to spawning a fresh process.
     fn open(
         &self,
         app_session_id: &str,
         cwd: &str,
         launch: &AcpLaunch,
-        open_session: impl FnOnce(&AcpConnection, &Value, u64) -> Result<StartedSession, OpenError>,
+        pool_tools_scope: Option<u8>,
+        open_session: impl Fn(&AcpConnection, &Value, u64) -> Result<StartedSession, OpenError>,
     ) -> Result<StartedSession, String> {
         validate_cwd(cwd)?;
+        let pool_key = pool_tools_scope
+            .filter(|_| !launch.private)
+            .map(|scope| PoolKey::from_launch(cwd, launch, scope));
+
+        if let Some(key) = &pool_key {
+            if let Some((connection, connection_key, init, was_from_pool)) = self.take_reusable(key)
+            {
+                self.set_opening(connection_key, app_session_id, true);
+                self.tell_process(app_session_id, connection.pid());
+                match open_session(&connection, &init, connection_key) {
+                    Ok(started) => {
+                        let traits = EntryTraits {
+                            auth_methods: auth_methods_of(&init),
+                            init,
+                            pool_key: Some(key.clone()),
+                            private: launch.private,
+                            mcp_servers: launch.mcp_servers.clone(),
+                        };
+                        self.register(
+                            app_session_id,
+                            connection,
+                            connection_key,
+                            &started,
+                            traits,
+                            cwd,
+                        );
+                        self.set_opening(connection_key, app_session_id, false);
+                        return Ok(started);
+                    }
+                    Err(error) => {
+                        self.cleanup_failed_open(connection_key, app_session_id);
+                        if let OpenError::Agent(msg) = &error {
+                            if msg.starts_with(AUTH_REQUIRED_PREFIX) {
+                                // Never re-park a pre-sign-in pooled connection.
+                                if was_from_pool {
+                                    connection.kill();
+                                }
+                                return Err(msg.clone());
+                            }
+                        }
+                        // Transport error or non-auth agent error on a reused connection:
+                        // kill a broken pooled connection, re-park a healthy pooled one on
+                        // agent refusal, and fall back once to cold spawn.
+                        if was_from_pool {
+                            if matches!(error, OpenError::Transport(_)) || !connection.is_alive() {
+                                connection.kill();
+                            } else {
+                                let evicted = self
+                                    .routes
+                                    .lock()
+                                    .map(|mut routes| {
+                                        routes.pool.park(
+                                            PooledConnection {
+                                                connection,
+                                                connection_key,
+                                                key: key.clone(),
+                                                init,
+                                                kind: PooledKind::WarmIdle,
+                                                parked_at: Instant::now(),
+                                            },
+                                            Instant::now(),
+                                        )
+                                    })
+                                    .unwrap_or_default();
+                                for conn in evicted {
+                                    conn.kill();
+                                }
+                                self.ensure_reaper();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         let connection_key = self.next_connection_key.fetch_add(1, Ordering::SeqCst);
         let connection = AcpConnection::spawn(
             &launch.program,
@@ -328,32 +601,25 @@ impl AcpManager {
             &launch.env,
             |connection| self.connection_sink(connection_key, connection),
         )?;
-        self.set_opening(connection_key, Some(app_session_id));
+        self.set_opening(connection_key, app_session_id, true);
         self.tell_process(app_session_id, connection.pid());
 
         let opened = initialize(&connection)
             .map_err(OpenError::Transport)
             .and_then(|init| {
-                open_session(&connection, &init, connection_key)
-                    .map(|started| (started, auth_methods_of(&init)))
+                open_session(&connection, &init, connection_key).map(|started| (started, init))
             });
-        let (started, auth_methods) = match opened {
+        let (started, init) = match opened {
             Ok(opened) => opened,
             Err(error) => {
-                // Its requests can no longer be answered.
-                self.set_opening(connection_key, None);
-                if let Ok(mut routes) = self.routes.lock() {
-                    routes.elicitations.take_session(app_session_id);
-                    // An import that never answered: its replay has nowhere to go.
-                    routes
-                        .replaying
-                        .retain(|_, routed| routed != app_session_id);
-                }
+                self.cleanup_failed_open(connection_key, app_session_id);
                 return Err(failure_message(&connection, error));
             }
         };
         let traits = EntryTraits {
-            auth_methods,
+            auth_methods: auth_methods_of(&init),
+            init,
+            pool_key,
             private: launch.private,
             mcp_servers: launch.mcp_servers.clone(),
         };
@@ -365,17 +631,68 @@ impl AcpManager {
             traits,
             cwd,
         );
-        self.set_opening(connection_key, None);
+        self.set_opening(connection_key, app_session_id, false);
         Ok(started)
     }
 
-    /// Marks connection `connection_key` as opening `app_session_id`, or no longer opening.
-    fn set_opening(&self, connection_key: u64, app_session_id: Option<&str>) {
-        if let Ok(mut routes) = self.routes.lock() {
-            match app_session_id {
-                Some(id) => routes.opening.insert(connection_key, id.to_string()),
-                None => routes.opening.remove(&connection_key),
+    fn take_reusable(&self, key: &PoolKey) -> Option<(Arc<AcpConnection>, u64, Value, bool)> {
+        let now = Instant::now();
+        let (found, expired) = {
+            let Ok(mut routes) = self.routes.lock() else {
+                return None;
             };
+            let live = routes
+                .sessions
+                .values()
+                .find(|e| e.pool_key.as_ref() == Some(key) && e.connection.is_alive())
+                .map(|e| (Arc::clone(&e.connection), e.connection_key, e.init.clone()));
+            if let Some((connection, connection_key, init)) = live {
+                let expired = routes.pool.evict_expired(now);
+                (Some((connection, connection_key, init, false)), expired)
+            } else {
+                let (claimed, mut expired) = routes.pool.claim(key, now);
+                let found = claimed.and_then(|entry| {
+                    if entry.connection.is_alive() {
+                        Some((entry.connection, entry.connection_key, entry.init, true))
+                    } else {
+                        expired.push(entry.connection);
+                        None
+                    }
+                });
+                (found, expired)
+            }
+        };
+        for conn in expired {
+            conn.kill();
+        }
+        found
+    }
+
+    fn cleanup_failed_open(&self, connection_key: u64, app_session_id: &str) {
+        self.set_opening(connection_key, app_session_id, false);
+        if let Ok(mut routes) = self.routes.lock() {
+            routes.elicitations.take_session(app_session_id);
+            routes
+                .replaying
+                .retain(|_, routed| routed != app_session_id);
+        }
+    }
+
+    /// Marks `app_session_id` as opening on `connection_key`, or clears that mark.
+    fn set_opening(&self, connection_key: u64, app_session_id: &str, is_open: bool) {
+        if let Ok(mut routes) = self.routes.lock() {
+            if is_open {
+                routes
+                    .opening
+                    .entry(connection_key)
+                    .or_default()
+                    .insert(app_session_id.to_string());
+            } else if let Some(set) = routes.opening.get_mut(&connection_key) {
+                set.remove(app_session_id);
+                if set.is_empty() {
+                    routes.opening.remove(&connection_key);
+                }
+            }
         }
     }
 
@@ -422,6 +739,8 @@ impl AcpManager {
                     // The fork lives in its source's process, so it is as private as its source.
                     EntryTraits {
                         auth_methods: e.auth_methods.clone(),
+                        init: e.init.clone(),
+                        pool_key: e.pool_key.clone(),
                         private: e.private,
                         mcp_servers: e.mcp_servers.clone(),
                     },
@@ -646,10 +965,18 @@ impl AcpManager {
             .unwrap_or_default()
     }
 
-    /// Stops every session; returns how many there were.
+    /// Stops every live session and drains every parked/pre-warmed connection; returns live count.
     pub fn stop_all(&self) -> usize {
         let ids = self.session_ids();
         ids.iter().for_each(|id| self.stop(id));
+        let parked = self
+            .routes
+            .lock()
+            .map(|mut routes| routes.pool.drain_all())
+            .unwrap_or_default();
+        for conn in parked {
+            conn.kill();
+        }
         ids.len()
     }
 
@@ -685,23 +1012,32 @@ impl AcpManager {
             .collect()
     }
 
-    /// True while a session's agent was started from a program under `dir`,
+    /// True while a live session's agent was started from a program under `dir`,
     /// or with a `PATH` entry under it (a prerequisite, Zorvo's uv or Node),
-    /// so its files must not be deleted yet.
+    /// so its files must not be deleted yet. Idle/pre-warmed pooled connections
+    /// under `dir` are evicted and killed first so they never block uninstall/cleanup.
     pub fn is_running_under(&self, dir: &Path) -> bool {
-        // Read even a poisoned map: answering "not running" could delete a live agent.
-        let routes = self
-            .routes
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        routes.sessions.values().any(|entry| {
-            let connection = &entry.connection;
-            Path::new(connection.program()).starts_with(dir)
-                || connection
-                    .path_entries()
-                    .iter()
-                    .any(|path| Path::new(path).starts_with(dir))
-        })
+        let (evicted, has_live) = {
+            // Read even a poisoned map: answering "not running" could delete a live agent.
+            let mut routes = self
+                .routes
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let evicted = routes.pool.evict_under(dir);
+            let has_live = routes.sessions.values().any(|entry| {
+                let connection = &entry.connection;
+                Path::new(connection.program()).starts_with(dir)
+                    || connection
+                        .path_entries()
+                        .iter()
+                        .any(|path| Path::new(path).starts_with(dir))
+            });
+            (evicted, has_live)
+        };
+        for conn in evicted {
+            conn.kill();
+        }
+        has_live
     }
 
     /// Forgets the session and answers its open elicitations `cancel`; kills
@@ -731,9 +1067,10 @@ impl AcpManager {
         };
         let requests = routes.elicitations.take_session(app_session_id);
         // A session stopped while it opens: later requests are cancelled.
-        routes
-            .opening
-            .retain(|_, opening| opening != app_session_id);
+        routes.opening.retain(|_, set| {
+            set.remove(app_session_id);
+            !set.is_empty()
+        });
         let entry = routes.sessions.remove(app_session_id);
         // Also the route an answer made for a session still opening, not registered yet.
         routes
@@ -749,9 +1086,39 @@ impl AcpManager {
                 .values()
                 .any(|e| e.connection_key == entry.connection_key)
         });
+        let mut parked_any = false;
+        let connections = match unused {
+            Some(entry) => {
+                if let Some(key) = entry.pool_key {
+                    if entry.connection.is_alive() {
+                        parked_any = true;
+                        routes.pool.park(
+                            PooledConnection {
+                                connection: entry.connection,
+                                connection_key: entry.connection_key,
+                                key,
+                                init: entry.init,
+                                kind: PooledKind::WarmIdle,
+                                parked_at: Instant::now(),
+                            },
+                            Instant::now(),
+                        )
+                    } else {
+                        vec![entry.connection]
+                    }
+                } else {
+                    vec![entry.connection]
+                }
+            }
+            None => Vec::new(),
+        };
+        drop(routes);
+        if parked_any {
+            self.ensure_reaper();
+        }
         DetachedSession {
             requests,
-            connection: unused.map(|entry| entry.connection),
+            connections,
         }
     }
 
@@ -777,6 +1144,8 @@ impl AcpManager {
                     acp_session_id: started.acp_session_id.clone(),
                     agent_capabilities: started.agent_capabilities.clone(),
                     auth_methods: traits.auth_methods,
+                    init: traits.init,
+                    pool_key: traits.pool_key,
                     cwd: PathBuf::from(cwd),
                     private: traits.private,
                     model_options: model_option_ids(&started.config_options),
@@ -836,8 +1205,11 @@ impl AcpManager {
                 if clears_replay {
                     routes.replaying.remove(&key);
                 }
-                let stopped =
-                    while_opening && routes.opening.get(&connection_key) != Some(&app_session_id);
+                let stopped = while_opening
+                    && !routes
+                        .opening
+                        .get(&connection_key)
+                        .is_some_and(|set| set.contains(&app_session_id));
                 if !stopped {
                     routes.by_acp_id.insert(key, app_session_id);
                 }

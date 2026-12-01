@@ -1,8 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { FailedTurnBanner } from "../components/FailedTurnBanner";
-import { WorkingIndicator } from "../components/chat/ReplyExtras";
+import { BackgroundTasksLine, WorkingIndicator } from "../components/chat/ReplyExtras";
 import { AgentStallNotice } from "../components/chat/AgentStallNotice";
 
 describe("the failed turn, as drawn", () => {
@@ -53,6 +53,30 @@ describe("the working line, as drawn", () => {
     const time = within(line).getByText("1m 12s");
     expect(time).toHaveClass("text-caption", "text-fg-subtle", "tabular-nums");
     expect(time).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("shows Starting <Agent>… while starting", () => {
+    render(<WorkingIndicator agentName="OpenCode" since={Date.now() - 3_000} isStarting />);
+    const line = screen.getByTestId("agent-working");
+    expect(within(line).getByText("Starting OpenCode…")).toHaveClass("text-ui", "text-fg-secondary");
+  });
+});
+
+describe("the background tasks status line", () => {
+  it("shows singular/plural count with a status-running dot and a View button", () => {
+    const onView = vi.fn();
+    const { rerender } = render(<BackgroundTasksLine count={1} onView={onView} />);
+    const line = screen.getByTestId("background-tasks-line");
+    expect(line).toHaveTextContent("1 background task running");
+    expect(line.querySelector(".bg-status-running")).not.toBeNull();
+    const viewBtn = within(line).getByRole("button", { name: "View" });
+    expect(viewBtn).toHaveClass("focus-ring");
+    fireEvent.click(viewBtn);
+    expect(onView).toHaveBeenCalledTimes(1);
+
+    rerender(<BackgroundTasksLine count={2} />);
+    expect(screen.getByTestId("background-tasks-line")).toHaveTextContent("2 background tasks running");
+    expect(within(screen.getByTestId("background-tasks-line")).queryByRole("button", { name: "View" })).toBeNull();
   });
 });
 

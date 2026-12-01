@@ -55,6 +55,7 @@ pub(super) fn route_event(
                     // Nobody is left to answer: covers a session that never registered.
                     r.elicitations.take_connection(connection_key);
                     r.opening.remove(&connection_key);
+                    r.pool.remove_by_key(connection_key);
                     ids
                 })
                 .unwrap_or_default();
@@ -77,7 +78,11 @@ pub(super) fn begin_replay(
 ) {
     let app_session_id = app_session_id.to_string();
     if let Ok(mut routes) = routes.lock() {
-        if routes.opening.get(&connection_key) != Some(&app_session_id) {
+        let is_opening = routes
+            .opening
+            .get(&connection_key)
+            .is_some_and(|set| set.contains(&app_session_id));
+        if !is_opening {
             return;
         }
         routes

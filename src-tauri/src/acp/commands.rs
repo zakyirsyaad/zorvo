@@ -10,16 +10,16 @@ use serde_json::{json, Value};
 use tauri::State;
 
 use super::manager::{AcpEvent, AcpLaunch, AcpManager, ReopenPurpose, StartedSession};
+use super::pool::{TOOLS_SCOPE_AGENT_TOOLS, TOOLS_SCOPE_MCP, TOOLS_SCOPE_NONE};
 use super::private_sessions::{note_if_private, open_session, without_private};
 use super::probe::{ProbedAgent, SignInProbe};
 use super::qwen_log::{self, QwenApiError};
 use super::session_list::ListedSessions;
 use super::terminal_auth::{is_sign_in_terminal_id, CANCELLED_MESSAGE};
 use crate::agent_tools::commands::{
-    forget_if_failed, servers_for_session, tools_for_session, with_tools_env,
+    forget_if_failed, servers_for_session, tools_for_session, with_tools_env, SessionTools,
 };
-use crate::agent_tools::AgentTools;
-use crate::agent_tools::ToolsPath;
+use crate::agent_tools::{path::path_for, AgentTools, ToolsPath};
 use crate::env_resolver::cached_user_env;
 use crate::files::ensure_known_workspace;
 use crate::installer::commands::versions_in_use;
@@ -361,6 +361,47 @@ fn setup_launches_in_workspace(
     Ok((launch_of(profile)?, launch_of(setup)?))
 }
 
+/// Pool scope for a non-private, non-worker, non-command-path session; `None` disables pooling/sharing.
+fn pool_scope_for(
+    is_private: bool,
+    worker_tools: bool,
+    session_tools: &SessionTools,
+) -> Option<u8> {
+    if is_private || worker_tools || session_tools.path == Some(ToolsPath::Command) {
+        return None;
+    }
+    Some(if session_tools.agent_tools {
+        TOOLS_SCOPE_AGENT_TOOLS
+    } else if session_tools.path == Some(ToolsPath::Mcp) {
+        TOOLS_SCOPE_MCP
+    } else {
+        TOOLS_SCOPE_NONE
+    })
+}
+
+/// Pre-warms a draft agent with `spawn` + `initialize` only (never opens a session).
+#[tauri::command(async)]
+pub fn acp_prewarm_agent(
+    manager: State<'_, AcpManager>,
+    store: State<'_, AppStore>,
+    profile_id: String,
+    cwd: String,
+) -> Result<(), String> {
+    if path_for(&profile_id) == ToolsPath::Command {
+        return Ok(());
+    }
+    let launch = launch_in_workspace(&store, &cwd, &profile_id)?;
+    let state = store.load_state()?;
+    let scope = if state.settings.agent_tools {
+        TOOLS_SCOPE_AGENT_TOOLS
+    } else if state.settings.computer_use && cfg!(target_os = "macos") {
+        TOOLS_SCOPE_MCP
+    } else {
+        TOOLS_SCOPE_NONE
+    };
+    manager.prewarm(&cwd, &launch, scope)
+}
+
 /// Starts app session `session_id`. A `private_model_id` makes it a Zorvo
 /// Private session on that model (Qwen Code only); the key never leaves the
 /// backend.
@@ -393,16 +434,24 @@ pub fn acp_start_session(
     )?;
     // A private session gets no agent tools: its launch already carries the credits server.
     let wants_tools = agent_tools && private_model_id.is_none();
+    let is_worker = worker_tools.unwrap_or(false);
     let session_tools = tools_for_session(
         &tools,
         &store,
         &session_id,
         &profile_id,
         wants_tools,
-        worker_tools.unwrap_or(false),
+        is_worker,
     )?;
+    let pool_scope = pool_scope_for(private_model_id.is_some(), is_worker, &session_tools);
     let launch = with_tools_env(launch, &session_tools.env);
-    let opened = manager.start(&session_id, &cwd, &launch, session_tools.servers);
+    let opened = manager.start_with_pool(
+        &session_id,
+        &cwd,
+        &launch,
+        session_tools.servers,
+        pool_scope,
+    );
     note_if_private(
         &private,
         private_model_id.is_some(),
@@ -456,11 +505,9 @@ pub fn acp_authenticate(
     cwd: String,
     method_id: String,
 ) -> Result<(), String> {
-    manager.authenticate(
-        &cwd,
-        &launch_in_workspace(&store, &cwd, &profile_id)?,
-        &method_id,
-    )
+    let launch = launch_in_workspace(&store, &cwd, &profile_id)?;
+    manager.evict_program(&launch.program);
+    manager.authenticate(&cwd, &launch, &method_id)
 }
 
 /// Reopens the agent's earlier session `acp_session_id` as app session
@@ -486,14 +533,16 @@ pub fn acp_reopen_session(
     private_session_cap: Option<u64>,
 ) -> Result<StartedSession, String> {
     let wants_tools = agent_tools && private_model_id.is_none();
+    let is_worker = worker_tools.unwrap_or(false);
     let session_tools = tools_for_session(
         &tools,
         &store,
         &session_id,
         &profile_id,
         wants_tools,
-        worker_tools.unwrap_or(false),
+        is_worker,
     )?;
+    let pool_scope = pool_scope_for(private_model_id.is_some(), is_worker, &session_tools);
     let opened = open_session(
         &private,
         &acp_session_id,
@@ -512,13 +561,14 @@ pub fn acp_reopen_session(
             .map(|launch| with_tools_env(launch, &session_tools.env))
         },
         |launch| {
-            manager.reopen(
+            manager.reopen_with_pool(
                 &session_id,
                 &cwd,
                 launch,
                 &acp_session_id,
                 ReopenPurpose::Continue,
                 session_tools.servers.clone(),
+                pool_scope,
             )
         },
     );
@@ -550,6 +600,7 @@ pub fn acp_import_session(
 ) -> Result<StartedSession, String> {
     let session_tools =
         tools_for_session(&tools, &store, &session_id, &profile_id, agent_tools, false)?;
+    let pool_scope = pool_scope_for(false, false, &session_tools);
     let opened = open_session(
         &private,
         &acp_session_id,
@@ -559,13 +610,14 @@ pub fn acp_import_session(
                 .map(|launch| with_tools_env(launch, &session_tools.env))
         },
         |launch| {
-            manager.reopen(
+            manager.reopen_with_pool(
                 &session_id,
                 &cwd,
                 launch,
                 &acp_session_id,
                 ReopenPurpose::Import,
                 session_tools.servers.clone(),
+                pool_scope,
             )
         },
     );
@@ -687,6 +739,7 @@ fn start_terminal_sign_in(
     attempts.begin(terminal_id)?;
     let result = launch_in_workspace(store, cwd, profile_id)
         .and_then(|launch| {
+            manager.evict_program(&launch.program);
             manager.terminal_login_with(cwd, &launch, method_id, |connection| {
                 attempts.track(terminal_id, connection)
             })
@@ -748,6 +801,7 @@ fn start_agent_setup(
     attempts.begin(terminal_id)?;
     let result = setup_launches_in_workspace(store, cwd, profile_id)
         .and_then(|(launch, setup)| {
+            manager.evict_program(&launch.program);
             manager.agent_setup_with(cwd, &launch, &setup, |connection| {
                 attempts.track(terminal_id, connection)
             })

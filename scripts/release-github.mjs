@@ -142,3 +142,10 @@ export function assetUrl(gh, { repo, tag, name }) {
 export function uploadFile(gh, { repo, tag, file }) {
   output(gh(["release", "upload", tag, file, "--repo", repo, "--clobber"]), `Uploading ${file}`);
 }
+
+/** Publishes the draft release for `tag` and returns its web URL. */
+export function publishRelease(gh, { repo, tag, prerelease }) {
+  const args = ["release", "edit", tag, "--repo", repo, "--draft=false", ...(prerelease ? ["--prerelease", "--latest=false"] : ["--latest"])];
+  output(gh(args), `Publishing ${tag}`);
+  return output(gh(["release", "view", tag, "--repo", repo, "--json", "url", "--jq", ".url"]), `Reading the URL of ${tag}`).trim();
+}

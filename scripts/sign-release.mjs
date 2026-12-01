@@ -132,7 +132,7 @@ export async function confirmOnTerminal(question) {
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
 /** Copies the files that go to the release into `uploadDir`, under the names they have there, with their checksums. */
-function stage({ buildDir, uploadDir, names }) {
+export function stage({ buildDir, uploadDir, names }) {
   mkdirSync(uploadDir, { recursive: true });
   copyFileSync(join(buildDir, names.package), join(uploadDir, names.package));
   copyFileSync(join(buildDir, names.dmg), join(uploadDir, names.dmg));
@@ -170,7 +170,7 @@ function reviewChanges({ git, tag, log }) {
 }
 
 /** latest.json for the signed package, checked against the download policy and the signature before anyone uploads it. */
-function makeLatestJson({ root, work, tag, notes, url, packagePath, config, log }) {
+export function makeLatestJson({ root, work, tag, notes, url, packagePath, config, log }) {
   const latest = join(work, "upload", "latest.json");
   const manifest = buildManifest({ tag, notes, url, signature: readFileSync(`${packagePath}.sig`, "utf8") });
   writeFileSync(latest, `${JSON.stringify(manifest, null, 2)}\n`);

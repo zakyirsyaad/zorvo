@@ -4,6 +4,8 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-01
+
 ### Fixed
 
 - **OpenCode and Codex startup MCP servers and `opencode-pty` no longer show as running shell tasks.** Background process tracking now ignores local stdio MCP servers launched at session startup (alongside `zorvo mcp-bridge` or with the agent itself) and OpenCode's `opencode-pty daemon`, while still tracking real shell commands started under them.
@@ -648,7 +650,8 @@ Tagged but never published; its fix shipped in 0.11.2.
 
 - Approval safety, terminal handling, the stream parser and working folders. ([#1])
 
-[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.1...HEAD
+[0.24.1]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/zakyirsyaad/zorvo/compare/v0.22.0...v0.22.1

@@ -500,6 +500,17 @@ pub fn data_dir_for(app_data_dir: &Path, is_dev_build: bool) -> PathBuf {
     app_data_dir.with_file_name(name)
 }
 
+struct CachedState {
+    modified: SystemTime,
+    len: u64,
+    state: PersistedState,
+}
+
+fn state_stamp(path: &Path) -> Option<(SystemTime, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
 /// A repository over the app's state directory.
 ///
 /// Constructed once during setup and shared with the commands through Tauri's
@@ -510,6 +521,9 @@ pub struct AppStore {
     /// loaded on first use and kept current by `save_state` and
     /// `remember_workspace`, so the Files panel never re-reads the state file.
     known_workspaces: Mutex<Option<HashSet<PathBuf>>>,
+    /// Cached normalized state from the last `load_state` or `save_state`, keyed by
+    /// `state.json`'s `(modified, len)` so repeated reads in `acp_start_session` skip disk I/O.
+    state_cache: Mutex<Option<CachedState>>,
     /// Held for each write of the state file: two saves run on separate
     /// threads would otherwise share `state.json.tmp` and could interleave.
     state_write: Mutex<()>,
@@ -740,6 +754,7 @@ impl AppStore {
         Self {
             root,
             known_workspaces: Mutex::new(None),
+            state_cache: Mutex::new(None),
             state_write: Mutex::new(()),
             transcript_write: Mutex::new(()),
             legacy_worktrees_root: None,
@@ -816,22 +831,49 @@ impl AppStore {
     /// because the agent processes behind them are gone.
     pub fn load_state(&self) -> Result<PersistedState, String> {
         let path = self.root.join(STATE_FILE);
+        if let Some((modified, len)) = state_stamp(&path) {
+            if let Ok(guard) = self.state_cache.lock() {
+                if let Some(cached) = guard.as_ref() {
+                    if cached.modified == modified && cached.len == len {
+                        return Ok(cached.state.clone());
+                    }
+                }
+            }
+        }
 
         let raw = match fs::read_to_string(&path) {
             Ok(raw) => raw,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(PersistedState::default()),
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                if let Ok(mut guard) = self.state_cache.lock() {
+                    *guard = None;
+                }
+                return Ok(PersistedState::default());
+            }
             Err(e) => return Err(format!("Failed to read {}: {}", path.display(), e)),
         };
 
         let state: PersistedState = match serde_json::from_str(&raw) {
             Ok(state) => state,
             Err(e) => {
+                if let Ok(mut guard) = self.state_cache.lock() {
+                    *guard = None;
+                }
                 self.quarantine_state(&path, &e)?;
                 return Ok(PersistedState::default());
             }
         };
 
-        Ok(normalize_sessions(state))
+        let normalized = normalize_sessions(state);
+        if let Some((modified, len)) = state_stamp(&path) {
+            if let Ok(mut guard) = self.state_cache.lock() {
+                *guard = Some(CachedState {
+                    modified,
+                    len,
+                    state: normalized.clone(),
+                });
+            }
+        }
+        Ok(normalized)
     }
 
     /// Writes the state as pretty JSON, replacing any previous file atomically.
@@ -847,11 +889,19 @@ impl AppStore {
             .state_write
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let state_path = self.root.join(STATE_FILE);
         atomic_write(
-            &self.root.join(STATE_FILE),
+            &state_path,
             &self.root.join(STATE_TMP_FILE),
             json.as_bytes(),
         )?;
+        if let Ok(mut guard) = self.state_cache.lock() {
+            *guard = state_stamp(&state_path).map(|(modified, len)| CachedState {
+                modified,
+                len,
+                state: normalize_sessions(state.clone()),
+            });
+        }
         // Folders remembered this run stay known even if the save dropped them
         // from the recents; the set only grows until the next launch.
         let saved = workspaces_in(state);
@@ -1061,6 +1111,47 @@ mod tests {
                 &[serde_json::json!({ "role": "user", "content": "hi" })],
             )
             .expect("a save after the poison");
+
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn load_state_caches_normalized_state_and_refreshes_on_disk_change() {
+        let root = std::env::temp_dir().join(format!(
+            "zorvo-store-cache-{}-{}",
+            std::process::id(),
+            unix_millis_now()
+        ));
+        let store = AppStore::new(root.clone());
+        let mut state = PersistedState::default();
+        state.settings.appearance = "dark".to_string();
+        let session: SessionRecord = serde_json::from_value(serde_json::json!({
+            "id": "s-1",
+            "name": "Live",
+            "profileId": "opencode",
+            "cwd": "/tmp/repo",
+            "status": "running",
+            "createdAt": 1
+        }))
+        .unwrap();
+        state.sessions.push(session);
+        store.save_state(&state).expect("save");
+
+        // Cached load returns normalized status ("terminated", not "running").
+        let loaded = store.load_state().expect("cached load");
+        assert_eq!(loaded.settings.appearance, "dark");
+        assert_eq!(loaded.sessions[0].status, STATUS_TERMINATED);
+
+        // External write with different length invalidates the cache.
+        let mut updated = PersistedState::default();
+        updated.settings.appearance = "light-external".to_string();
+        fs::write(
+            root.join(STATE_FILE),
+            serde_json::to_string_pretty(&updated).unwrap(),
+        )
+        .unwrap();
+        let reloaded = store.load_state().expect("reloaded");
+        assert_eq!(reloaded.settings.appearance, "light-external");
 
         fs::remove_dir_all(root).ok();
     }

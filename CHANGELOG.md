@@ -10,6 +10,7 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ### Fixed
 
+- **Smoother streaming and long-session scrolling.** Removed `flushSync` from scheduled `requestAnimationFrame` transcript flushes, added per-reference caching in `useAgentWork` and `busyKey`-keyed memoization in `useBackgroundTasks`, split long Markdown replies into independently memoized blocks during streaming, deferred offscreen layout for older message rows via `content-visibility: auto`, and cached normalized `state.json` in `AppStore::load_state`.
 - **Calmer long-wait notices and subagent activity tracking.** Quiet waiting notices (after 3 minutes of silence or 5 minutes on a tool) now use muted styling and calm wording instead of warning styling ("It may be stuck."), while real repeated failures and ignored Stop requests keep attention styling; `AgentStallNotice` also resets its silence timer when a running subagent streams steps or thinking.
 
 ## [0.24.1] - 2026-12-01

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { areAllWorkingQuiet, canAskAgentTasks, isWorkingTask, launchedAgentCount, parseAgentTasks, type AgentTasks } from "../lib/agent-tasks";
-import type { ChatMessage } from "../types";
+import type { ChatMessage, Session } from "../types";
 
 /** How long to wait before asking again while a background agent works. */
 const POLL_MS = 10_000;
@@ -70,4 +70,142 @@ export function useAgentTasks({ sessionId, agentId, acpSessionId, isRunning, mes
 
   // Shown only while asking is allowed: a rewind that took the agent call away, or an ended agent, leaves nothing to show.
   return canAsk && answer && answer.sessionId === sessionId && answer.epoch === epoch ? answer.tasks : null;
+}
+
+export interface AllAgentTasksInput {
+  sessions: readonly Session[];
+  transcripts: Readonly<Record<string, readonly ChatMessage[] | undefined>>;
+  /** Moves at each turn end for each session. */
+  turnKeys: Readonly<Record<string, number>>;
+}
+
+interface PollController {
+  signature: string;
+  cancel: () => void;
+}
+
+/**
+ * Polls Qwen Code's background agents for every running session that launched an agent,
+ * keeping each session's latest answer cached so the sidebar Working tab stays accurate
+ * even when another session is on screen.
+ */
+export function useAllAgentTasks({
+  sessions,
+  transcripts,
+  turnKeys,
+}: AllAgentTasksInput): Readonly<Record<string, AgentTasks>> {
+  const [answers, setAnswers] = useState<Record<string, AgentTasks>>({});
+  const controllersRef = useRef<Map<string, PollController>>(new Map());
+  const failuresRef = useRef<Map<string, { key: string; count: number }>>(new Map());
+
+  const eligible = useMemo(() => {
+    const entries: { id: string; acpSessionId: string; launched: number; turnKey: number; signature: string }[] = [];
+    for (const session of sessions) {
+      const isRunning = session.status === "running";
+      const launched = launchedAgentCount(transcripts[session.id] ?? []);
+      if (!canAskAgentTasks({ agentId: session.profileId, isRunning, launched })) continue;
+      const acpSessionId = session.acpSessionId ?? "";
+      const turnKey = turnKeys[session.id] ?? 0;
+      entries.push({
+        id: session.id,
+        acpSessionId,
+        launched,
+        turnKey,
+        signature: `${acpSessionId}:${launched}:${turnKey}`,
+      });
+    }
+    return entries;
+  }, [sessions, transcripts, turnKeys]);
+
+  const eligibleKey = eligible.map((entry) => `${entry.id}=${entry.signature}`).join("\n");
+
+  useEffect(() => {
+    const controllers = controllersRef.current;
+    const activeIds = new Set(eligible.map((entry) => entry.id));
+
+    for (const [sessionId, controller] of controllers) {
+      if (!activeIds.has(sessionId)) {
+        controller.cancel();
+        controllers.delete(sessionId);
+        failuresRef.current.delete(sessionId);
+      }
+    }
+
+    setAnswers((prev) => {
+      let changed = false;
+      const next: Record<string, AgentTasks> = {};
+      for (const [sessionId, value] of Object.entries(prev)) {
+        if (activeIds.has(sessionId)) next[sessionId] = value;
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+
+    for (const entry of eligible) {
+      const existing = controllers.get(entry.id);
+      if (existing?.signature === entry.signature) continue;
+      if (existing) {
+        const prevAcp = existing.signature.split(":")[0];
+        existing.cancel();
+        if (prevAcp !== entry.acpSessionId) {
+          setAnswers((prev) => {
+            if (!(entry.id in prev)) return prev;
+            const { [entry.id]: _dropped, ...rest } = prev;
+            return rest;
+          });
+        }
+      }
+
+      const failKey = `${entry.acpSessionId}:${entry.turnKey}`;
+      const prevFail = failuresRef.current.get(entry.id);
+      if (prevFail?.key !== failKey) failuresRef.current.set(entry.id, { key: failKey, count: 0 });
+
+      let isCancelled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const cancel = () => {
+        isCancelled = true;
+        if (timer !== undefined) clearTimeout(timer);
+      };
+      controllers.set(entry.id, { signature: entry.signature, cancel });
+
+      const ask = async () => {
+        const parsed = await invoke("acp_agent_tasks", { sessionId: entry.id }).then(parseAgentTasks, () => null);
+        if (isCancelled) return;
+        const count = parsed ? 0 : (failuresRef.current.get(entry.id)?.count ?? 0) + 1;
+        failuresRef.current.set(entry.id, { key: failKey, count });
+        if (parsed) {
+          setAnswers((prev) => ({ ...prev, [entry.id]: parsed }));
+        } else if (count >= MAX_FAILURES) {
+          setAnswers((prev) => {
+            if (!(entry.id in prev)) return prev;
+            const { [entry.id]: _dropped, ...rest } = prev;
+            return rest;
+          });
+        }
+        const isAskingOn = parsed ? parsed.tasks.some(isWorkingTask) : count < MAX_FAILURES;
+        const wait = parsed && areAllWorkingQuiet(parsed.tasks, parsed.asOf) ? QUIET_POLL_MS : POLL_MS;
+        if (isAskingOn) timer = setTimeout(() => void ask(), wait);
+      };
+      void ask();
+    }
+    // `eligibleKey` encodes the full `eligible` array.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eligibleKey]);
+
+  useEffect(() => {
+    const controllers = controllersRef.current;
+    return () => {
+      controllers.forEach((controller) => controller.cancel());
+      controllers.clear();
+    };
+  }, []);
+
+  return useMemo(() => {
+    const activeIds = new Set(eligible.map((entry) => entry.id));
+    const filtered: Record<string, AgentTasks> = {};
+    for (const [sessionId, value] of Object.entries(answers)) {
+      if (activeIds.has(sessionId)) filtered[sessionId] = value;
+    }
+    return filtered;
+  }, [answers, eligible]);
 }

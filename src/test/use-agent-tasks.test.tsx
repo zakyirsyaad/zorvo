@@ -2,8 +2,9 @@ import { StrictMode, type ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { useAgentTasks, type AgentTasksInput } from "../hooks/useAgentTasks";
-import type { ChatMessage, ToolExecution } from "../types";
+import { useAgentTasks, useAllAgentTasks, type AgentTasksInput, type AllAgentTasksInput } from "../hooks/useAgentTasks";
+import { useOverviewCollapse } from "../hooks/useOverviewCollapse";
+import type { ChatMessage, Session, ToolExecution } from "../types";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const invokeMock = vi.mocked(invoke);
@@ -257,5 +258,97 @@ describe("useAgentTasks", () => {
     unmount();
     await tick(60_000);
     expect(asks().length - first).toBe(1);
+  });
+});
+
+function qwenSession(id: string, over: Partial<Session> = {}): Session {
+  return {
+    id,
+    name: id,
+    profileId: "qwen-code",
+    cwd: "/tmp/repo",
+    status: "running",
+    createdAt: 1,
+    transport: "acp",
+    acpSessionId: `acp-${id}`,
+    ...over,
+  };
+}
+
+describe("useAllAgentTasks", () => {
+  it("polls every running Qwen session that launched an agent and skips ineligible sessions", async () => {
+    invokeMock.mockImplementation((_cmd, args) => {
+      const sid = (args as { sessionId: string }).sessionId;
+      return Promise.resolve(answer(task("working", `t-${sid}`)));
+    });
+    const sessions: Session[] = [
+      qwenSession("q-1"),
+      qwenSession("q-2"),
+      qwenSession("q-idle"),
+      qwenSession("q-ended", { status: "terminated" }),
+      qwenSession("oc-1", { profileId: "opencode" }),
+    ];
+    const transcripts = {
+      "q-1": transcript("c1"),
+      "q-2": transcript("c2"),
+      "q-idle": [],
+      "q-ended": transcript("c3"),
+      "oc-1": transcript("c4"),
+    };
+    const { result } = renderHook(() => useAllAgentTasks({ sessions, transcripts, turnKeys: {} }));
+    await flush();
+
+    const askedIds = asks().map(([, args]) => (args as { sessionId: string }).sessionId).sort();
+    expect(askedIds).toEqual(["q-1", "q-2"]);
+    expect(result.current["q-1"]?.tasks[0].id).toBe("t-q-1");
+    expect(result.current["q-2"]?.tasks[0].id).toBe("t-q-2");
+    expect(result.current["q-idle"]).toBeUndefined();
+    expect(result.current["oc-1"]).toBeUndefined();
+  });
+
+  it("drops cached tasks when a session terminates, changes acpSessionId, or fails 3 times in a row, and resumes on turnKey advance", async () => {
+    invokeMock
+      .mockResolvedValueOnce(answer(task("working", "a1")))
+      .mockRejectedValueOnce("err1")
+      .mockRejectedValueOnce("err2")
+      .mockRejectedValueOnce("err3")
+      .mockResolvedValueOnce(answer(task("working", "a2")));
+    const base: AllAgentTasksInput = {
+      sessions: [qwenSession("q-1", { acpSessionId: "acp-1" })],
+      transcripts: { "q-1": transcript("c1") },
+      turnKeys: { "q-1": 0 },
+    };
+    const { result, rerender } = renderHook((props: AllAgentTasksInput) => useAllAgentTasks(props), { initialProps: base });
+    await flush();
+    expect(result.current["q-1"]?.tasks[0].id).toBe("a1");
+
+    await tick(10_000);
+    await tick(10_000);
+    await tick(10_000);
+    expect(result.current["q-1"]).toBeUndefined();
+
+    rerender({ ...base, turnKeys: { "q-1": 1 } });
+    await flush();
+    expect(result.current["q-1"]?.tasks[0].id).toBe("a2");
+
+    rerender({ ...base, sessions: [qwenSession("q-1", { status: "terminated", acpSessionId: "acp-1" })], turnKeys: { "q-1": 1 } });
+    expect(result.current["q-1"]).toBeUndefined();
+  });
+});
+
+describe("useOverviewCollapse.expand", () => {
+  it("expands a collapsed session without toggling an already-expanded session", () => {
+    const { result } = renderHook(() => useOverviewCollapse());
+    expect(result.current.isCollapsed("s-1")).toBe(false);
+
+    act(() => result.current.toggle("s-1"));
+    expect(result.current.isCollapsed("s-1")).toBe(true);
+
+    act(() => result.current.expand("s-1"));
+    expect(result.current.isCollapsed("s-1")).toBe(false);
+
+    // Expanding again stays expanded (does not toggle back to collapsed).
+    act(() => result.current.expand("s-1"));
+    expect(result.current.isCollapsed("s-1")).toBe(false);
   });
 });

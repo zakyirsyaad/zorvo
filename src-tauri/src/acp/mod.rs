@@ -13,6 +13,7 @@ pub mod jsonrpc;
 pub mod key_env;
 pub mod manager;
 pub mod permission_response;
+pub mod pool;
 pub mod private_sessions;
 pub mod probe;
 pub mod prompt_blocks;

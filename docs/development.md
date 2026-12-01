@@ -110,38 +110,14 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for how to propose a change,
    stops before it builds if the tag is not `vMAJOR.MINOR.PATCH` (or
    `vMAJOR.MINOR.PATCH-rc.1`), does not match the version in those three
    files, or has no section in `CHANGELOG.md`.
-3. The **Release** workflow builds a universal macOS app and keeps the DMG and
-   the update package as a workflow artifact for 30 days. It holds no secret of
-   the release and publishes nothing (see "Why signing happens on your Mac").
-4. When the run is green, sign and publish the draft from your Mac, in a clean
-   checkout of the tag:
-
-   ```bash
-   git fetch --tags
-   git switch --detach vX.Y.Z
-   node scripts/sign-release.mjs vX.Y.Z
-   ```
-
-   Run it with `node`, not as a package script: `pnpm run` puts the project's
-   `node_modules/.bin` first on PATH. The script proves that HEAD, the tag on
-   GitHub and the commit the run built are the same, then downloads the
-   artifact from that run with your own `gh` login and checks it. A download that breaks halfway (a reset connection, a timeout, a server
-   error) is tried again on its own, up to three tries in all; any other
-   failure stops it. It shows what changed since the last release in the dependencies, the
-   workflow and the scripts, and asks you to go on. Then it asks for the key's
-   password (typed hidden, and never read from the environment), signs the
-   update package, and makes a draft release here. The draft gets
-   the release notes from the version's changelog section, the DMG (also as
-   `Zorvo-mac.dmg`, the name the site's Download link uses), `SHA256SUMS.txt`,
-   the update package with its `.sig`, and `latest.json`.
-   `--dry-run` does everything except write to GitHub. The key is read from
-   `~/.tauri/zorvo-updater.key`; use `--key <path>` or
-   `TAURI_SIGNING_PRIVATE_KEY_PATH` if it is elsewhere. If it stops partway,
-   run it again: it fills the same draft.
-5. Publish the draft when it looks right: the script refuses a published
-   release, so fix a mistake with a new version. Publishing is what makes it the "latest" release installed
-   copies see; a tag with a pre-release part (`v0.7.0-rc.1`) makes a
-   pre-release, which never is.
+3. The **Release** workflow runs three isolated jobs:
+   - **`macos`** builds the universal macOS app (`contents: read`, optional `APPLE_*` secrets only, throwaway one-off updater key) and uploads the DMG and `.app.tar.gz` as the `release-build` artifact for 30 days.
+   - **`sign`** (`needs: macos`, `environment: release`, `permissions: contents: write`) pauses for a required reviewer to click **Approve** in GitHub Actions. Once approved, it downloads `release-build` without running `pnpm install` or Cargo, runs `node scripts/sign-release-ci.mjs "$TAG" "$RUNNER_TEMP/release-build"` using the pinned `scripts/updater-signer` CLI (`npm ci --ignore-scripts`), verifies the artifact, `codesign`, and `latest.json`, uploads all 6 assets (`Zorvo-mac.dmg`, `Zorvo_<ver>_universal.dmg`, `Zorvo_<ver>_universal.app.tar.gz`, `.sig`, `SHA256SUMS.txt`, `latest.json`) atomically to a draft, and publishes it (`latest` for stable tags, `prerelease` for tags containing `-`).
+   - **`notify`** (`needs: sign`, stable tags only, `permissions: {}`, no checkout) posts the published release to Discord if `DISCORD_RELEASES_WEBHOOK` is set (since releases published by `GITHUB_TOKEN` do not trigger `discord-release.yml`).
+4. **One-time setup for the `release` GitHub Environment** (public repo):
+   - Create Environment `release` with **Required reviewers** set to the maintainer and **Deployment branches and tags** restricted to `v*` tags.
+   - Add two Environment secrets directly from the maintainer's terminal: `TAURI_SIGNING_PRIVATE_KEY` (contents of `~/.tauri/zorvo-updater.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+5. **Local signing fallback:** `node scripts/sign-release.mjs vX.Y.Z` remains supported from a clean detached checkout of the tag (`git switch --detach vX.Y.Z`) if you ever want to sign and fill a draft from your Mac instead of CI. Run it with `node`, not `pnpm run`, so project `node_modules/.bin` is never first on `PATH`. `--dry-run` verifies without touching GitHub; the script refuses an already-published release.
 
 ### The first release from this repository
 
@@ -169,17 +145,9 @@ the update there. `gh repo archive zakyirsyaad/zorvo-releases` makes it
 read-only, and its releases stay downloadable. Remove this section when no
 installed copy is older than that release.
 
-### Why signing happens on your Mac
+### Why signing is isolated from the build
 
-Every installed Zorvo trusts one updater key and installs whatever it signs, so
-whoever can read the private key can push an update to all of them. The
-workflow runs the project's own dependencies (Vite, every crate's `build.rs`,
-all dev-dependency code), and any repository secret can also be read by any
-workflow in the repository, a changed one on a branch included. So the updater
-key, its password and a token that can publish releases are not in GitHub at
-all, and no GitHub secret by those names should exist. The workflow needs only
-the optional Apple ones. Every workflow here gets a read-only token, so none of
-them can make or change a release; keep it that way.
+Every installed Zorvo trusts one updater key and installs whatever it signs, so whoever can read the private key can push an update to all of them. The `macos` build job runs the project's own dependencies (Vite, every crate's `build.rs`, all dev-dependency code), so it runs with `contents: read`, holds only the optional `APPLE_*` secrets, uses a throwaway one-off key, and cannot publish. The real updater key and password live only as **environment secrets** inside the `release` environment (restricted to `v*` tags and gated by a Required Reviewer), read only by the separate `sign` job (`scripts/sign-release-ci.mjs`), which runs no `pnpm install` or Cargo build and uses the isolated pinned `scripts/updater-signer` CLI. `scripts/release-workflow.test.mjs` fails if any change weakens these job boundaries.
 
 To sign and notarize the app, so Gatekeeper opens it without a warning, add
 these repository secrets from an Apple Developer account. They stay repository

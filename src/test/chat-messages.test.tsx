@@ -86,6 +86,16 @@ describe("messages, as drawn", () => {
     expect(row.querySelector(".group-hover\\:bg-surface-2")).toBeNull();
     expect(screen.getByTestId("action-card-c-1").className).not.toContain("bg-surface-1");
   });
+
+  it("shows a quiet note under a slash command that ended with no reply", () => {
+    const row = renderRow({ ...mine, content: "/init", emptyCommandReply: true }, { agentName: "OpenCode" });
+    const note = within(row).getByRole("note");
+    expect(note).toHaveTextContent("OpenCode sent no reply to this command. Try a regular message if you expected output.");
+    expect(note).toHaveClass("text-ui-sm", "text-fg-muted");
+
+    const plainRow = renderRow({ ...mine, id: "u-2", content: "/init" }, { agentName: "OpenCode" });
+    expect(within(plainRow).queryByRole("note")).toBeNull();
+  });
 });
 
 describe("the Reply toolbar, as drawn", () => {

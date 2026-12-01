@@ -568,6 +568,16 @@ export function closeTurn(messages: ChatMessage[], now: number = Date.now(), sto
 }
 
 /**
+ * Marks a slash-command user message when the agent ended the turn cleanly
+ * with no reply, tool call or card after it, so the chat explains the silence.
+ */
+export function markEmptyCommandReply(messages: ChatMessage[], messageId: string): ChatMessage[] {
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== 'user' || last.id !== messageId || last.emptyCommandReply) return messages;
+  return [...messages.slice(0, -1), { ...last, emptyCommandReply: true }];
+}
+
+/**
  * Ends a turn folded from a `session/load` replay: like `closeTurn`, and tools
  * the replay left running are settled as failed — nothing is running now.
  */

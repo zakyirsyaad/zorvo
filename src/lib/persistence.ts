@@ -446,14 +446,15 @@ function withValidAgentMark(message: ChatMessage, key: 'delegationReport' | 'del
   return { ...rest, [key]: kept } as ChatMessage;
 }
 
-/** A next step keeps the fields that fit (`parseNextStep`); the end mark only as `true`. */
+/** A next step keeps the fields that fit (`parseNextStep`); the end and empty-command marks only as `true`. */
 function withValidNextStep(message: ChatMessage): ChatMessage {
-  const { nextStep, endedNormally, ...rest } = message;
+  const { nextStep, endedNormally, emptyCommandReply, ...rest } = message;
   const step = nextStep === undefined ? null : parseNextStep(nextStep);
   return {
     ...(rest as ChatMessage),
     ...(step ? { nextStep: step } : {}),
     ...(endedNormally === true ? { endedNormally: true as const } : {}),
+    ...(emptyCommandReply === true ? { emptyCommandReply: true as const } : {}),
   };
 }
 

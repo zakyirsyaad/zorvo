@@ -7,10 +7,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CheckError, keyIdText } from "./check-updater-signing.mjs";
 import { ReleaseError, assetNames } from "./release-checks.mjs";
 import { SOURCE_REPO } from "./release-github.mjs";
-import { signReleaseCi } from "./sign-release-ci.mjs";
+import { main, signReleaseCi } from "./sign-release-ci.mjs";
 
 const TAG = "v0.6.1";
 const VERSION = "0.6.1";
+const HEAD = "1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c";
 const NAMES = assetNames(VERSION);
 const DMG_BYTES = "dmg bytes";
 const FAKE_KEY = "untrusted comment: fake key\nRWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3\n";
@@ -66,13 +67,15 @@ function makeBuild({ version = VERSION } = {}) {
   return build;
 }
 
-function makeGh({ state = "none", tag = TAG } = {}) {
+function makeGh({ state = "none", tag = TAG, tagSha = HEAD, onCall } = {}) {
   const calls = [];
   const uploads = new Map();
   const gh = (args) => {
     const line = args.join(" ");
     calls.push(line);
+    onCall?.(line);
     const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
+    if (line.includes("/commits/refs/tags/")) return ok(`${tagSha}\n`);
     if (line.includes("--jq .isDraft")) return state === "none" ? { status: 1, stdout: "", stderr: "release not found" } : ok(state === "draft" ? "true" : "false");
     if (line.includes("--jq .url")) return ok(`https://github.com/${SOURCE_REPO}/releases/tag/${tag}\n`);
     if (line.startsWith("release upload")) {
@@ -88,22 +91,42 @@ function makeGh({ state = "none", tag = TAG } = {}) {
   return { gh, calls, uploads };
 }
 
-function makeDeps({ state = "none", tag = TAG, signingKey = key } = {}) {
-  const fake = makeGh({ state, tag });
+function makeDeps({ state = "none", tag = TAG, tagSha = HEAD, signingKey = key, signThrows } = {}) {
   const keyPathsSeen = [];
   const keyModesSeen = [];
+  let keyExistedDuringGh = false;
+  let signatureChecked = false;
+  const fake = makeGh({
+    state,
+    tag,
+    tagSha,
+    onCall: () => {
+      if (keyPathsSeen.some((p) => existsSync(p))) keyExistedDuringGh = true;
+    },
+  });
   const logs = [];
   const deps = {
     gh: fake.gh,
-    checkSignature: () => {},
+    checkSignature: () => {
+      signatureChecked = true;
+    },
     sign: async ({ keyPath, version, packagePath }) => {
       keyPathsSeen.push(keyPath);
       keyModesSeen.push(statSync(keyPath).mode & 0o777);
+      if (signThrows) throw signThrows;
       writeFileSync(`${packagePath}.sig`, signatureOf(signingKey, readFileSync(packagePath), version));
     },
     log: (message) => logs.push(message),
   };
-  return { deps, fake, keyPathsSeen, keyModesSeen, logs };
+  return {
+    deps,
+    fake,
+    keyPathsSeen,
+    keyModesSeen,
+    logs,
+    keyExistedDuringGh: () => keyExistedDuringGh,
+    signatureChecked: () => signatureChecked,
+  };
 }
 
 describe("signReleaseCi", () => {
@@ -123,6 +146,7 @@ describe("signReleaseCi", () => {
     expect(result.url).toBe(`https://github.com/${SOURCE_REPO}/releases/tag/${TAG}`);
     expect(ctx.keyModesSeen).toEqual([0o600]);
     expect(existsSync(ctx.keyPathsSeen[0])).toBe(false);
+    expect(ctx.keyExistedDuringGh()).toBe(false);
 
     expect([...ctx.fake.uploads.keys()].sort()).toEqual([NAMES.package, `${NAMES.package}.sig`, NAMES.dmg, "Zorvo-mac.dmg", "SHA256SUMS.txt", "latest.json"].sort());
     const manifest = JSON.parse(ctx.fake.uploads.get("latest.json").toString("utf8"));
@@ -159,19 +183,71 @@ describe("signReleaseCi", () => {
     expect(editCall).toContain("--latest=false");
   });
 
-  it("rejects missing or blank TAURI_SIGNING_PRIVATE_KEY before touching GitHub", async () => {
+  it("rejects missing or blank TAURI_SIGNING_PRIVATE_KEY before checking artifacts or touching GitHub", async () => {
     const ctx = makeDeps();
     await expect(
       signReleaseCi({
         tag: TAG,
-        buildDir: makeBuild(),
+        buildDir: join(dir, "does-not-exist"),
         privateKey: "   \n",
         password: "secret",
         root: makeRoot(),
         deps: ctx.deps,
       }),
     ).rejects.toThrow(ReleaseError);
+    expect(ctx.signatureChecked()).toBe(false);
     expect(ctx.fake.calls).toEqual([]);
+  });
+
+  it("refuses to publish when the remote tag moved away from expectedSha", async () => {
+    const ctx = makeDeps({ tagSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
+    await expect(
+      signReleaseCi({
+        tag: TAG,
+        buildDir: makeBuild(),
+        privateKey: FAKE_KEY,
+        password: "secret",
+        expectedSha: HEAD,
+        root: makeRoot(),
+        deps: ctx.deps,
+      }),
+    ).rejects.toThrow(/now points to aaaaaaa/);
+    expect(existsSync(ctx.keyPathsSeen[0])).toBe(false);
+    expect(ctx.fake.uploads.size).toBe(0);
+    expect(ctx.fake.calls.some((c) => c.startsWith("release create") || c.startsWith("release edit"))).toBe(false);
+  });
+
+  it("deletes the temporary key file even when signing throws", async () => {
+    const ctx = makeDeps({ signThrows: new ReleaseError("The password is wrong for this updater key.") });
+    await expect(
+      signReleaseCi({
+        tag: TAG,
+        buildDir: makeBuild(),
+        privateKey: FAKE_KEY,
+        password: "wrong",
+        root: makeRoot(),
+        deps: ctx.deps,
+      }),
+    ).rejects.toThrow(/password is wrong/);
+    expect(ctx.keyPathsSeen).toHaveLength(1);
+    expect(existsSync(ctx.keyPathsSeen[0])).toBe(false);
+    expect(ctx.fake.calls).toEqual([]);
+  });
+
+  it("updates and publishes an existing draft release cleanly", async () => {
+    const ctx = makeDeps({ state: "draft" });
+    await signReleaseCi({
+      tag: TAG,
+      buildDir: makeBuild(),
+      privateKey: FAKE_KEY,
+      password: "secret",
+      expectedSha: HEAD,
+      root: makeRoot(),
+      deps: ctx.deps,
+    });
+    expect(ctx.fake.calls.some((c) => c.startsWith("release create"))).toBe(false);
+    expect(ctx.fake.calls.some((c) => c.startsWith(`release edit ${TAG}`) && c.includes("--draft=false --latest"))).toBe(true);
+    expect(ctx.keyExistedDuringGh()).toBe(false);
   });
 
   it("refuses an already-published release and still deletes the temporary key file", async () => {
@@ -206,5 +282,30 @@ describe("signReleaseCi", () => {
     expect(ctx.keyPathsSeen).toHaveLength(1);
     expect(existsSync(ctx.keyPathsSeen[0])).toBe(false);
     expect(ctx.fake.calls).toEqual([]);
+  });
+});
+
+describe("main", () => {
+  it("returns 2 when required positional arguments are missing", async () => {
+    expect(await main([])).toBe(2);
+    expect(await main(["v0.6.1"])).toBe(2);
+  });
+
+  it("scrubs updater secrets from process.env and returns 1 on ReleaseError", async () => {
+    const origKey = process.env.TAURI_SIGNING_PRIVATE_KEY;
+    const origPass = process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
+    const origPath = process.env.PATH;
+    process.env.TAURI_SIGNING_PRIVATE_KEY = "secret-in-process-env";
+    process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "pass-in-process-env";
+    try {
+      const code = await main(["v0.6.1", join(dir, "missing")], { TAURI_SIGNING_PRIVATE_KEY: "" });
+      expect(code).toBe(1);
+      expect(process.env.TAURI_SIGNING_PRIVATE_KEY).toBeUndefined();
+      expect(process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD).toBeUndefined();
+    } finally {
+      if (origKey !== undefined) process.env.TAURI_SIGNING_PRIVATE_KEY = origKey;
+      if (origPass !== undefined) process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = origPass;
+      process.env.PATH = origPath;
+    }
   });
 });

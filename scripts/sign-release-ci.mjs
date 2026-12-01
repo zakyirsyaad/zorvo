@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { CheckError } from "./check-updater-signing.mjs";
 import { releaseNotes } from "./public-docs.mjs";
 import { ReleaseError, assetNames, checkArtifact, checkCodeSignature, fail, readConfig } from "./release-checks.mjs";
-import { SOURCE_REPO, assetUrl, ensureDraft, publishRelease, runGh, uploadAssets, uploadFile } from "./release-github.mjs";
+import { SOURCE_REPO, assetUrl, ensureDraft, publishRelease, remoteTagCommit, runGh, uploadAssets, uploadFile } from "./release-github.mjs";
 import { makeLatestJson, signWithTauri, stage } from "./sign-release.mjs";
 import { ensureSignerCli, scrubSecrets, withoutProjectDirs } from "./signer-cli.mjs";
 import { ManifestError } from "./updater-manifest.mjs";
@@ -33,8 +33,8 @@ function writeOutput(outputFile, name, value) {
 }
 
 /** Signs, verifies, uploads to a draft, and publishes `tag` from `buildDir`. */
-export async function signReleaseCi({ tag, buildDir, privateKey, password = "", root = ROOT, outputFile, deps }) {
-  const { gh, checkSignature, sign, log } = deps;
+export async function signReleaseCi({ tag, buildDir, privateKey, password = "", expectedSha, root = ROOT, outputFile, deps }) {
+  const { gh, checkSignature, prepareSigner, sign, log } = deps;
   const version = TAG.exec(tag)?.[1];
   if (version === undefined) fail(`The tag "${tag}" must be vMAJOR.MINOR.PATCH, or vMAJOR.MINOR.PATCH-rc.1 for a pre-release.`);
   if (typeof privateKey !== "string" || privateKey.trim() === "") fail("TAURI_SIGNING_PRIVATE_KEY is missing or empty.");
@@ -53,9 +53,6 @@ export async function signReleaseCi({ tag, buildDir, privateKey, password = "", 
 
   const work = mkdtempSync(join(tmpdir(), "zorvo-sign-release-ci-"));
   try {
-    const keyPath = join(work, "updater.key");
-    writeFileSync(keyPath, privateKey, { mode: 0o600 });
-
     const names = assetNames(version);
     const notesFile = join(work, "notes.md");
     writeFileSync(notesFile, notes);
@@ -63,12 +60,28 @@ export async function signReleaseCi({ tag, buildDir, privateKey, password = "", 
     stage({ buildDir, uploadDir, names });
     const packagePath = join(uploadDir, names.package);
 
+    // Install the pinned signer CLI (if needed) before writing the private key to disk,
+    // and remove the key immediately after signing so it never sits on disk during uploads.
+    const entry = prepareSigner ? await prepareSigner() : undefined;
+    const keyPath = join(work, "updater.key");
     log("Signing the update package...");
-    await sign({ keyPath, version, packagePath, password });
+    try {
+      writeFileSync(keyPath, privateKey, { mode: 0o600 });
+      await sign({ keyPath, version, packagePath, password, ...(entry ? { entry } : {}) });
+    } finally {
+      rmSync(keyPath, { force: true });
+    }
     if (!existsSync(`${packagePath}.sig`)) fail("The Tauri CLI wrote no signature.");
 
     // Verify before touching GitHub so a wrong key or invalid manifest never creates or edits a draft.
     makeLatestJson({ root, work, tag, notes, url: `https://api.github.com/repos/${SOURCE_REPO}/releases/assets/0`, packagePath, config, log });
+
+    if (expectedSha) {
+      const tagCommit = remoteTagCommit(gh, { repo: SOURCE_REPO, tag });
+      if (tagCommit !== expectedSha) {
+        fail(`This run built ${expectedSha.slice(0, 7)}, but ${tag} now points to ${tagCommit.slice(0, 7)} on GitHub. Approve the run for the current tag commit instead.`);
+      }
+    }
 
     const prerelease = tag.includes("-");
     ensureDraft(gh, { repo: SOURCE_REPO, tag, notesFile, prerelease });
@@ -102,6 +115,7 @@ export async function main(argv, env = process.env) {
   const [tag, buildDir] = argv;
   const privateKey = env.TAURI_SIGNING_PRIVATE_KEY ?? "";
   const password = env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "";
+  const expectedSha = env.GITHUB_SHA;
   const outputFile = env.GITHUB_OUTPUT;
   // Scrub updater secrets and project PATH entries before spawning npm or gh.
   process.env.PATH = withoutProjectDirs(process.env.PATH, ROOT);
@@ -111,11 +125,12 @@ export async function main(argv, env = process.env) {
   const deps = {
     gh: runGh,
     checkSignature: checkCodeSignature,
-    sign: async (options) => signWithTauri({ ...options, entry: ensureSignerCli(ROOT, log) }),
+    prepareSigner: () => ensureSignerCli(ROOT, log),
+    sign: async (options) => signWithTauri(options),
     log,
   };
   try {
-    await signReleaseCi({ tag, buildDir, privateKey, password, root: ROOT, outputFile, deps });
+    await signReleaseCi({ tag, buildDir, privateKey, password, expectedSha, root: ROOT, outputFile, deps });
     return 0;
   } catch (error) {
     if (!(error instanceof ReleaseError || error instanceof CheckError || error instanceof ManifestError)) throw error;

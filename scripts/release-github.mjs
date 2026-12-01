@@ -28,19 +28,31 @@ function output(run, doing) {
   return run.stdout;
 }
 
-/** The newest successful Release run that the push of `tag` started. */
+/** The build job name in `.github/workflows/release.yml` whose success produces `release-build`. */
+const BUILD_JOB_NAMES = new Set(["macOS (Apple Silicon and Intel)", "macos"]);
+
+/** Whether `runId`'s macOS build job completed with success (even if later jobs are waiting or failed). */
+function buildJobSucceeded(gh, { repo, runId }) {
+  const listing = output(gh(["run", "view", String(runId), "--repo", repo, "--json", "jobs"]), `Inspecting jobs of run ${runId}`);
+  const jobs = JSON.parse(listing).jobs ?? [];
+  return jobs.some((job) => BUILD_JOB_NAMES.has(job.name) && job.conclusion === "success");
+}
+
+/** The newest Release run started by pushing `tag` whose macOS build job succeeded. */
 export function findRun(gh, { repo, tag }) {
   const listing = output(
-    gh(["run", "list", "--repo", repo, "--workflow", "release.yml", "--branch", tag, "--status", "success", "--limit", "10", "--json", "databaseId,headSha,event,createdAt"]),
+    gh(["run", "list", "--repo", repo, "--workflow", "release.yml", "--branch", tag, "--limit", "10", "--json", "databaseId,headSha,event,createdAt,conclusion"]),
     "Listing the Release runs",
   );
   const runs = JSON.parse(listing)
     .filter((run) => run.event === "push")
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  if (runs.length === 0) {
-    fail(`No successful Release run for ${tag} in ${repo}. Push the tag and wait for its run to finish (or re-run the failed one), then try again.`);
+  for (const run of runs) {
+    if (run.conclusion === "success" || buildJobSucceeded(gh, { repo, runId: run.databaseId })) {
+      return { id: run.databaseId, headSha: run.headSha };
+    }
   }
-  return { id: runs[0].databaseId, headSha: runs[0].headSha };
+  fail(`No successful Release run for ${tag} in ${repo}. Push the tag and wait for its run to finish (or re-run the failed one), then try again.`);
 }
 
 /** The commit `tag` points to on GitHub (an annotated tag too); the qualified name leaves a branch of the same name out of it. */

@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { assetUrl, downloadBuild, draftState, ensureDraft, findRun, remoteTagCommit, uploadAssets, uploadFile } from "./release-github.mjs";
+import { assetUrl, downloadBuild, draftState, ensureDraft, findRun, publishRelease, remoteTagCommit, uploadAssets, uploadFile } from "./release-github.mjs";
 
 const REPO = "zakyirsyaad/zorvo";
 const TAG = "v0.6.1";
@@ -31,15 +31,39 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("findRun", () => {
   const runs = [
-    { databaseId: 3, headSha: "cccc", event: "workflow_dispatch", createdAt: "2026-10-27T03:00:00Z" },
-    { databaseId: 2, headSha: "bbbb", event: "push", createdAt: "2026-10-27T02:00:00Z" },
-    { databaseId: 1, headSha: "aaaa", event: "push", createdAt: "2026-10-27T01:00:00Z" },
+    { databaseId: 3, headSha: "cccc", event: "workflow_dispatch", createdAt: "2026-10-27T03:00:00Z", conclusion: "success" },
+    { databaseId: 2, headSha: "bbbb", event: "push", createdAt: "2026-10-27T02:00:00Z", conclusion: "success" },
+    { databaseId: 1, headSha: "aaaa", event: "push", createdAt: "2026-10-27T01:00:00Z", conclusion: "success" },
   ];
 
   it("takes the newest successful run the tag started", () => {
     const gh = fakeGh([[/^run list/, { stdout: JSON.stringify(runs) }]]);
     expect(findRun(gh, { repo: "zakyirsyaad/zorvo", tag: TAG })).toEqual({ id: 2, headSha: "bbbb" });
-    expect(gh.lines()[0]).toBe("run list --repo zakyirsyaad/zorvo --workflow release.yml --branch v0.6.1 --status success --limit 10 --json databaseId,headSha,event,createdAt");
+    expect(gh.lines()[0]).toBe("run list --repo zakyirsyaad/zorvo --workflow release.yml --branch v0.6.1 --limit 10 --json databaseId,headSha,event,createdAt,conclusion");
+  });
+
+  it("selects a waiting run whose macOS build job succeeded even before the sign job is approved", () => {
+    const waitingRuns = [
+      { databaseId: 10, headSha: "dddd", event: "push", createdAt: "2026-10-27T04:00:00Z", conclusion: "" },
+    ];
+    const gh = fakeGh([
+      [/^run list/, { stdout: JSON.stringify(waitingRuns) }],
+      [/^run view 10/, { stdout: JSON.stringify({ jobs: [{ name: "macOS (Apple Silicon and Intel)", conclusion: "success" }, { name: "Sign, verify, and publish", conclusion: "" }] }) }],
+    ]);
+    expect(findRun(gh, { repo: "zakyirsyaad/zorvo", tag: TAG })).toEqual({ id: 10, headSha: "dddd" });
+  });
+
+  it("skips a run whose macOS build job failed and falls back to an older run whose build succeeded", () => {
+    const mixedRuns = [
+      { databaseId: 12, headSha: "eeee", event: "push", createdAt: "2026-10-27T05:00:00Z", conclusion: "failure" },
+      { databaseId: 11, headSha: "dddd", event: "push", createdAt: "2026-10-27T04:00:00Z", conclusion: "failure" },
+    ];
+    const gh = fakeGh([
+      [/^run list/, { stdout: JSON.stringify(mixedRuns) }],
+      [/^run view 12/, { stdout: JSON.stringify({ jobs: [{ name: "macOS (Apple Silicon and Intel)", conclusion: "failure" }] }) }],
+      [/^run view 11/, { stdout: JSON.stringify({ jobs: [{ name: "macOS (Apple Silicon and Intel)", conclusion: "success" }, { name: "Sign, verify, and publish", conclusion: "failure" }] }) }],
+    ]);
+    expect(findRun(gh, { repo: "zakyirsyaad/zorvo", tag: TAG })).toEqual({ id: 11, headSha: "dddd" });
   });
 
   it("fails telling what to do when no run succeeded", () => {
@@ -241,5 +265,28 @@ describe("assetUrl and uploadFile", () => {
     const gh = fakeGh();
     uploadFile(gh, { repo: REPO, tag: TAG, file: "/tmp/u/latest.json" });
     expect(gh.lines()).toEqual([`release upload v0.6.1 /tmp/u/latest.json --repo ${REPO} --clobber`]);
+  });
+});
+
+describe("publishRelease", () => {
+  it("publishes a stable release as latest and returns its URL", () => {
+    const gh = fakeGh([[/--jq \.url/, { stdout: `https://github.com/${REPO}/releases/tag/${TAG}\n` }]]);
+    expect(publishRelease(gh, { repo: REPO, tag: TAG, prerelease: false })).toBe(`https://github.com/${REPO}/releases/tag/${TAG}`);
+    expect(gh.lines()).toEqual([
+      `release edit ${TAG} --repo ${REPO} --draft=false --latest`,
+      `release view ${TAG} --repo ${REPO} --json url --jq .url`,
+    ]);
+  });
+
+  it("publishes a prerelease without marking it latest", () => {
+    const preTag = "v0.7.0-rc.1";
+    const gh = fakeGh([[/--jq \.url/, { stdout: `https://github.com/${REPO}/releases/tag/${preTag}\n` }]]);
+    expect(publishRelease(gh, { repo: REPO, tag: preTag, prerelease: true })).toBe(`https://github.com/${REPO}/releases/tag/${preTag}`);
+    expect(gh.lines()[0]).toBe(`release edit ${preTag} --repo ${REPO} --draft=false --prerelease --latest=false`);
+  });
+
+  it("fails with gh's message when publishing fails", () => {
+    const gh = fakeGh([[/^release edit/, { status: 1, stderr: "HTTP 403: Resource not accessible by integration\n" }]]);
+    expect(() => publishRelease(gh, { repo: REPO, tag: TAG, prerelease: false })).toThrow(/Publishing v0\.6\.1 failed.*HTTP 403/);
   });
 });

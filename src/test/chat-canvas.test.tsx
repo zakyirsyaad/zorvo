@@ -1346,4 +1346,19 @@ describe("ChatCanvas: the two kinds of message", () => {
     expect(within(liveRow).queryByRole("button", { name: "Copy message" })).toBeNull();
     expect(within(liveRow).getByText("1 still running")).not.toBeNull();
   });
+
+  it("defers offscreen layout for older rows in long sessions while keeping the newest 12 rows eager", () => {
+    const longHistory: ChatMessage[] = Array.from({ length: 16 }, (_, idx) => ({
+      id: `m-${idx}`,
+      role: idx % 2 === 0 ? "user" : "agent",
+      content: `Message ${idx}`,
+      timestamp: idx + 1,
+      isComplete: true,
+    }));
+    render(<ChatCanvas messages={longHistory} agentName="OpenCode" />);
+    expect(screen.getByTestId("chat-message-m-0").style.contentVisibility).toBe("auto");
+    expect(screen.getByTestId("chat-message-m-3").style.contentVisibility).toBe("auto");
+    expect(screen.getByTestId("chat-message-m-4").style.contentVisibility).toBe("");
+    expect(screen.getByTestId("chat-message-m-15").style.contentVisibility).toBe("");
+  });
 });

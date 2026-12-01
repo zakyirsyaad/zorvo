@@ -360,6 +360,7 @@ export function ChatCanvas({
               showSubagentSteps={showSubagentSteps}
               appears={arrived.has(msg.id)}
               cardAppears={!arrived.has(msg.id) && arrived.has(cardKeyOf(msg) ?? "")}
+              deferLayout={index < visibleMessages.length - 12 && jumpTo?.messageId !== msg.id}
             />
           ))}
           {delegationStatus}

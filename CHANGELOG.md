@@ -6,6 +6,7 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ### Added
 
+- **Warm ACP connection pooling and draft pre-warming.** Non-private, non-worker MCP-path sessions now reuse warm live or idle-pooled ACP connections matching the same `(folder, program, args, env, tools scope)` (with automatic cold-spawn fallback on refusal/transport error, 5-minute idle TTL, and immediate eviction on sign-in/setup/uninstall), and new-session drafts pre-warm `spawn + initialize` only (never opening throwaway sessions).
 - **Clearer agent activity phases and background task visibility.** Shows `Starting <Agent>…` while an agent boots, runs pre-turn git checkpoints in parallel during session launch (with immediate working feedback on follow-up sends), detects unsolicited background turns across all ACP agents so the chat, Stop button, `ToolsPart`, and sidebar `Working` tab stay accurate, and adds a quiet clickable background-task status line in chat plus `Running` status in the sidebar `Working` tab without locking the composer.
 
 ### Fixed

@@ -48,6 +48,7 @@ import { currentPlan } from "./lib/plan";
 import { useAgentSignIn } from "./hooks/useAgentSignIn";
 import { useAgentSignInStatus } from "./hooks/useAgentSignInStatus";
 import { useDraftAgentCheck } from "./hooks/useDraftAgentCheck";
+import { useDraftPrewarm } from "./hooks/useDraftPrewarm";
 import { useSettingsSignIn } from "./hooks/useSettingsSignIn";
 import { useLatest } from "./hooks/useLatest";
 import { useUnsentMessages } from "./hooks/useUnsentMessages";
@@ -597,6 +598,19 @@ export default function App() {
     draftAgent !== undefined &&
     signIn.auth.authRequest?.profileId === draftAgent.id &&
     signIn.auth.authRequest.status !== "signed-in";
+
+  // Pre-warm the draft's agent (`spawn` + `initialize` only, never `session/new`) while composing.
+  useDraftPrewarm({
+    enabled:
+      !activeSession &&
+      !compare.isCompare &&
+      !isPrivateLaunch &&
+      Boolean(draftAgent?.detected) &&
+      isDraftAgentReady &&
+      !draftNeedsSignIn,
+    profileId: draftAgent?.id,
+    cwd: shownFolderPath ?? undefined,
+  });
 
   const engineDeps = { sessions, agents, updateMessages, patchSession, reportError };
   const acp = useAcpEngine({

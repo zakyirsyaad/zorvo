@@ -1,19 +1,20 @@
 name: Release
 
-# Builds the macOS app for a version tag (v1.2.3) and keeps the DMG and the update
-# package as the workflow artifact `release-build`. That is all it does: it holds no
-# secret but the optional Apple ones and publishes nothing.
+# Builds, signs, and publishes the macOS app for a version tag (v1.2.3) across three isolated jobs:
 #
-# Every installed Zorvo trusts one updater key (its public half is in tauri.conf.json)
-# and installs whatever it signs, so whoever can read the private key can push an update
-# to all of them. This job runs the project's own dependencies (Vite, every crate's
-# build.rs, all dev-dependency code), so the key, its password and the token that
-# publishes to the releases repository stay out of GitHub altogether. When the run is
-# green, `node scripts/sign-release.mjs vX.Y.Z` runs on the maintainer's Mac, from a
-# clean checkout of the tag: it downloads the artifact, checks it, signs the update
-# package with the key there, makes the draft release, and uploads the DMG (also as
-# Zorvo-mac.dmg, the name the site's Download link uses), SHA256SUMS.txt, the package,
-# its signature and latest.json. Publishing the draft is the last step, by hand.
+# 1. `macos` (build only): runs with `contents: read`, holds no secret except the optional Apple
+#    signing/notarization secrets, uses a throwaway one-off updater key, and uploads `release-build`.
+#    Because this job runs project dependencies (Vite, Cargo build scripts, devDependencies), it
+#    never sees the real updater key or release write permissions.
+# 2. `sign` (needs `macos`, `environment: release`, `permissions: contents: write`): waits for the
+#    maintainer's approval in the `release` environment (restricted to `v*` tags), downloads
+#    `release-build`, runs NO `pnpm install` or Cargo build, and invokes `scripts/sign-release-ci.mjs`
+#    with the pinned `scripts/updater-signer` CLI (`npm ci --ignore-scripts`) to verify the artifact
+#    and code signature, sign the update package, upload all 6 assets to a draft, and publish it.
+#    `scripts/sign-release.mjs` remains available as a local fallback on the maintainer's Mac.
+# 3. `notify` (needs `sign`, stable tags only, `permissions: {}`): runs no checkout or actions and
+#    posts the published release to `#activity` on Discord if `DISCORD_RELEASES_WEBHOOK` is set
+#    (since releases published by `GITHUB_TOKEN` do not trigger `discord-release.yml`).
 #
 # With the Apple secrets set (see docs/development.md, "Releasing"), the app is signed and notarized;
 # without them it is signed ad-hoc under the bundle identifier (`bundle.macOS.signingIdentity` is "-"),
@@ -144,3 +145,66 @@ jobs:
           # Long enough to sign a release when it suits you; the files are the DMG and the package.
           retention-days: 30
           compression-level: 0
+
+  sign:
+    name: Sign, verify, and publish
+    needs: macos
+    environment: release
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      release_url: ${{ steps.sign.outputs.release_url }}
+      release_notes: ${{ steps.sign.outputs.release_notes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build
+          path: ${{ runner.temp }}/release-build
+      - id: sign
+        name: Sign, verify, and publish release
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/sign-release-ci.mjs "$TAG" "$RUNNER_TEMP/release-build"
+
+  notify:
+    name: Post release to Discord
+    needs: sign
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Post to Discord
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+          TAG: ${{ github.ref_name }}
+          URL: ${{ needs.sign.outputs.release_url }}
+          BODY: ${{ needs.sign.outputs.release_notes }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "DISCORD_RELEASES_WEBHOOK is not set; skipping."
+            exit 0
+          fi
+          jq -n --arg tag "$TAG" --arg url "$URL" --arg body "$BODY" '
+            ($body
+              | if length > 1500
+                then .[0:1500] | .[0:(rindex("\n") // 1500)] + "\n\n[Read the full notes](\($url))"
+                else .
+                end) as $text
+            | {
+                allowed_mentions: { parse: [] },
+                embeds: [{ title: "Zorvo \($tag)", url: $url } + (if $text == "" then {} else { description: $text } end)]
+              }' |
+            curl --silent --show-error --fail-with-body --retry 3 \
+              -H 'Content-Type: application/json' --data @- "$WEBHOOK"

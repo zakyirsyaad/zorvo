@@ -98,7 +98,7 @@ function makeGh({ build, runSha = HEAD, tagSha = HEAD, state = "none" }) {
     const line = args.join(" ");
     calls.push(line);
     const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
-    if (line.startsWith("run list")) return ok(JSON.stringify([{ databaseId: 42, headSha: runSha, event: "push", createdAt: "2026-10-27T02:00:00Z" }]));
+    if (line.startsWith("run list")) return ok(JSON.stringify([{ databaseId: 42, headSha: runSha, event: "push", createdAt: "2026-10-27T02:00:00Z", conclusion: "success" }]));
     if (line.includes("/commits/refs/tags/")) return ok(`${tagSha}\n`);
     if (line.startsWith("run download")) {
       const target = args[args.indexOf("--dir") + 1];
@@ -180,7 +180,7 @@ describe("a release that goes right", () => {
     const ctx = await run();
     const lines = ctx.fake.calls;
     expect(lines[0]).toBe(`api repos/${SOURCE_REPO}/commits/refs/tags/v0.6.1 --jq .sha`);
-    expect(lines[1]).toBe(`run list --repo ${SOURCE_REPO} --workflow release.yml --branch v0.6.1 --status success --limit 10 --json databaseId,headSha,event,createdAt`);
+    expect(lines[1]).toBe(`run list --repo ${SOURCE_REPO} --workflow release.yml --branch v0.6.1 --limit 10 --json databaseId,headSha,event,createdAt,conclusion`);
     expect(lines[2]).toMatch(new RegExp(`^run download 42 --repo ${SOURCE_REPO} --name release-build --dir `));
     expect(lines.some((line) => line.startsWith(`release create v0.6.1 --repo ${SOURCE_REPO} --draft --verify-tag --title Zorvo v0.6.1`))).toBe(true);
     expect(ctx.signed).toEqual([{ keyPath: join(dir, "zorvo-updater.key"), version: VERSION, password: "right" }]);

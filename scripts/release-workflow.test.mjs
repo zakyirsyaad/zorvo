@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 import { assetNames } from "./release-checks.mjs";
 import { BUILD_ARTIFACT } from "./release-github.mjs";
 
-// The Release workflow only builds. The updater key, its password and the token that publishes to the releases
-// repository are not in GitHub at all: scripts/sign-release.mjs uses them on the maintainer's Mac. These tests read
-// the YAML as text (it is plain enough, and no YAML parser is a dependency) and fail when a change would give the
-// build job, which runs the project's own dependencies, a secret or a way to publish.
+// The Release workflow runs three isolated jobs: `macos` builds with only the optional Apple secrets and a one-off
+// updater key, `sign` runs inside the approved `release` environment (no `pnpm install` or Cargo build) to verify,
+// sign with the pinned `scripts/updater-signer` CLI, and publish, and `notify` posts stable releases to Discord with
+// empty permissions and no checkout. These tests read the YAML as text and fail if any job crosses its boundary.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const WORKFLOW = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
@@ -28,55 +28,95 @@ function jobsOf(text) {
 
 /** A job's steps, split at the `- ` of each step (six spaces in). */
 const stepsOf = (job) => job.split(/^ {6}- /m).slice(1).map((step) => `- ${step}`);
+const secretsOf = (text) => [...withoutComments(text).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((match) => match[1]);
 
 const jobs = jobsOf(WORKFLOW);
-const secrets = [...code.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((match) => match[1]);
+const macosCode = withoutComments(jobs.macos ?? "");
+const signCode = withoutComments(jobs.sign ?? "");
+const notifyCode = withoutComments(jobs.notify ?? "");
 
-describe("the workflow's job", () => {
-  it("is one job, which builds", () => {
-    expect(Object.keys(jobs)).toEqual(["macos"]);
-  });
-
-  it("asks nobody for approval and publishes nothing, since a second job would need a secret", () => {
-    expect(code).not.toMatch(/^\s+(?:needs|environment):/m);
-  });
-
-  it("may only read this repository", () => {
+describe("the workflow's jobs and trigger", () => {
+  it("runs only on pushed version tags with read-only top-level permissions", () => {
+    const onBlock = code.slice(code.indexOf("\non:\n") + 1).split(/\n(?=\S)/)[0];
+    expect(onBlock.replace(/\s+/g, " ").trim()).toBe('on: push: tags: ["v*"]');
     expect(code).toMatch(/^permissions:\n {2}contents: read\n/m);
-    expect(code).not.toMatch(/^\s+[a-z-]+: (?:write|admin)\s*$/m);
+  });
+
+  it("has exactly three isolated jobs: macos, sign, and notify", () => {
+    expect(Object.keys(jobs)).toEqual(["macos", "sign", "notify"]);
   });
 });
 
-describe("secrets", () => {
-  it("has only the Apple ones, which signing and notarizing the app needs while it is built", () => {
+describe("macos build job isolation", () => {
+  it("has no environment, no needs, and no elevated permissions", () => {
+    expect(macosCode).not.toMatch(/^\s+(?:needs|environment|permissions):/m);
+  });
+
+  it("reads only Apple signing secrets, never the updater key or Discord webhook", () => {
+    const secrets = secretsOf(jobs.macos);
     expect(secrets.length).toBeGreaterThan(0);
     for (const name of secrets) expect(name).toMatch(/^APPLE_/);
-  });
-
-  it("never mentions the updater key, its password or the releases token as a secret", () => {
-    expect(code).not.toMatch(/secrets\.(?:TAURI_SIGNING_PRIVATE_KEY|RELEASES_TOKEN)/);
-  });
-
-  it("reads secrets only by name, never as a whole", () => {
-    expect(code).not.toMatch(/secrets\[|toJSON\(\s*secrets|secrets:\s*inherit/);
+    expect(macosCode).not.toMatch(/secrets\.(?:TAURI_SIGNING_PRIVATE_KEY|RELEASES_TOKEN|DISCORD_RELEASES_WEBHOOK)/);
   });
 
   it("gives the build no token and no way to publish a release", () => {
-    expect(code).not.toMatch(/\b(?:tagName|releaseId|releaseDraft|uploadUpdaterJson|GITHUB_TOKEN|GH_TOKEN)\b/);
-    expect(code).not.toMatch(/\bgh (?:release|api|run)\b/);
+    expect(macosCode).not.toMatch(/\b(?:tagName|releaseId|releaseDraft|uploadUpdaterJson|GITHUB_TOKEN|GH_TOKEN|github\.token)\b/);
+    expect(macosCode).not.toMatch(/\bgh (?:release|api|run)\b/);
+  });
+});
+
+describe("sign job isolation", () => {
+  it("waits for macos, runs in the release environment, and holds contents: write only there", () => {
+    expect(signCode).toMatch(/^ {4}needs: macos\n/m);
+    expect(signCode).toMatch(/^ {4}environment: release\n/m);
+    expect(signCode).toMatch(/^ {4}permissions:\n {6}contents: write\n/m);
+    expect(signCode).not.toMatch(/^\s+(?!contents:)[a-z-]+: (?:write|admin)\s*$/m);
+  });
+
+  it("never runs pnpm or cargo next to the updater key", () => {
+    expect(signCode).not.toMatch(/\b(?:pnpm|cargo)\b/);
+    expect(signCode).toContain("actions/download-artifact@");
+    expect(signCode).toContain("node scripts/sign-release-ci.mjs");
+  });
+
+  it("reads only the updater key and password secrets by exact name", () => {
+    expect(secretsOf(jobs.sign ?? "").sort()).toEqual(["TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD"]);
+    expect(code).not.toMatch(/secrets\[|toJSON\(\s*secrets|secrets:\s*inherit/);
+  });
+});
+
+describe("notify job isolation", () => {
+  it("runs only after sign for stable releases, with empty permissions and no actions or project code", () => {
+    expect(notifyCode).toMatch(/^ {4}needs: sign\n/m);
+    expect(notifyCode).toMatch(/^ {4}if: \$\{\{ !contains\(github\.ref_name, '-'\) \}\}\n/m);
+    expect(notifyCode).toMatch(/^ {4}permissions: \{\}\n/m);
+    expect(notifyCode).not.toMatch(/^\s+-?\s*uses:/m);
+    for (const word of ["actions/checkout", "pnpm", "npm ", "node "]) expect(notifyCode).not.toContain(word);
+  });
+
+  it("reads only DISCORD_RELEASES_WEBHOOK, exits cleanly when unset, and keeps expressions out of scripts", () => {
+    expect(secretsOf(jobs.notify ?? "")).toEqual(["DISCORD_RELEASES_WEBHOOK"]);
+    expect(notifyCode).toContain('[ -z "$WEBHOOK" ]');
+    const allowed = [
+      /^[ \t]+[A-Z_]+: \$\{\{ [^}]+ \}\}$/,
+      /^[ \t]+if: \$\{\{ !contains\(github\.ref_name, '-'\) \}\}$/,
+    ];
+    for (const line of (jobs.notify ?? "").split("\n").filter((l) => l.includes("${{"))) {
+      expect(allowed.some((pattern) => pattern.test(line)), `expression outside env: ${line.trim()}`).toBe(true);
+    }
   });
 });
 
 describe("the one-off key", () => {
   it("is made on the runner and used by the build, so `tauri build` runs without the real key", () => {
-    expect(code).toContain('pnpm tauri signer generate --ci --write-keys "$RUNNER_TEMP/one-off.key"');
-    expect(code).toContain("TAURI_SIGNING_PRIVATE_KEY: ${{ runner.temp }}/one-off.key");
+    expect(macosCode).toContain('pnpm tauri signer generate --ci --write-keys "$RUNNER_TEMP/one-off.key"');
+    expect(macosCode).toContain("TAURI_SIGNING_PRIVATE_KEY: ${{ runner.temp }}/one-off.key");
   });
 
   it("is not handed on in the artifact", () => {
     const upload = stepsOf(jobs.macos).find((step) => step.includes("actions/upload-artifact"));
     expect(upload).toContain("path: ${{ runner.temp }}/release-build/");
-    expect(code.split("one-off.key").length - 1).toBe(2);
+    expect(macosCode.split("one-off.key").length - 1).toBe(2);
   });
 });
 
@@ -91,8 +131,8 @@ describe("what it hands on", () => {
 
   it("holds the DMG and the package under the names scripts/release-checks.mjs expects", () => {
     const names = assetNames("${version}");
-    expect(code).toContain(`"$RUNNER_TEMP/release-build/${names.package}"`);
-    expect(code).toContain(`"$RUNNER_TEMP/release-build/${names.dmg}"`);
+    expect(macosCode).toContain(`"$RUNNER_TEMP/release-build/${names.package}"`);
+    expect(macosCode).toContain(`"$RUNNER_TEMP/release-build/${names.dmg}"`);
   });
 
   it("is kept long enough to sign a release when it suits", () => {
@@ -102,8 +142,8 @@ describe("what it hands on", () => {
 
 describe("before the build", () => {
   it("fails in seconds on a tag that does not match the app, or has no changelog section", () => {
-    expect(code).toContain("Check the tag matches the app version");
-    expect(code).toContain('node scripts/public-docs.mjs notes CHANGELOG.md "$TAG"');
+    expect(macosCode).toContain("Check the tag matches the app version");
+    expect(macosCode).toContain('node scripts/public-docs.mjs notes CHANGELOG.md "$TAG"');
     const steps = stepsOf(jobs.macos).map(withoutComments);
     const cheap = steps.findIndex((step) => step.includes("public-docs.mjs notes"));
     const build = steps.findIndex((step) => step.includes("tauri-apps/tauri-action"));

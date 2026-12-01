@@ -23,15 +23,25 @@ export interface AgentStallNoticeProps {
   stopAskedAt?: number;
   /** Ends the agent's process, for a Stop it does not act on. */
   onEndAgent?: () => void;
+  /** True while the agent process is still starting: suppresses quiet silence notices. */
+  isStarting?: boolean;
 }
 
 /**
- * A soft warning under "Working…" when the agent reports failing requests, has
- * sent nothing for a minute, or has run one tool for five minutes without news.
- * It says only what is known, never a cause, and goes away on the agent's next
- * news. Ten seconds after a Stop the agent has not acted on, it offers End agent.
+ * A notice under "Working…" when the agent reports failing requests, has
+ * sent nothing for three minutes, or has run one tool for five minutes without news.
+ * Real failures and ignored Stops use attention styling; normal silence stays quiet.
+ * Ten seconds after a Stop the agent has not acted on, it offers End agent.
  */
-export function AgentStallNotice({ agentName, messages, failures, onStop, stopAskedAt, onEndAgent }: AgentStallNoticeProps) {
+export function AgentStallNotice({
+  agentName,
+  messages,
+  failures,
+  onStop,
+  stopAskedAt,
+  onEndAgent,
+  isStarting = false,
+}: AgentStallNoticeProps) {
   const activityKey = activityKeyOf(messages);
   const [since, setSince] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
@@ -57,13 +67,16 @@ export function AgentStallNotice({ agentName, messages, failures, onStop, stopAs
     ? stopIgnoredParts(agentName)
     : stallNoticeParts(agentName, { failures, runningTool, silentForMs });
   if (!parts) return null;
+  if (isStarting && parts.tone === "quiet") return null;
+
+  const iconTone = parts.tone === "warning" ? "text-status-attention" : "text-fg-muted";
 
   return (
     <div
       role="status"
       className="mx-auto flex w-full max-w-chat items-center gap-3 rounded-xl border border-border bg-surface-2 py-3 pr-3 pl-4"
     >
-      <Clock size={14} aria-hidden="true" className="shrink-0 text-status-attention" />
+      <Clock size={14} aria-hidden="true" className={`shrink-0 ${iconTone}`} />
       <span className="flex min-w-0 flex-1 flex-col text-ui">
         <span data-notice-title="" className="font-semibold text-fg">{parts.title}</span>
         {parts.body && <span data-notice-body="" className="text-fg-muted">{" "}{parts.body}</span>}

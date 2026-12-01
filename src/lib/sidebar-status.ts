@@ -40,11 +40,24 @@ export const DOT_CLASS: Record<RowTone, string> = {
   unread: "bg-status-unread",
 };
 
-/** A session's status, waiting before working before unread; null when idle. */
-export function statusOf(isWaiting: boolean, isBusy: boolean, hasUnread: boolean): RowStatus | null {
+export interface StatusOptions {
+  /** True while the session's agent is still booting / opening. */
+  isStarting?: boolean;
+  /** True when the turn is idle but background tasks still run under the session. */
+  hasBackgroundTasks?: boolean;
+}
+
+/** A session's status: waiting > starting/working > unread > background tasks running; null when idle. */
+export function statusOf(
+  isWaiting: boolean,
+  isBusy: boolean,
+  hasUnread: boolean,
+  options: StatusOptions = {},
+): RowStatus | null {
   if (isWaiting) return { tone: "attention", label: "Waiting for you", pulse: false };
-  if (isBusy) return { tone: "running", label: "Working", pulse: true };
+  if (isBusy) return { tone: "running", label: options.isStarting ? "Starting" : "Working", pulse: true };
   if (hasUnread) return { tone: "unread", label: "Finished, unread", pulse: false };
+  if (options.hasBackgroundTasks) return { tone: "running", label: "Running", pulse: true };
   return null;
 }
 
@@ -95,9 +108,15 @@ export function needsYou(session: Session, isWaiting: IsTrue, isBusy: IsTrue): b
   return isWaiting(session.id) || (Boolean(session.hasUnread) && !isBusy(session.id));
 }
 
-export function matchesFilter(session: Session, filter: SidebarFilter, isWaiting: IsTrue, isBusy: IsTrue): boolean {
+export function matchesFilter(
+  session: Session,
+  filter: SidebarFilter,
+  isWaiting: IsTrue,
+  isBusy: IsTrue,
+  hasBackgroundTasks: IsTrue = () => false,
+): boolean {
   if (filter === "needs-you") return needsYou(session, isWaiting, isBusy);
-  if (filter === "working") return isBusy(session.id);
+  if (filter === "working") return isBusy(session.id) || hasBackgroundTasks(session.id);
   return true;
 }
 
@@ -106,19 +125,25 @@ export function filterCounts(
   sessions: readonly Session[],
   isWaiting: IsTrue,
   isBusy: IsTrue,
+  hasBackgroundTasks: IsTrue = () => false,
 ): { needsYou: number; working: number } {
   const listed = sessions.filter((s) => s.archivedAt == null);
   return {
     needsYou: listed.filter((s) => needsYou(s, isWaiting, isBusy)).length,
-    working: listed.filter((s) => isBusy(s.id)).length,
+    working: listed.filter((s) => isBusy(s.id) || hasBackgroundTasks(s.id)).length,
   };
 }
 
-/** What a folded folder says on its header: who waits, else who works, else how many sessions. */
-export function folderSummary(sessions: readonly Session[], isWaiting: IsTrue, isBusy: IsTrue): FolderSummary {
+/** What a folded folder says on its header: who waits, else who works or runs background tasks, else how many sessions. */
+export function folderSummary(
+  sessions: readonly Session[],
+  isWaiting: IsTrue,
+  isBusy: IsTrue,
+  hasBackgroundTasks: IsTrue = () => false,
+): FolderSummary {
   const waiting = sessions.filter((s) => isWaiting(s.id)).length;
   if (waiting > 0) return { text: `${waiting} waiting`, tone: "attention" };
-  const working = sessions.filter((s) => isBusy(s.id)).length;
+  const working = sessions.filter((s) => isBusy(s.id) || hasBackgroundTasks(s.id)).length;
   if (working > 0) return { text: `${working} working`, tone: "running" };
   return { text: `${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}`, tone: "muted" };
 }

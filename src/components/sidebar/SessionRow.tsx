@@ -61,9 +61,14 @@ export function SessionRow({ session, context, isInRun = false }: SessionRowProp
   const { onStopSession, onRenameSession } = context;
   const isActive = session.id === context.activeSessionId;
   const isBusy = context.isSessionBusy(session.id);
+  const isStarting = context.isSessionStarting?.(session.id) ?? false;
+  const hasBgTasks = context.hasBackgroundTasks?.(session.id) ?? false;
   const isWaiting = context.isSessionWaiting(session.id);
   const agentName = context.agentNameOf(session.profileId);
-  const status = statusOf(isWaiting, isBusy, Boolean(session.hasUnread));
+  const status = statusOf(isWaiting, isBusy, Boolean(session.hasUnread), {
+    isStarting,
+    hasBackgroundTasks: hasBgTasks,
+  });
   const label = isInRun ? (agentName ?? session.profileId) : session.name;
   // A run member's title already names the agent.
   const lineAgent = isInRun ? undefined : agentName;

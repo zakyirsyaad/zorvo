@@ -369,4 +369,26 @@ describe("SessionRow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop session" }));
     expect(onStopSession).toHaveBeenCalledWith("s-1");
   });
+
+  it("shows Running without hover Stop for background tasks, and Starting while starting", () => {
+    const onStopSession = vi.fn();
+    const { rerender } = renderRow(session(), {
+      onStopSession,
+      isSessionBusy: () => false,
+      hasBackgroundTasks: () => true,
+    });
+    const row = screen.getByTestId("session-row-s-1");
+    expect(row.querySelector(".bg-status-running")).not.toBeNull();
+    expect(within(row).getByText(/Running/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop session" })).toBeNull();
+
+    rerender(
+      tree(session(), {
+        onStopSession,
+        isSessionBusy: () => true,
+        isSessionStarting: () => true,
+      }),
+    );
+    expect(within(screen.getByTestId("session-row-s-1")).getByText(/Starting/)).toBeInTheDocument();
+  });
 });

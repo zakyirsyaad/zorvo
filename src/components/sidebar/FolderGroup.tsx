@@ -87,7 +87,12 @@ export function FolderGroup({
   const isOpen = isForcedOpen || !isFolded;
   const summary = isOpen
     ? null
-    : folderSummary(sessionsIn(group.sessions), context.isSessionWaiting, context.isSessionBusy);
+    : folderSummary(
+        sessionsIn(group.sessions),
+        context.isSessionWaiting,
+        context.isSessionBusy,
+        context.hasBackgroundTasks,
+      );
   const newSessionAgentId =
     (defaultAgentId && agents.some((a) => a.id === defaultAgentId) ? defaultAgentId : agents[0]?.id) ?? undefined;
   const onNewSession = onNewSessionIn && newSessionAgentId ? () => onNewSessionIn(group.path, newSessionAgentId) : undefined;

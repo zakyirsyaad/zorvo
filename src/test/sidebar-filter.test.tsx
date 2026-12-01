@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { Sidebar } from "../components/Sidebar";
+import { filterCounts, folderSummary, matchesFilter, statusOf } from "../lib/sidebar-status";
 import { claudeProfile, qwenProfile } from "./fixtures/agents";
 import type { Session } from "../types";
 
@@ -212,5 +213,42 @@ describe("folder header", () => {
     const heading = screen.getByRole("button", { name: /zorvo/ });
     const count = within(heading.parentElement as HTMLElement).getByText("3");
     expect(count).toHaveClass("text-fg-subtle");
+  });
+});
+
+describe("background tasks and starting status in sidebar", () => {
+  it("prioritizes Starting/Working over unread, and unread over Running background tasks", () => {
+    expect(statusOf(false, true, false, { isStarting: true })).toEqual({
+      tone: "running",
+      label: "Starting",
+      pulse: true,
+    });
+    expect(statusOf(false, false, false, { hasBackgroundTasks: true })).toEqual({
+      tone: "running",
+      label: "Running",
+      pulse: true,
+    });
+    // Review Focus #4: unread finished turn is never masked by a persistent dev server.
+    expect(statusOf(false, false, true, { hasBackgroundTasks: true })).toEqual({
+      tone: "unread",
+      label: "Finished, unread",
+      pulse: false,
+    });
+  });
+
+  it("includes sessions with background tasks in Working filter, counts, and folderSummary while keeping Needs you", () => {
+    const bgUnread = session("bg-unread", { hasUnread: true });
+    const bgRead = session("bg-read");
+    const idle = session("idle");
+    const list = [bgUnread, bgRead, idle];
+    const isWaiting = () => false;
+    const isBusy = () => false;
+    const hasBg = (id: string) => id === "bg-unread" || id === "bg-read";
+
+    expect(matchesFilter(bgRead, "working", isWaiting, isBusy, hasBg)).toBe(true);
+    expect(matchesFilter(bgUnread, "working", isWaiting, isBusy, hasBg)).toBe(true);
+    expect(matchesFilter(bgUnread, "needs-you", isWaiting, isBusy, hasBg)).toBe(true);
+    expect(filterCounts(list, isWaiting, isBusy, hasBg)).toEqual({ needsYou: 1, working: 2 });
+    expect(folderSummary(list, isWaiting, isBusy, hasBg)).toEqual({ text: "2 working", tone: "running" });
   });
 });

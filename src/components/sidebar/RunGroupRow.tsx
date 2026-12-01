@@ -18,6 +18,10 @@ export function RunGroupRow({ node, context }: { node: SessionNode; context: Ses
     members.some((member) => context.isSessionWaiting(member.id)),
     members.some((member) => context.isSessionBusy(member.id)),
     members.some((member) => member.hasUnread),
+    {
+      isStarting: members.some((member) => context.isSessionStarting?.(member.id) ?? false),
+      hasBackgroundTasks: members.some((member) => context.hasBackgroundTasks?.(member.id) ?? false),
+    },
   );
   const summary = runSummary(members, context.isSessionWaiting, context.isSessionBusy);
   const count = `Compare · ${members.length} agents`;

@@ -364,6 +364,7 @@ export function useAcpEngine({
       const wasEnded = endAgentAsked.current.delete(sessionId);
       if (wasEnded) onAgentEnded?.(sessionId);
       const alreadySettled = settledByExit.current.delete(sessionId);
+      dropBackgroundTurn(sessionId);
       unsettledTurn.current.delete(sessionId);
       agentFailures.clear(sessionId);
       forgetStopAsked(sessionId);

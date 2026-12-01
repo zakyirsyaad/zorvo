@@ -4,6 +4,14 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Added
+
+- **Clearer agent activity phases and background task visibility.** Shows `Starting <Agent>…` while an agent boots, runs pre-turn git checkpoints in parallel during session launch (with immediate working feedback on follow-up sends), detects unsolicited background turns across all ACP agents so the chat, Stop button, `ToolsPart`, and sidebar `Working` tab stay accurate, and adds a quiet clickable background-task status line in chat plus `Running` status in the sidebar `Working` tab without locking the composer.
+
+### Fixed
+
+- **Calmer long-wait notices and subagent activity tracking.** Quiet waiting notices (after 3 minutes of silence or 5 minutes on a tool) now use muted styling and calm wording instead of warning styling ("It may be stuck."), while real repeated failures and ignored Stop requests keep attention styling; `AgentStallNotice` also resets its silence timer when a running subagent streams steps or thinking.
+
 ## [0.24.1] - 2026-12-01
 
 ### Fixed

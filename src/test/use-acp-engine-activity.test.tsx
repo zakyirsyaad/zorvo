@@ -13,6 +13,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import { useAcpEngine } from "../hooks/session-engine/useAcpEngine";
 import { useDelegation } from "../hooks/useDelegation";
+import { createStartPlaces } from "../lib/start-places";
 import { CANCEL_SETTLE_MS, TEXT_IDLE_SETTLE_MS, USAGE_SETTLE_MS } from "../lib/session-activity";
 import { fakeProfiles } from "./fixtures/agents";
 import type { ChatMessage, Session } from "../types";
@@ -391,13 +392,21 @@ describe("useAcpEngine activity lifecycle", () => {
         agents: fakeProfiles,
         transcripts: { "w-1": [] },
         isBusy: () => false,
+        canPrompt: () => true,
         isWaiting: () => false,
+        places: createStartPlaces(),
+        send: vi.fn(),
+        messagesOf: vi.fn(async () => []),
+        stopWorker: vi.fn(async () => true),
+        isTurnUnderWay: () => false,
         canResume: () => true,
-        startWorker: vi.fn(),
-        sendToWorker: vi.fn(),
-        resumeWorker: vi.fn(),
+        pendingStop: () => undefined,
+        resume: vi.fn(async () => true),
+        startSession: vi.fn(),
+        selectSession: vi.fn(),
         updateLink,
-        deliverReport: vi.fn(),
+        giveBack: vi.fn(),
+        onNotice: vi.fn(),
       }),
     );
 
@@ -406,5 +415,22 @@ describe("useAcpEngine activity lifecycle", () => {
     });
 
     expect(updateLink).not.toHaveBeenCalled();
+  });
+
+  it("clears background-turn immediately if turn-end arrives", async () => {
+    vi.useFakeTimers();
+    const engine = renderEngine();
+    await act(async () => {
+      await engine.result.current.start(SESSION);
+    });
+    await emit({
+      kind: "update",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } },
+    });
+    expect(engine.result.current.isBackgroundTurn("s-1")).toBe(true);
+
+    await emit({ kind: "turn-end", stopReason: "end_turn" });
+    expect(engine.result.current.isBackgroundTurn("s-1")).toBe(false);
+    expect(engine.result.current.isBusy("s-1")).toBe(false);
   });
 });

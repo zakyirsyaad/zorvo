@@ -64,7 +64,8 @@ import {
 } from "./lib/session-helpers";
 import { useAppearance } from "./hooks/useAppearance";
 import { usePersistedState } from "./hooks/usePersistedState";
-import { useAgentTasks } from "./hooks/useAgentTasks";
+import { useAllAgentTasks } from "./hooks/useAgentTasks";
+import { isWorkingTask } from "./lib/agent-tasks";
 import { useBackgroundTasks } from "./hooks/useBackgroundTasks";
 import { useNextStep } from "./hooks/useNextStep";
 import { requestBrowserOpen } from "./lib/browser";
@@ -218,7 +219,7 @@ export default function App() {
   const queuePromptStartedRef = useRef<(sessionId: string) => void>(() => {});
   const queueAgentEndedRef = useRef<(sessionId: string) => void>(() => {});
   const queueTurnSettledRef = useRef<(sessionId: string, end: { how: WorkerTurnEnd }) => void>(() => {});
-  const delegationTurnSettledRef = useRef<(sessionId: string, end: { how: WorkerTurnEnd; reason?: string }) => void>(() => {});
+  const delegationTurnSettledRef = useRef<(sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void>(() => {});
   // Set once useDelegation is built: the engine's retries read why the pair blocks them, as it is built before the hook.
   const delegationBlockedRef = useRef<(sessionId: string) => string | null>(() => null);
 
@@ -703,14 +704,23 @@ export default function App() {
   const overviewCollapse = useOverviewCollapse();
   const taskTabs = useSessionTaskTabs({ sessionId: activeSessionId ?? null, transcripts, tasks: backgroundTasks.tasks });
   const activeInfo = activeSession ? acp.info[activeSession.id] : undefined;
-  const agentTasks = useAgentTasks({
-    sessionId: activeSession?.id ?? null,
-    agentId: activeSession?.profileId,
-    acpSessionId: activeSession?.acpSessionId,
-    isRunning: activeSession !== undefined && activeSession.status !== "terminated",
-    messages: activeTranscript ?? [],
-    turnKey: activeInfo?.turnsEnded ?? 0,
+  const agentTaskTurnKeys = useMemo(() => {
+    const keys: Record<string, number> = {};
+    for (const [id, info] of Object.entries(acp.info)) {
+      if (info.turnsEnded !== undefined) keys[id] = info.turnsEnded;
+    }
+    return keys;
+  }, [acp.info]);
+  const allAgentTasks = useAllAgentTasks({
+    sessions,
+    transcripts,
+    turnKeys: agentTaskTurnKeys,
   });
+  const agentTasks = activeSession ? (allAgentTasks[activeSession.id] ?? null) : null;
+  const isSessionStarting = (sessionId: string) => acp.isStarting(sessionId) || isRestarting(sessionId);
+  const hasBackgroundTasks = (sessionId: string) =>
+    backgroundTasks.tasks.some((task) => task.kind === "shell" && task.sessionId === sessionId) ||
+    (allAgentTasks[sessionId]?.tasks.some(isWorkingTask) ?? false);
   const inspectorTabs = offeredTabs({
     hasFolder: Boolean(filesFolder),
     isRepository,
@@ -791,6 +801,17 @@ export default function App() {
     () => backgroundTasks.tasks.filter((task) => task.kind === "shell" && task.sessionId === activeSessionId),
     [backgroundTasks.tasks, activeSessionId],
   );
+  const activeBackgroundTaskCount =
+    sessionShellTasks.length + (agentTasks ? agentTasks.tasks.filter(isWorkingTask).length : 0);
+  const handleOpenBackgroundTasks = () => {
+    if (!activeSessionId) return;
+    if (sessionShellTasks.length > 0) {
+      openTask(activeSessionId, { kind: "shell", taskId: sessionShellTasks[0].id });
+      return;
+    }
+    overviewCollapse.expand(activeSessionId);
+    if (isNarrowSheet) setOverviewFloating(true);
+  };
   const diffStats = inspector.headStats ? totalsOf(inspector.headStats) : undefined;
   // The commit this session's worktree began at: the diff can compare with it, and the chip stays for it.
   const startCommit = activeSession?.worktree?.startCommit;
@@ -1596,6 +1617,8 @@ export default function App() {
           onNewSessionIn={openNewSession}
           defaultAgentId={defaultAgentId ?? undefined}
           isSessionBusy={isSessionBusy}
+          isSessionStarting={isSessionStarting}
+          hasBackgroundTasks={hasBackgroundTasks}
           pullRequestOf={pullRequestOf}
           isSessionWaiting={isSessionWaiting}
           usesComputer={(sessionId) => computerUse.grantOf(sessionId) !== undefined}
@@ -1857,6 +1880,9 @@ export default function App() {
                         isSessionBusy(activeSessionId) &&
                         (!isAwaitingUser(currentMessages) || acp.stopAskedAt(activeSessionId) !== undefined)
                       }
+                      isStarting={Boolean(activeSessionId) && isSessionStarting(activeSessionId)}
+                      backgroundTaskCount={activeBackgroundTaskCount}
+                      onOpenBackgroundTasks={handleOpenBackgroundTasks}
                       failures={acp.failuresOf(activeSessionId)}
                       agentTasks={agentTasks}
                       onStop={() => handleInterrupt(activeSessionId)}

@@ -51,7 +51,7 @@ export interface DelegationRuntimeDeps {
   giveBack: (sessionId: string, text: string, attachments?: readonly string[]) => void;
   onNotice: (message: string) => void;
   delegationTurnEndedRef: MutableRefObject<(sessionId: string, reason: AttentionReason) => void>;
-  delegationTurnSettledRef: MutableRefObject<(sessionId: string, end: { how: WorkerTurnEnd; reason?: string }) => void>;
+  delegationTurnSettledRef: MutableRefObject<(sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void>;
   delegationBlockedRef: MutableRefObject<(sessionId: string) => string | null>;
 }
 

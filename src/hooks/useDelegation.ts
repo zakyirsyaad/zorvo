@@ -158,7 +158,7 @@ export function useDelegation(deps: DelegationDeps): {
   end: (delegateId: string) => void;
   onTurnEnded: (sessionId: string, reason: AttentionReason) => void;
   /** How a worker's turn ended, written on its open link. */
-  onTurnSettled: (sessionId: string, end: { how: WorkerTurnEnd; reason?: string }) => void;
+  onTurnSettled: (sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void;
   /** A task is on its way to this worker (a send or a reopen not yet landed): from a ref, true in the same tick. */
   isSendingTo: (workerId: string) => boolean;
   sendBlockedReason: (sessionId: string) => string | null;
@@ -368,9 +368,10 @@ export function useDelegation(deps: DelegationDeps): {
     reports.recheck(sessionId);
   };
 
-  const onTurnSettled = (sessionId: string, end: { how: WorkerTurnEnd; reason?: string }): void => {
+  const onTurnSettled = (sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }): void => {
     // Any route a turn settles by (a stop and a sign-in refusal send no attention) frees what a failed send held.
     reports.recheck(sessionId);
+    if (end.isBackgroundTurn) return;
     const current = latest.current;
     const session = current.sessions.find((candidate) => candidate.id === sessionId);
     if (session === undefined || isArchived(session) || !isOpenLink(session.delegatedFrom)) return;

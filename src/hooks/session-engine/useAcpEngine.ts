@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { withAnswerUndone } from '../../lib/next-step-part';
 import {
   applyAcpUpdate,
@@ -16,6 +16,12 @@ import {
 } from '../../lib/acp-events';
 import { changesToApply, NO_CHOICES, type AcpChange, type AcpChoices, type AgentOptions } from '../../lib/acp-draft';
 import { findCard, titleFromPrompt, titleSourceFor, userMessage, withoutMessage } from '../../lib/session-helpers';
+import {
+  backgroundTurnSettleMs,
+  CANCEL_SETTLE_MS,
+  isBackgroundTurnStartUpdate,
+  isLiveWorkUpdate,
+} from '../../lib/session-activity';
 import { createId } from '../../lib/ids';
 import { AGENT_EXITED_REASON, cleanReason } from '../../lib/workers';
 import { toCommands, useAcpSessions, type AcpOptions, type AcpSessionInfo, type TurnResult } from '../useAcpSessions';
@@ -30,7 +36,7 @@ import { toolsRoleOf } from '../../lib/workers';
 import { isToolsContextTitle, withToolsContext, type ToolsNote } from '../../lib/agent-tools-context';
 import { isSlashCommand } from '../../lib/slash-commands';
 import { writeConversationHandoff } from '../../lib/session-handoff';
-import { applyElicitation, completeElicitation, dismissPendingElicitations } from '../../lib/acp-elicitation';
+import { applyElicitation, completeElicitation, dismissPendingElicitations, isAwaitingUser } from '../../lib/acp-elicitation';
 import { elicitationActions, type InFlightAnswer } from './elicitation-actions';
 import { privateModelIdOf, privateOpenError, privateSessionCapOf, withoutModelChanges, type CreditsOutReason } from '../../lib/private-session';
 import { privateOpenOutcome, privateTurnRefusal } from './private-engine';
@@ -87,7 +93,7 @@ export interface AcpEngineDeps extends EngineDeps {
   /** The agent needs the user's answer, or ended its turn: worth a notification when the user is away. */
   onAttention?: (sessionId: string, reason: AttentionReason) => void;
   /** Every end of a turn, once: finished, failed, cancelled, or the agent's exit. Not called after Zorvo's own stop. */
-  onTurnSettled?: (sessionId: string, end: { how: WorkerTurnEnd; reason?: string }) => void;
+  onTurnSettled?: (sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void;
   /** The user's End agent took effect: called just before the turn end or exit it causes settles. */
   onAgentEnded?: (sessionId: string) => void;
   /** A prompt is about to go out for the session, by any route: a send, a resume, a retry. */
@@ -147,6 +153,49 @@ export function useAcpEngine({
   promptBlockedReason,
 }: AcpEngineDeps) {
   const [starting, setStarting] = useState<ReadonlySet<string>>(new Set());
+  const [preparing, setPreparing] = useState<ReadonlySet<string>>(new Set());
+  const preparingRef = useRef(new Set<string>());
+  const markPreparing = useCallback((sessionId: string, isPreparing: boolean) => {
+    if (isPreparing) preparingRef.current.add(sessionId);
+    else preparingRef.current.delete(sessionId);
+    setPreparing((prev) => {
+      if (isPreparing === prev.has(sessionId)) return prev;
+      const next = new Set(prev);
+      if (isPreparing) next.add(sessionId);
+      else next.delete(sessionId);
+      return next;
+    });
+  }, []);
+  // Sessions running an unsolicited background turn (updates arriving outside a `session/prompt`).
+  const [backgroundTurns, setBackgroundTurns] = useState<ReadonlySet<string>>(new Set());
+  const backgroundTurnsRef = useRef(new Set<string>());
+  const backgroundTurnCancelRef = useRef(new Set<string>());
+  const backgroundTurnTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const clearBackgroundTimer = useCallback((sessionId: string) => {
+    const timer = backgroundTurnTimersRef.current.get(sessionId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      backgroundTurnTimersRef.current.delete(sessionId);
+    }
+  }, []);
+  const markBackgroundTurn = useCallback((sessionId: string, isActive: boolean) => {
+    if (isActive) backgroundTurnsRef.current.add(sessionId);
+    else backgroundTurnsRef.current.delete(sessionId);
+    setBackgroundTurns((prev) => {
+      if (isActive === prev.has(sessionId)) return prev;
+      const next = new Set(prev);
+      if (isActive) next.add(sessionId);
+      else next.delete(sessionId);
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    const timers = backgroundTurnTimersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
   const agentFailures = useAgentFailures();
   // An agent streams many updates per second: they apply once a frame, still in order.
   const queued = useBatchedUpdates(updateMessages);
@@ -216,6 +265,23 @@ export function useAcpEngine({
       if (!isStopped(sessionId)) handle(sessionId, ...args);
     };
 
+  const settleBackgroundTurnRef = useRef<(sessionId: string, how: 'finished' | 'cancelled') => void>(() => {});
+  const armBackgroundSettle = (sessionId: string, delayMs: number, how: 'finished' | 'cancelled') => {
+    clearBackgroundTimer(sessionId);
+    backgroundTurnTimersRef.current.set(
+      sessionId,
+      setTimeout(() => {
+        backgroundTurnTimersRef.current.delete(sessionId);
+        settleBackgroundTurnRef.current(sessionId, how);
+      }, delayMs),
+    );
+  };
+  const dropBackgroundTurn = (sessionId: string) => {
+    clearBackgroundTimer(sessionId);
+    backgroundTurnCancelRef.current.delete(sessionId);
+    markBackgroundTurn(sessionId, false);
+  };
+
   const acp = useAcpSessions({
     onUpdate: unlessStopped((sessionId, update: unknown) => {
       const title = sessionTitleOf(update);
@@ -242,18 +308,50 @@ export function useAcpEngine({
           if (detail && !isStopped(sessionId)) agentFailures.addDetail(sessionId, detail);
         });
       }
-      queued.update(sessionId, (prev) =>
-        replayingRef.current.has(sessionId)
+      const isReplaying = replayingRef.current.has(sessionId);
+      const isIdleForBackground =
+        !isReplaying &&
+        !startingRef.current.has(sessionId) &&
+        !preparingRef.current.has(sessionId) &&
+        !acp.isBusy(sessionId);
+      let tracksBackgroundTurn = false;
+      if (isIdleForBackground) {
+        if (backgroundTurnsRef.current.has(sessionId)) {
+          const isUsage =
+            typeof update === 'object' && update !== null && (update as Record<string, unknown>).sessionUpdate === 'usage_update';
+          if (isLiveWorkUpdate(update) || isUsage) {
+            tracksBackgroundTurn = true;
+            if (backgroundTurnCancelRef.current.has(sessionId) && isLiveWorkUpdate(update)) {
+              armBackgroundSettle(sessionId, CANCEL_SETTLE_MS, 'cancelled');
+            }
+          }
+        } else if (isBackgroundTurnStartUpdate(update)) {
+          tracksBackgroundTurn = true;
+          unsettledTurn.current.add(sessionId);
+          settledByExit.current.delete(sessionId);
+          markBackgroundTurn(sessionId, true);
+        }
+      }
+      queued.update(sessionId, (prev) => {
+        const next = isReplaying
           ? applyReplayUpdate(prev, update, ctx(sessionId))
-          : applyAcpUpdate(prev, update, ctx(sessionId)),
-      );
+          : applyAcpUpdate(prev, update, ctx(sessionId));
+        if (tracksBackgroundTurn && backgroundTurnsRef.current.has(sessionId) && !backgroundTurnCancelRef.current.has(sessionId)) {
+          const delay = backgroundTurnSettleMs(next, update, isAwaitingUser(next));
+          if (delay === null) clearBackgroundTimer(sessionId);
+          else armBackgroundSettle(sessionId, delay, 'finished');
+        }
+        return next;
+      });
     }),
     onPermission: unlessStopped((sessionId, request: PermissionRequestPayload) => {
+      if (backgroundTurnsRef.current.has(sessionId)) clearBackgroundTimer(sessionId);
       updateNow(sessionId, (prev) => applyPermissionRequest(prev, request, ctx(sessionId)));
       saveSoon?.(sessionId);
       onAttention?.(sessionId, 'needs-answer');
     }),
     onElicitation: unlessStopped((sessionId, card: ElicitationCard) => {
+      if (backgroundTurnsRef.current.has(sessionId)) clearBackgroundTimer(sessionId);
       updateNow(sessionId, (prev) => applyElicitation(prev, card, ctx(sessionId)));
       saveSoon?.(sessionId);
       onAttention?.(sessionId, 'needs-answer');
@@ -327,6 +425,8 @@ export function useAcpEngine({
       const endedATurn = unsettledTurn.current.delete(sessionId);
       const wasEnded = endAgentAsked.current.delete(sessionId);
       if (wasEnded) onAgentEnded?.(sessionId);
+      dropBackgroundTurn(sessionId);
+      markPreparing(sessionId, false);
       agentFailures.clear(sessionId);
       forgetStopAsked(sessionId);
       updateNow(sessionId, closeTurn);
@@ -341,6 +441,18 @@ export function useAcpEngine({
     }),
     onError: reportError,
   });
+
+  settleBackgroundTurnRef.current = (sessionId, how) => {
+    if (!backgroundTurnsRef.current.has(sessionId) || isStopped(sessionId)) return;
+    dropBackgroundTurn(sessionId);
+    unsettledTurn.current.delete(sessionId);
+    agentFailures.clear(sessionId);
+    forgetStopAsked(sessionId);
+    updateNow(sessionId, (prev) => closeTurn(prev, Date.now(), how === 'cancelled' ? 'cancelled' : 'end_turn'));
+    saveSoon?.(sessionId);
+    onTurnSettled?.(sessionId, { how, isBackgroundTurn: true });
+    if (how === 'finished') onAttention?.(sessionId, 'finished');
+  };
 
   // Read when a call settles, long after the render that made it: the latest sessions and transcripts, not that render's.
   const sessionsRef = useLatest(sessions);
@@ -441,7 +553,16 @@ export function useAcpEngine({
   };
 
   /** Prompts the agent with a message already shown in the chat; removes it if the prompt is refused. */
-  const prompt = async (sessionId: string, message: ChatMessage, context?: string): Promise<boolean> => {
+  const prompt = async (
+    sessionId: string,
+    message: ChatMessage,
+    context?: string,
+    pendingCheckpoint?: Promise<string | null>,
+  ): Promise<boolean> => {
+    if (backgroundTurnsRef.current.has(sessionId)) {
+      dropBackgroundTurn(sessionId);
+      forgetStopAsked(sessionId);
+    }
     const asTyped = goesAsTyped(sessionId, message);
     // An agent with Zorvo's tools hears of them with the first message it takes that is not a command.
     const toolsDue = asTyped ? undefined : toolsContextDueRef.current.get(sessionId);
@@ -459,12 +580,14 @@ export function useAcpEngine({
     onTurnFailed?.(sessionId, null);
     if (cwd && !promptMessage.checkpoint) {
       awaitingCheckpoint.current.add(sessionId);
+      markPreparing(sessionId, true);
       stoppedBeforeSend.current.delete(sessionId);
-      const checkpoint = await createTurnCheckpoint(cwd);
+      const checkpoint = await (pendingCheckpoint ?? createTurnCheckpoint(cwd));
       awaitingCheckpoint.current.delete(sessionId);
       // Stop pressed while the checkpoint was taken: the message never goes out, and comes back
       // to the composer like any message the agent did not take.
       if (stoppedBeforeSend.current.delete(sessionId)) {
+        markPreparing(sessionId, false);
         unsettledTurn.current.delete(sessionId);
         if (lastPromptRef.current.get(sessionId)?.message.id === promptMessage.id) lastPromptRef.current.delete(sessionId);
         if (context) unsentContextRef.current.set(sessionId, context);
@@ -472,6 +595,7 @@ export function useAcpEngine({
         return false;
       }
       if (isStopped(sessionId)) {
+        markPreparing(sessionId, false);
         unsettledTurn.current.delete(sessionId);
         if (lastPromptRef.current.get(sessionId)?.message.id === promptMessage.id) {
           lastPromptRef.current.delete(sessionId);
@@ -489,11 +613,13 @@ export function useAcpEngine({
     const hidden = toolsDue ? withToolsContext(carried, toolsDue) : carried;
     try {
       await acp.prompt(sessionId, hidden ? `${hidden}\n\n${promptMessage.content}` : promptMessage.content, promptMessage.attachments);
+      markPreparing(sessionId, false);
       // Only now: a refused prompt leaves it due for the next message. A turn that fails
       // later puts it back (see `onTurnEnd`).
       if (toolsDue) toolsContextDueRef.current.delete(sessionId);
       return true;
     } catch (error) {
+      markPreparing(sessionId, false);
       unsettledTurn.current.delete(sessionId);
       lastPromptRef.current.delete(sessionId);
       if (context) unsentContextRef.current.set(sessionId, context);
@@ -597,6 +723,9 @@ export function useAcpEngine({
     if (message) updateNow(session.id, (prev) => [...prev, message]);
     // Busy until the first prompt is out: a message sent meanwhile would race it.
     markStarting(session.id, true);
+    // Start the pre-turn git checkpoint concurrently with agent boot so it adds no sequential wait.
+    const pendingCheckpoint =
+      message && !message.checkpoint && session.cwd ? createTurnCheckpoint(session.cwd) : undefined;
     try {
       let info: AcpSessionInfo;
       try {
@@ -691,7 +820,7 @@ export function useAcpEngine({
       if (message && isCurrentLaunch(session.id, gen) && !isStopped(session.id)) {
         // A launch's own context (a rewind's) is newer than one a refused prompt left behind.
         const leftOver = takeUnsentContext(session.id);
-        return await prompt(session.id, message, options.first?.context ?? leftOver);
+        return await prompt(session.id, message, options.first?.context ?? leftOver, pendingCheckpoint);
       }
       return true;
     } finally {
@@ -886,6 +1015,8 @@ export function useAcpEngine({
     // What the agent already sent belongs before anything this stop makes:
     // a deleted session's transcript goes away after these land, not before.
     queued.flush();
+    dropBackgroundTurn(sessionId);
+    markPreparing(sessionId, false);
     agentFailures.clear(sessionId);
     forgetStopAsked(sessionId);
     endAgentAsked.current.delete(sessionId);
@@ -939,7 +1070,14 @@ export function useAcpEngine({
     // Only a turn that runs can ignore Stop: a click that lands after the turn ended (a stale
     // background-tasks row) would otherwise offer End agent in the next one. A second Stop
     // keeps the first one's time, so the wait for End agent does not start over.
-    if (acp.isBusy(sessionId)) setStopAsked((prev) => (sessionId in prev ? prev : { ...prev, [sessionId]: Date.now() }));
+    const isInBackgroundTurn = backgroundTurnsRef.current.has(sessionId);
+    if (acp.isBusy(sessionId) || isInBackgroundTurn) {
+      setStopAsked((prev) => (sessionId in prev ? prev : { ...prev, [sessionId]: Date.now() }));
+    }
+    if (isInBackgroundTurn) {
+      backgroundTurnCancelRef.current.add(sessionId);
+      armBackgroundSettle(sessionId, CANCEL_SETTLE_MS, 'cancelled');
+    }
     for (const card of pendingCardsInTurn(messages ?? [])) {
       if (card.requestId === undefined) continue;
       acp.respondPermission(sessionId, card.requestId, null).then(
@@ -969,7 +1107,7 @@ export function useAcpEngine({
    */
   const endAgent = (sessionId: string): Promise<boolean> => {
     // Only a running turn is ended by it: the turn end that follows is the user's own stop.
-    if (acp.isBusy(sessionId)) endAgentAsked.current.add(sessionId);
+    if (acp.isBusy(sessionId) || backgroundTurnsRef.current.has(sessionId)) endAgentAsked.current.add(sessionId);
     return acp.endAgent(sessionId).then(
       () => true,
       (error: unknown) => {
@@ -1012,10 +1150,13 @@ export function useAcpEngine({
       return null;
     });
 
-  const isBusy = (sessionId: string) => starting.has(sessionId) || acp.isBusy(sessionId);
+  const isBusy = (sessionId: string) =>
+    starting.has(sessionId) || preparing.has(sessionId) || acp.isBusy(sessionId) || backgroundTurns.has(sessionId);
   /** Whether a turn is under way or a launch is opening, from refs: true in the tick a prompt goes out, before any render. */
   /** A launch is under way and no prompt has gone out yet: no turn runs, and a failed start leaves none to end. */
   const isStarting = (sessionId: string) => starting.has(sessionId) || startingRef.current.has(sessionId);
+  const isPreparing = (sessionId: string) => preparing.has(sessionId);
+  const isBackgroundTurn = (sessionId: string) => backgroundTurns.has(sessionId);
   const isTurnUnderWay = (sessionId: string) => unsettledTurn.current.has(sessionId) || startingRef.current.has(sessionId);
 
   /** Whether the session's last turn failed with a prompt that can be sent again. */
@@ -1084,6 +1225,8 @@ export function useAcpEngine({
     isBusy,
     isTurnUnderWay,
     isStarting,
+    isPreparing,
+    isBackgroundTurn,
     busySinceOf: acp.busySinceOf,
     /** The failed requests in a row the session's agent reported, if any. */
     failuresOf: (sessionId: string) => agentFailures.failures[sessionId],

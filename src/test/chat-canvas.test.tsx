@@ -1300,4 +1300,50 @@ describe("ChatCanvas: the two kinds of message", () => {
     render(<ChatCanvas messages={replayed} agentName="Codex" />);
     expect(within(screen.getByTestId("chat-message-a-2")).queryByText(/ago/)).toBeNull();
   });
+
+  it("shows BackgroundTasksLine when idle with background tasks and hides it while working", () => {
+    const onOpen = vi.fn();
+    const { rerender } = render(
+      <ChatCanvas messages={messages} agentName="OpenCode" backgroundTaskCount={2} onOpenBackgroundTasks={onOpen} />,
+    );
+    const line = screen.getByTestId("background-tasks-line");
+    expect(line.textContent).toContain("2 background tasks running");
+    fireEvent.click(within(line).getByRole("button", { name: "View" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ChatCanvas messages={messages} agentName="OpenCode" isWorking isStarting backgroundTaskCount={2} onOpenBackgroundTasks={onOpen} />,
+    );
+    expect(screen.queryByTestId("background-tasks-line")).toBeNull();
+    expect(screen.getByTestId("agent-working").textContent).toContain("Starting OpenCode…");
+  });
+
+  it("keeps completed earlier replies closed when an unsolicited background reply opens after them", () => {
+    const turn: ChatMessage[] = [
+      { id: "u-1", role: "user", content: "run tests", timestamp: 1 },
+      {
+        id: "a-done",
+        role: "agent",
+        content: "Started in background.",
+        timestamp: 2,
+        isComplete: true,
+        tools: [{ id: "t-old", name: "cargo test", kind: "execute", status: "completed" }],
+        parts: [{ kind: "tools", toolIds: ["t-old"] }, { kind: "text", text: "Started in background." }],
+      },
+      {
+        id: "a-bg",
+        role: "agent",
+        content: "",
+        timestamp: 3,
+        tools: [{ id: "t-live", name: "git push", kind: "execute", status: "running" }],
+        parts: [{ kind: "tools", toolIds: ["t-live"] }],
+      },
+    ];
+    render(<ChatCanvas messages={turn} agentName="OpenCode" isWorking />);
+    const doneRow = screen.getByTestId("chat-message-a-done");
+    const liveRow = screen.getByTestId("chat-message-a-bg");
+    expect(within(doneRow).getByRole("button", { name: "Copy message" })).not.toBeNull();
+    expect(within(liveRow).queryByRole("button", { name: "Copy message" })).toBeNull();
+    expect(within(liveRow).getByText("1 still running")).not.toBeNull();
+  });
 });

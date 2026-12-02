@@ -4,6 +4,8 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-02
+
 ### Changed
 
 - **Faster startup and route/panel code-splitting (Wave 3).** Split secondary window roots (`ComputerUsePill`, `PopoutApp`, `App`) in `main.tsx` so floating pill and popout windows skip loading the full main shell, parallelized `loadAppFonts()` with root module loading, and lazy-loaded `@xterm/xterm` (`TerminalDrawer`, `TerminalSignInDialog`), `SettingsPage`, `Onboarding`, `ArtifactsPanel`, `ArtifactGallery`, `DiffView`, `ChangesPanel`, `BrowserPanel`, `CompareRunPanel`, `PrivateInspector`, and `AppInspectorPane` out of the initial entry bundle (~800 kB / -44% initial main-window JS; -87% for the computer-use pill window).
@@ -675,7 +677,8 @@ Tagged but never published; its fix shipped in 0.11.2.
 
 - Approval safety, terminal handling, the stream parser and working folders. ([#1])
 
-[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.1...HEAD
+[0.25.1]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.23.0...v0.24.0

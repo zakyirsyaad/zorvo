@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { canonicalAgentId, loadTranscript } from "./lib/persistence";
@@ -11,14 +11,10 @@ import { HistoryElsewhereNote } from "./components/chat/HistoryElsewhereNote";
 import { ComposerDock, type ComposerHandle } from "./components/ComposerDock";
 import { RemovedAgentPanel } from "./components/RemovedAgentPanel";
 import { agentNameOr } from "./lib/agent-name";
-import { ArtifactsPanel } from "./components/artifacts/ArtifactsPanel";
-import { ArtifactGallery } from "./components/artifacts/ArtifactGallery";
-import { AppInspectorPane } from "./components/AppInspectorPane";
 import { useArtifactsWiring } from "./hooks/useArtifactsWiring";
 import { markersOf } from "./lib/file-markers";
 import { EmptyFolderState, FileDropOverlay } from "./components/AppPlaceholders";
 import { Toast, ToastStack } from "./components/ui/Toast";
-import { CompareRunPanel } from "./components/compare/CompareRunPanel";
 import { FailedTurnBanner } from "./components/FailedTurnBanner";
 import { SignInLayer } from "./components/SignInLayer";
 import { RecoveryCodeLayer } from "./components/private/RecoveryCodeLayer";
@@ -28,7 +24,6 @@ import { PrivateLowBalanceRow } from "./components/private/PrivateLowBalanceRow"
 import { AgentInstallPanel } from "./components/AgentInstallPanel";
 import { installPanelAgentOf } from "./lib/install-panel";
 import { NewSessionAbove, NewSessionBelow } from "./components/workspace/NewSessionView";
-import { DiffView } from "./components/changes/DiffView";
 import { totalsOf } from "./lib/diff-stats";
 import { useInspector } from "./hooks/useInspector";
 import { useWindowWidth } from "./hooks/useWindowWidth";
@@ -83,8 +78,7 @@ import { useAutoInstall } from "./hooks/useAutoInstall";
 import { usedAgentIds } from "./lib/agent-catalog";
 import { useDraftInstall } from "./hooks/useDraftInstall";
 import { useWorkspaceSelection } from "./hooks/useWorkspaceSelection";
-import { Onboarding, type OnboardingResult } from "./components/Onboarding";
-import { SettingsPage } from "./components/settings/SettingsPage";
+import type { OnboardingResult } from "./components/Onboarding";
 import { useSettingsPage } from "./hooks/useSettingsPage";
 import { useAgentCatalog } from "./hooks/useAgentCatalog";
 import { useAgentCatalogActions } from "./hooks/useAgentCatalogActions";
@@ -165,6 +159,15 @@ import {
 } from "./lib/acp-draft";
 import type { ArtifactComment, ReviewComment, DelegationLink, Session, Settings, WorkerTurnEnd } from "./types";
 import { replyBlockedReason } from "./lib/reply-quote";
+import { lazyComponent } from "./lib/lazy";
+
+const Onboarding = lazyComponent(() => import("./components/Onboarding").then((m) => m.Onboarding));
+const SettingsPage = lazyComponent(() => import("./components/settings/SettingsPage").then((m) => m.SettingsPage));
+const ArtifactsPanel = lazyComponent(() => import("./components/artifacts/ArtifactsPanel").then((m) => m.ArtifactsPanel));
+const ArtifactGallery = lazyComponent(() => import("./components/artifacts/ArtifactGallery").then((m) => m.ArtifactGallery));
+const AppInspectorPane = lazyComponent(() => import("./components/AppInspectorPane").then((m) => m.AppInspectorPane));
+const CompareRunPanel = lazyComponent(() => import("./components/compare/CompareRunPanel").then((m) => m.CompareRunPanel));
+const DiffView = lazyComponent(() => import("./components/changes/DiffView").then((m) => m.DiffView));
 
 const NO_FOLDER_NOTICE = "Open a project folder first: choose one from the folder chip by the message box.";
 
@@ -1577,28 +1580,30 @@ export default function App() {
 
   if (isLoaded && !state.settings.onboardingCompleted) {
     return (
-      <Onboarding
-        catalog={agentCatalog.catalog}
-        agents={agents}
-        settings={state.settings}
-        signInStateOf={signInStatus.stateOf}
-        isSetupOnly={(id) => isSetupOnly(settingsSignIn.methodsOf(id))}
-        onTick={catalogActions.markAgent}
-        onInstall={catalogActions.addAgent}
-        onUntick={catalogActions.unmarkAgent}
-        onMakeDefault={(defaultAgentId) => updateSettings({ defaultAgentId })}
-        onUpdate={catalogActions.updateAgent}
-        recentFolders={workspaces}
-        suggestedFolders={suggestedFolders}
-        onPickFolder={openFolder}
-        onComplete={handleOnboardingComplete}
-        areAgentsLoaded={areAgentsLoaded}
-        agentsError={agentsError}
-        catalogError={agentCatalog.error}
-        onRetryCatalog={() => void agentCatalog.reload()}
-        onCheckAgain={() => recheckAgents(refreshAgents, agentCatalog.reload)}
-        notice={noticeToast}
-      />
+      <Suspense fallback={null}>
+        <Onboarding
+          catalog={agentCatalog.catalog}
+          agents={agents}
+          settings={state.settings}
+          signInStateOf={signInStatus.stateOf}
+          isSetupOnly={(id) => isSetupOnly(settingsSignIn.methodsOf(id))}
+          onTick={catalogActions.markAgent}
+          onInstall={catalogActions.addAgent}
+          onUntick={catalogActions.unmarkAgent}
+          onMakeDefault={(defaultAgentId) => updateSettings({ defaultAgentId })}
+          onUpdate={catalogActions.updateAgent}
+          recentFolders={workspaces}
+          suggestedFolders={suggestedFolders}
+          onPickFolder={openFolder}
+          onComplete={handleOnboardingComplete}
+          areAgentsLoaded={areAgentsLoaded}
+          agentsError={agentsError}
+          catalogError={agentCatalog.error}
+          onRetryCatalog={() => void agentCatalog.reload()}
+          onCheckAgain={() => recheckAgents(refreshAgents, agentCatalog.reload)}
+          notice={noticeToast}
+        />
+      </Suspense>
     );
   }
 
@@ -1684,15 +1689,17 @@ export default function App() {
 
         <div data-stage data-tauri-drag-region className="flex min-w-0 flex-1 bg-sheet">
           {isGalleryShown && (
-            <ArtifactGallery
-              rows={gallery}
-              onOpen={openFromGallery}
-              onOpenCanvas={openCanvasFromGallery}
-              onOpenDesignSystem={openDesignSystemFromGallery}
-              onError={reportError}
-              onShowSidebar={isSidebarHidden ? () => setSidebarHidden(false) : undefined}
-              notice={settingsPage.section === null && noticeToast}
-            />
+            <Suspense fallback={null}>
+              <ArtifactGallery
+                rows={gallery}
+                onOpen={openFromGallery}
+                onOpenCanvas={openCanvasFromGallery}
+                onOpenDesignSystem={openDesignSystemFromGallery}
+                onError={reportError}
+                onShowSidebar={isSidebarHidden ? () => setSidebarHidden(false) : undefined}
+                notice={settingsPage.section === null && noticeToast}
+              />
+            </Suspense>
           )}
           {/* Hidden, not unmounted, under the gallery: the composer keeps its text. */}
           <div data-sheet="main" className={`${isGalleryShown || isBrowserExpanded ? "hidden" : "flex"} min-w-0 flex-1 flex-col overflow-hidden bg-sheet`}>
@@ -1778,20 +1785,22 @@ export default function App() {
                   className={`flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden${draftWorkspace ? " [scrollbar-gutter:stable]" : ""}`}
                 >
                   {activeRun ? (
-                    <CompareRunPanel
-                      run={activeRun}
-                      rows={runRows}
-                      version={runVersion}
-                      agentName={(profileId) => agents.find((a) => a.id === profileId)?.name ?? profileId}
-                      onOpen={handleSelectSession}
-                      onReview={(sessionId) => {
-                        handleSelectSession(sessionId);
-                        // The review is for the session that comes on screen, not for the run's panel.
-                        inspector.openDiff(sessionId);
-                      }}
-                      onChoose={chooseOption}
-                      onPick={(winnerId) => compareRun.pick(activeRun, winnerId)}
-                    />
+                    <Suspense fallback={null}>
+                      <CompareRunPanel
+                        run={activeRun}
+                        rows={runRows}
+                        version={runVersion}
+                        agentName={(profileId) => agents.find((a) => a.id === profileId)?.name ?? profileId}
+                        onOpen={handleSelectSession}
+                        onReview={(sessionId) => {
+                          handleSelectSession(sessionId);
+                          // The review is for the session that comes on screen, not for the run's panel.
+                          inspector.openDiff(sessionId);
+                        }}
+                        onChoose={chooseOption}
+                        onPick={(winnerId) => compareRun.pick(activeRun, winnerId)}
+                      />
+                    </Suspense>
                   ) : activeSession && (currentMessages.length > 0 || isSessionBusy(activeSessionId) || activeSession.historyElsewhere) ? (
                     <ChatCanvas
                       conversationId={activeSessionId}
@@ -2215,133 +2224,143 @@ export default function App() {
               )}
               {isArtifactExpanded && activeSession && (
                 <section aria-label="Artifact" className="relative flex min-w-0 flex-1 flex-col">
-                  <ArtifactsPanel
-                    sessionId={activeSession.id}
-                    artifacts={sessionArtifacts}
-                    viewed={inspector.viewedArtifact}
-                    onView={inspector.viewArtifact}
-                    isExpanded
-                    onToggleExpanded={() => inspector.setArtifactExpanded(false)}
-                    onError={reportError}
-                    onNotice={setNotice}
-                    canvases={sessionCanvases}
-                    motions={sessionMotions}
-                    videos={sessionVideos}
-                    designSystems={sessionDesignSystems}
-                    turnsEnded={turnsEnded}
-                    comments={artifactComments}
-                    addReview={review.addArtifactReview}
-                    cwd={activeSession.cwd}
-                    onInsertText={canvasInsertText}
-                    insertBlockedReason={canvasInsertBlockedReason}
-                  />
+                  <Suspense fallback={null}>
+                    <ArtifactsPanel
+                      sessionId={activeSession.id}
+                      artifacts={sessionArtifacts}
+                      viewed={inspector.viewedArtifact}
+                      onView={inspector.viewArtifact}
+                      isExpanded
+                      onToggleExpanded={() => inspector.setArtifactExpanded(false)}
+                      onError={reportError}
+                      onNotice={setNotice}
+                      canvases={sessionCanvases}
+                      motions={sessionMotions}
+                      videos={sessionVideos}
+                      designSystems={sessionDesignSystems}
+                      turnsEnded={turnsEnded}
+                      comments={artifactComments}
+                      addReview={review.addArtifactReview}
+                      cwd={activeSession.cwd}
+                      onInsertText={canvasInsertText}
+                      insertBlockedReason={canvasInsertBlockedReason}
+                    />
+                  </Suspense>
                   {/* The chat, which draws the app's notice, is hidden under an expanded page: a failure here
                       (export, rename, delete, a page that cannot be shown) is said here. The page hides under it. */}
                   {settingsPage.section === null && noticeToast && <ToastStack>{noticeToast}</ToastStack>}
                 </section>
               )}
               {isDiffOpen && filesFolder && (
-                <DiffView
-                  key={`${activeSession?.id ?? "draft"}:${filesFolder.path}`}
-                  rootPath={filesFolder.path}
-                  startCommit={startCommit}
-                  prefersStart={Boolean(activeSession?.compareRunId)}
-                  review={activeSession ? review.review : undefined}
-                  addReview={activeSession ? review.addReview : undefined}
-                  version={inspector.changes.version}
-                  isExpanded={inspector.isDiffExpanded}
-                  onToggleExpanded={inspector.toggleDiffExpanded}
-                  onClose={inspector.closeDiff}
-                  onError={reportError}
-                />
+                <Suspense fallback={null}>
+                  <DiffView
+                    key={`${activeSession?.id ?? "draft"}:${filesFolder.path}`}
+                    rootPath={filesFolder.path}
+                    startCommit={startCommit}
+                    prefersStart={Boolean(activeSession?.compareRunId)}
+                    review={activeSession ? review.review : undefined}
+                    addReview={activeSession ? review.addReview : undefined}
+                    version={inspector.changes.version}
+                    isExpanded={inspector.isDiffExpanded}
+                    onToggleExpanded={inspector.toggleDiffExpanded}
+                    onClose={inspector.closeDiff}
+                    onError={reportError}
+                  />
+                </Suspense>
               )}
             </div>
           </div>
           {inspectorTab && !isArtifactExpanded && !isGalleryShown && (
-            <AppInspectorPane
-              inspectorTab={inspectorTab}
-              inspectorTabs={inspectorTabs}
-              inspector={inspector}
-              windowWidth={windowWidth}
-              isSidebarHidden={isSidebarHidden}
-              isBrowserExpanded={isBrowserExpanded}
-              inspectorButtonRef={inspectorButtonRef}
-              filesFolder={filesFolder}
-              activeSession={activeSession}
-              activeSessionId={activeSessionId}
-              activeSessionIdRef={activeSessionIdRef}
-              activeAgent={activeAgent}
-              activeInfo={activeInfo}
-              isActiveRunning={isActiveRunning}
-              isRepository={isRepository}
-              turnsEnded={turnsEnded}
-              transcripts={transcripts}
-              transcriptStatus={transcriptStatus}
-              currentMessages={currentMessages}
-              isAcpBusy={acp.isBusy}
-              isSessionBusy={isSessionBusy}
-              repoPullRequests={repoPullRequests}
-              openPullRequest={openPullRequest}
-              githubProblem={githubProblem}
-              onOpenGithubSettings={() => settingsPage.open("github")}
-              onOpenPrivateSettings={() => settingsPage.open("private")}
-              diffStats={diffStats}
-              review={review}
-              taskTabs={taskTabs}
-              backgroundTasks={backgroundTasks}
-              onJumpToMessage={(messageId) => setChatJump((prev) => ({ messageId, nonce: (prev?.nonce ?? 0) + 1 }))}
-              onInsertPaths={(paths) => insertPaths(paths)}
-              onRevealFolder={(path) => shell.revealFolder(path)}
-              fileMarkers={fileMarkers}
-              isComposerHidden={isComposerHidden}
-              isComposerDisabled={isComposerDisabled}
-              composerRef={composerRef}
-              onSendFromComposer={(sessionId, text) => {
-                void sendFromComposer(sessionId, { text });
-              }}
-              sessionArtifacts={sessionArtifacts}
-              createdFiles={createdFiles}
-              sessionCanvases={sessionCanvases}
-              sessionMotions={sessionMotions}
-              sessionVideos={sessionVideos}
-              sessionDesignSystems={sessionDesignSystems}
-              artifactComments={artifactComments}
-              onExpandArtifact={expandArtifact}
-              canvasInsertText={canvasInsertText}
-              canvasInsertBlockedReason={canvasInsertBlockedReason}
-              privateCredits={privateCredits}
-              onOpenUrl={openLink}
-              terminals={terminals}
-              terminalDrawer={terminalDrawer}
-              onError={reportError}
-              onNotice={setNotice}
-            />
+            <Suspense fallback={null}>
+              <AppInspectorPane
+                inspectorTab={inspectorTab}
+                inspectorTabs={inspectorTabs}
+                inspector={inspector}
+                windowWidth={windowWidth}
+                isSidebarHidden={isSidebarHidden}
+                isBrowserExpanded={isBrowserExpanded}
+                inspectorButtonRef={inspectorButtonRef}
+                filesFolder={filesFolder}
+                activeSession={activeSession}
+                activeSessionId={activeSessionId}
+                activeSessionIdRef={activeSessionIdRef}
+                activeAgent={activeAgent}
+                activeInfo={activeInfo}
+                isActiveRunning={isActiveRunning}
+                isRepository={isRepository}
+                turnsEnded={turnsEnded}
+                transcripts={transcripts}
+                transcriptStatus={transcriptStatus}
+                currentMessages={currentMessages}
+                isAcpBusy={acp.isBusy}
+                isSessionBusy={isSessionBusy}
+                repoPullRequests={repoPullRequests}
+                openPullRequest={openPullRequest}
+                githubProblem={githubProblem}
+                onOpenGithubSettings={() => settingsPage.open("github")}
+                onOpenPrivateSettings={() => settingsPage.open("private")}
+                diffStats={diffStats}
+                review={review}
+                taskTabs={taskTabs}
+                backgroundTasks={backgroundTasks}
+                onJumpToMessage={(messageId) => setChatJump((prev) => ({ messageId, nonce: (prev?.nonce ?? 0) + 1 }))}
+                onInsertPaths={(paths) => insertPaths(paths)}
+                onRevealFolder={(path) => shell.revealFolder(path)}
+                fileMarkers={fileMarkers}
+                isComposerHidden={isComposerHidden}
+                isComposerDisabled={isComposerDisabled}
+                composerRef={composerRef}
+                onSendFromComposer={(sessionId, text) => {
+                  void sendFromComposer(sessionId, { text });
+                }}
+                sessionArtifacts={sessionArtifacts}
+                createdFiles={createdFiles}
+                sessionCanvases={sessionCanvases}
+                sessionMotions={sessionMotions}
+                sessionVideos={sessionVideos}
+                sessionDesignSystems={sessionDesignSystems}
+                artifactComments={artifactComments}
+                onExpandArtifact={expandArtifact}
+                canvasInsertText={canvasInsertText}
+                canvasInsertBlockedReason={canvasInsertBlockedReason}
+                privateCredits={privateCredits}
+                onOpenUrl={openLink}
+                terminals={terminals}
+                terminalDrawer={terminalDrawer}
+                onError={reportError}
+                onNotice={setNotice}
+              />
+            </Suspense>
           )}
         </div>
       </section>
-      <SettingsPage
-        page={settingsPage}
-        persisted={{ state, updateState }}
-        agents={agents}
-        refreshAgents={refreshAgents}
-        catalog={agentCatalog}
-        actions={catalogActions}
-        updateCount={agentUpdates.updateCount}
-        recentFolders={workspaces}
-        onRemoveRecentFolder={removeFolder}
-        onRunOnboarding={handleRunOnboarding}
-        appVersion={userProfile.version}
-        appUpdate={appUpdate}
-        restartNote={restartWarning(busyCount, terminals.liveCount) || null}
-        notice={settingsPage.section !== null && noticeToast}
-        github={github}
-        agentSignIn={settingsSignIn}
-        privateCredits={privateCredits}
-        onShowRecoveryCode={recoveryDialog.show}
-        onRestoringChange={recoveryDialog.setIsRestoring}
-        onOpenUrl={openLink}
-        computerUse={computerUseSetting}
-      />
+      {(settingsPage.section !== null || Boolean(github.dialog)) && (
+        <Suspense fallback={null}>
+          <SettingsPage
+            page={settingsPage}
+            persisted={{ state, updateState }}
+            agents={agents}
+            refreshAgents={refreshAgents}
+            catalog={agentCatalog}
+            actions={catalogActions}
+            updateCount={agentUpdates.updateCount}
+            recentFolders={workspaces}
+            onRemoveRecentFolder={removeFolder}
+            onRunOnboarding={handleRunOnboarding}
+            appVersion={userProfile.version}
+            appUpdate={appUpdate}
+            restartNote={restartWarning(busyCount, terminals.liveCount) || null}
+            notice={settingsPage.section !== null && noticeToast}
+            github={github}
+            agentSignIn={settingsSignIn}
+            privateCredits={privateCredits}
+            onShowRecoveryCode={recoveryDialog.show}
+            onRestoringChange={recoveryDialog.setIsRestoring}
+            onOpenUrl={openLink}
+            computerUse={computerUseSetting}
+          />
+        </Suspense>
+      )}
       <RecoveryCodeLayer
         credits={privateCredits}
         request={recoveryDialog.request}

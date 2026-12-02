@@ -6,6 +6,7 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ### Changed
 
+- **Zero-lag Inspector resizing, smoother scrolling, and rendering performance (Wave 2).** Added a full-viewport drag shield, centered splitter hit area, double-click width reset, and debounced `localStorage` persistence for Inspector resizing; stabilized `DiffRow` gutter handlers and `ChatCanvas` `onOpenUrl` callbacks to preserve `React.memo` on large diffs and chats; eliminated no-op 5-second background-process re-renders, O(M×N) file-tree filter scans, O(W×S) sidebar folder scans, and scroll listener churn in `useChatSelection`; clamped `SelectionToolbar` horizontally within the viewport; added keyboard auto-scroll in `SlashCommandMenu`; and auto-resized the composer textarea on `restore`/`giveBack`.
 - **Smoother UI motion, macOS typography polish, and tactile button feedback (Wave 1).** Added macOS antialiased font smoothing, base pointer cursors, thin theme-aware scrollbars, tactile press feedback on buttons and icon buttons, a hover state on danger buttons, smooth chevron rotation in tool groups and the file tree, entrance transitions for dialogs, toasts, update notices, and the jump-to-newest pill, and `tabular-nums` / `overscroll-contain` polish across shell and browser controls.
 - Refreshed the bundled ACP registry history (46 agents) and updated the pinned `uv` runtime to `0.13.10`.
 

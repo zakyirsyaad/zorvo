@@ -242,13 +242,23 @@ export function ChatCanvas({
   const onAnswerElicitationRef = useLatest(onAnswerElicitation);
   const onReopenElicitationUrlRef = useLatest(onReopenElicitationUrl);
   const onOpenArtifactRef = useLatest(onOpenArtifact);
+  const onOpenUrlRef = useLatest(onOpenUrl);
   const handleOpenArtifact = useCallback((card: ArtifactCard) => onOpenArtifactRef.current?.(card), [onOpenArtifactRef]);
+  const handleOpenUrl = useCallback((url: string) => onOpenUrlRef.current?.(url), [onOpenUrlRef]);
 
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+  }, []);
   const handleCopyMessage = useCallback((id: string, content: string) => {
     if (navigator?.clipboard?.writeText) {
       navigator.clipboard.writeText(content);
       setCopiedMessageId(id);
-      setTimeout(() => setCopiedMessageId(null), COPIED_FEEDBACK_MS);
+      if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedMessageId(null);
+      }, COPIED_FEEDBACK_MS);
     }
   }, []);
   // These take the message id, so every row gets the same function and an
@@ -354,7 +364,7 @@ export function ChatCanvas({
               onReopenElicitationUrl={onReopenElicitationUrl ? handleReopenElicitationUrl : undefined}
               artifactIds={artifactIds}
               onOpenArtifact={onOpenArtifact ? handleOpenArtifact : undefined}
-              onOpenUrl={onOpenUrl}
+              onOpenUrl={onOpenUrl ? handleOpenUrl : undefined}
               privateModelId={privateModelId}
               privateModel={privateModel}
               showSubagentSteps={showSubagentSteps}

@@ -54,7 +54,7 @@ describe("the inspector's frame as drawn", () => {
     expect(region).not.toHaveClass("border-l", "bg-surface-1", "overflow-hidden");
     const handle = screen.getByRole("separator", { name: "Resize inspector" });
     expect(sheet.contains(handle)).toBe(false);
-    expect(handle).toHaveClass("-left-2", "w-2");
+    expect(handle).toHaveClass("-left-[5px]", "w-[10px]");
   });
 
   it("close is a 24px icon button", () => {

@@ -6,11 +6,16 @@ import type { ChatSelection } from "../../hooks/useChatSelection";
 /** Above the selection, or below it when there is no room at the top of the window. */
 const GAP = 8;
 const TOOLBAR_HEIGHT = 40;
+const TOOLBAR_HALF_WIDTH = 44;
 
 function positionOf(rect: ChatSelection["rect"]) {
   if (!rect) return { top: 0, left: 0 };
   const above = rect.top - TOOLBAR_HEIGHT - GAP;
-  return { top: above >= GAP ? above : rect.bottom + GAP, left: rect.left + rect.width / 2 };
+  const rawLeft = rect.left + rect.width / 2;
+  const minLeft = TOOLBAR_HALF_WIDTH + GAP;
+  const maxLeft = Math.max(minLeft, (typeof window !== "undefined" ? window.innerWidth : 0) - TOOLBAR_HALF_WIDTH - GAP);
+  const left = typeof window !== "undefined" && window.innerWidth > 0 ? Math.min(maxLeft, Math.max(minLeft, rawLeft)) : rawLeft;
+  return { top: above >= GAP ? above : rect.bottom + GAP, left };
 }
 
 /** Acts on the text selected in a message; pressing it keeps the selection. */

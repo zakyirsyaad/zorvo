@@ -11,6 +11,25 @@ function withKnownPorts(list: BackgroundProcess[], known: readonly BackgroundPro
   return list.map((process) => ({ ...process, ports: ports.get(process.pid) ?? process.ports }));
 }
 
+function sameProcesses(a: readonly BackgroundProcess[], b: readonly BackgroundProcess[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i];
+    const right = b[i];
+    if (
+      left.pid !== right.pid ||
+      left.sessionId !== right.sessionId ||
+      left.command !== right.command ||
+      left.elapsedSecs !== right.elapsedSecs ||
+      left.ports.length !== right.ports.length ||
+      left.ports.some((port, index) => port !== right.ports[index])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Polls the shell processes agents started while any session is alive, with
  * their listening ports when `withPorts` asks for them. A tick is skipped while a read is
@@ -48,7 +67,12 @@ export function useBackgroundProcesses(
           hasReportedFailureRef.current = false;
           const readAt = Date.now();
           // Without ports, keep the ones last seen, so they show at once when asked for again.
-          setRead((prev) => ({ processes: withPorts ? list : withKnownPorts(list, prev.processes), readAt }));
+          // Bail out when the list is unchanged (common when idle with 0 processes) to avoid re-rendering App every 5s.
+          setRead((prev) => {
+            const nextProcesses = withPorts ? list : withKnownPorts(list, prev.processes);
+            if (prev.readAt > 0 && sameProcesses(prev.processes, nextProcesses)) return prev;
+            return { processes: nextProcesses, readAt };
+          });
         })
         .catch((error) => {
           if (isCancelled || readId !== latestReadRef.current || hasReportedFailureRef.current) return;

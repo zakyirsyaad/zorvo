@@ -51,8 +51,9 @@ export function useChatSelection(isEnabled: boolean) {
     [],
   );
 
+  const hasSelection = selected !== null;
   useEffect(() => {
-    if (!selected) return;
+    if (!hasSelection) return;
     const onSelectionChange = () => {
       const selection = window.getSelection();
       if (!selection || selection.isCollapsed) setSelected(null);
@@ -66,7 +67,7 @@ export function useChatSelection(isEnabled: boolean) {
       document.removeEventListener('selectionchange', onSelectionChange);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [selected]);
+  }, [hasSelection]);
 
   return { selected: isEnabled ? selected : null, onMouseUp, onScroll, clear };
 }

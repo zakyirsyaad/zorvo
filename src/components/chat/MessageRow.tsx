@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import { ActionCard } from "../ActionCard";
 import { AgentTile } from "../ui/AgentTile";
 import { ElicitationCard } from "./ElicitationCard";
@@ -145,10 +145,10 @@ export const MessageRow = memo(function MessageRow({
 }: MessageRowProps) {
   const isUser = message.role === "user";
   const timeLabel = timeLabelOf(message);
-  const toolsById = new Map((message.tools ?? []).map((tool) => [tool.id, tool]));
+  const toolsById = useMemo(() => new Map((message.tools ?? []).map((tool) => [tool.id, tool])), [message.tools]);
   // Older transcripts have no parts; render them with the same tool rows as a
   // reply saved with parts, without rewriting the saved data.
-  const parts = partsOf(message);
+  const parts = useMemo(() => partsOf(message), [message]);
 
   // Your message sits in a bubble on the right; the agent's reply sits on the background.
   // Only the text can be selected, to copy or to reply to; its buttons cannot.

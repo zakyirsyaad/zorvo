@@ -68,6 +68,7 @@ export function Inspector({ tab, tabs, width, counts, isViewingFile = false, max
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     // Only the main button drags: a right-click's menu would swallow the pointerup that ends it.
     if (event.button !== 0) return;
+    event.preventDefault();
     dragRef.current = { startX: event.clientX, startWidth: shown };
     setIsDragging(true);
     let last = shown;
@@ -95,6 +96,12 @@ export function Inspector({ tab, tabs, width, counts, isViewingFile = false, max
     window.addEventListener("blur", stop);
   };
 
+  const resetWidth = () => {
+    const defaultWidth = minInspectorWidth(tab, isViewingFile) === INSPECTOR_WIDTH.wide ? INSPECTOR_WIDTH.wide : INSPECTOR_WIDTH.initial;
+    const next = widthFor(defaultWidth);
+    if (next !== shown) onResize(next);
+  };
+
   const resizeByKey = (event: KeyboardEvent<HTMLDivElement>) => {
     // The edge is on the left: Left widens the inspector, Right narrows it.
     const delta = { ArrowLeft: INSPECTOR_WIDTH.step, ArrowRight: -INSPECTOR_WIDTH.step }[event.key];
@@ -113,6 +120,7 @@ export function Inspector({ tab, tabs, width, counts, isViewingFile = false, max
       // native view is placed by while the animation runs.
       className={`relative flex text-ui text-fg motion-safe:animate-panel-in ${isExpanded ? "min-w-0 flex-1" : "shrink-0"}`}
     >
+      {isDragging && <div data-resize-shield="" aria-hidden="true" className="fixed inset-0 z-50 cursor-col-resize select-none" />}
       {!isExpanded && <div
         role="separator"
         aria-orientation="vertical"
@@ -123,17 +131,18 @@ export function Inspector({ tab, tabs, width, counts, isViewingFile = false, max
         tabIndex={0}
         data-dragging={isDragging ? "" : undefined}
         onPointerDown={startDrag}
+        onDoubleClick={resetWidth}
         onKeyDown={resizeByKey}
-        className="group absolute inset-y-0 -left-2 z-10 w-2 cursor-col-resize focus-ring"
+        className="group absolute inset-y-0 -left-[5px] z-10 w-[10px] cursor-col-resize focus-ring"
       >
         {/* As drawn: a 3px line over the border and a 10×36 grip, shown on hover and while dragged. */}
         <span
           aria-hidden="true"
-          className="absolute inset-y-0 right-0 w-[3px] bg-border-strong opacity-0 transition-opacity group-hover:opacity-100 group-data-[dragging]:opacity-100"
+          className="absolute inset-y-0 left-[4px] w-[3px] bg-border-strong opacity-0 transition-opacity group-hover:opacity-100 group-data-[dragging]:opacity-100"
         />
         <span
           aria-hidden="true"
-          className="absolute top-1/2 left-0.5 -mt-[18px] h-9 w-2.5 rounded-[5px] bg-border-strong opacity-0 transition-opacity group-hover:opacity-100 group-data-[dragging]:opacity-100"
+          className="absolute top-1/2 left-0 -mt-[18px] h-9 w-2.5 rounded-[5px] bg-border-strong opacity-0 transition-opacity group-hover:opacity-100 group-data-[dragging]:opacity-100"
         />
       </div>}
       <div data-sheet="inspector" className="flex min-w-0 flex-1 flex-col overflow-hidden border-l border-border bg-sheet">

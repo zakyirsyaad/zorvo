@@ -506,6 +506,7 @@ export function ComposerDock({
     },
     restore: (restoredText, restoredAttachments = []) => {
       messageEpochRef.current += 1;
+      shouldFitRef.current = true;
       setText(restoredText);
       mentionMenu.close();
       if (attachAsFiles) setAttachments([...restoredAttachments]);
@@ -519,6 +520,7 @@ export function ComposerDock({
       // A message of files only has no text to put the draft after.
       const nextText = !isTyped ? returnedText : returnedText === "" ? text : `${returnedText}\n\n${text}`;
       const nextAttachments = attachAsFiles ? withAttachments(returnedAttachments, attachments) : attachments;
+      shouldFitRef.current = true;
       setText(nextText);
       mentionMenu.close();
       if (attachAsFiles) setAttachments(nextAttachments);

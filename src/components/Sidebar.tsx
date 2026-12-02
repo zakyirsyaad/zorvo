@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, FolderPlus, PanelLeft, PanelsTopLeft, Pin } from "lucide-react";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
@@ -178,6 +178,17 @@ export function Sidebar({
   const [pendingRemove, setPendingRemove] = useState<PendingProjectRemoval | null>(null);
   const query = searchQuery.trim().toLowerCase();
 
+  const sessionsByWorkspace = useMemo(() => {
+    const map = new Map<string, Session[]>();
+    for (const session of sessions) {
+      const path = workspacePathOf(session);
+      const list = map.get(path);
+      if (list) list.push(session);
+      else map.set(path, [session]);
+    }
+    return map;
+  }, [sessions]);
+
   // Pinned sessions sit on top and archived ones at the bottom, out of their workspace.
   // A pinned session of a run stays in the run's group instead, so it is not listed twice.
   const runs = compareRuns(sessions);
@@ -308,7 +319,7 @@ export function Sidebar({
         )}
         <ul aria-label="Workspaces" className="space-y-3">
           {groups.map((group) => {
-            const folderSessions = sessions.filter((s) => workspacePathOf(s) === group.path);
+            const folderSessions = sessionsByWorkspace.get(group.path) ?? [];
             const hasBusySessions = folderSessions.some((s) => isSessionBusy(s.id));
             const hasIdleSessions = folderSessions.some((s) => !isArchived(s) && !isSessionBusy(s.id));
             const hasAnySessions = folderSessions.length > 0;

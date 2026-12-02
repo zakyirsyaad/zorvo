@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { ChevronRight, ExternalLink, File, Folder, Plus, RefreshCw, Search, X } from "lucide-react";
 import { IconButton } from "./ui/IconButton";
 import { useFileTree, type FileTree } from "../hooks/useFileTree";
@@ -59,6 +59,8 @@ interface TreeView {
   tree: FileTree;
   /** Paths kept by the filter, or null when no filter is active. */
   visible: Set<string> | null;
+  /** Ancestor folders of every path in `visible`, precomputed once for O(1) lookup per folder. */
+  visibleAncestors: Set<string> | null;
   rootPath: string;
   onOpenFile: (entry: DirEntryInfo) => void;
   onInsertPath?: (absolutePath: string) => void;
@@ -69,14 +71,24 @@ function indent(depth: number, extra = 0): { paddingLeft: number } {
   return { paddingLeft: BASE_INDENT_PX + depth * INDENT_STEP_PX + extra };
 }
 
-function hasVisibleDescendant(visible: Set<string>, folder: string): boolean {
-  const prefix = `${folder}/`;
-  return [...visible].some((path) => path.startsWith(prefix));
+function ancestorsOf(paths: Set<string> | null): Set<string> | null {
+  if (!paths) return null;
+  const ancestors = new Set<string>();
+  for (const path of paths) {
+    let slash = path.lastIndexOf("/");
+    while (slash > 0) {
+      const folder = path.slice(0, slash);
+      if (ancestors.has(folder)) break;
+      ancestors.add(folder);
+      slash = folder.lastIndexOf("/");
+    }
+  }
+  return ancestors;
 }
 
 function FolderRow({ entry, depth, view }: { entry: DirEntryInfo; depth: number; view: TreeView }) {
   const path = entry.relativePath;
-  const expanded = view.visible ? hasVisibleDescendant(view.visible, path) : view.tree.isExpanded(path);
+  const expanded = view.visibleAncestors ? view.visibleAncestors.has(path) : view.tree.isExpanded(path);
   const hasChanges = view.markers?.folders.has(path) ?? false;
   return (
     <li role="treeitem" aria-label={hasChanges ? `${entry.name}, contains changes` : entry.name} aria-expanded={expanded}>
@@ -260,8 +272,10 @@ export function FilesPanel({
 }: FilesPanelProps) {
   const tree = useFileTree(rootPath);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [openError, setOpenError] = useState<string | null>(null);
-  const visible = useMemo(() => filterVisiblePaths(tree.children, query), [tree.children, query]);
+  const visible = useMemo(() => filterVisiblePaths(tree.children, deferredQuery), [tree.children, deferredQuery]);
+  const visibleAncestors = useMemo(() => ancestorsOf(visible), [visible]);
 
   const handleOpenFile = (entry: DirEntryInfo) => {
     // With the viewer wired (the inspector), a click reads the file here; else it opens in its app.
@@ -275,7 +289,7 @@ export function FilesPanel({
     });
   };
 
-  const view: TreeView = { tree, visible, rootPath, onOpenFile: handleOpenFile, onInsertPath, markers };
+  const view: TreeView = { tree, visible, visibleAncestors, rootPath, onOpenFile: handleOpenFile, onInsertPath, markers };
 
   // The viewer takes the header's and the tree's place; the tree's state (open folders, filter) waits for "← Files".
   if (viewedFile) {

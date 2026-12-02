@@ -4,6 +4,10 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Changed
+
+- Refreshed the bundled ACP registry history (46 agents) and updated the pinned `uv` runtime to `0.13.10`.
+
 ## [0.25.0] - 2026-12-02
 
 ### Added

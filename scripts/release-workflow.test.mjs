@@ -28,7 +28,7 @@ function jobsOf(text) {
 
 /** A job's steps, split at the `- ` of each step (six spaces in). */
 const stepsOf = (job) => job.split(/^ {6}- /m).slice(1).map((step) => `- ${step}`);
-const secretsOf = (text) => [...withoutComments(text).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((match) => match[1]);
+const secretsOf = (text) => [...withoutComments(text).matchAll(/secrets\s*\.\s*([A-Za-z0-9_]+)/g)].map((match) => match[1].toUpperCase());
 
 const jobs = jobsOf(WORKFLOW);
 const macosCode = withoutComments(jobs.macos ?? "");
@@ -56,7 +56,7 @@ describe("macos build job isolation", () => {
     const secrets = secretsOf(jobs.macos);
     expect(secrets.length).toBeGreaterThan(0);
     for (const name of secrets) expect(name).toMatch(/^APPLE_/);
-    expect(macosCode).not.toMatch(/secrets\.(?:TAURI_SIGNING_PRIVATE_KEY|RELEASES_TOKEN|DISCORD_RELEASES_WEBHOOK)/);
+    expect(macosCode).not.toMatch(/secrets\s*\.\s*(?:TAURI_SIGNING_PRIVATE_KEY|RELEASES_TOKEN|DISCORD_RELEASES_WEBHOOK)/i);
   });
 
   it("gives the build no token and no way to publish a release", () => {
@@ -73,10 +73,14 @@ describe("sign job isolation", () => {
     expect(signCode).not.toMatch(/^\s+(?!contents:)[a-z-]+: (?:write|admin)\s*$/m);
   });
 
-  it("never runs pnpm or cargo next to the updater key", () => {
+  it("never runs pnpm or cargo next to the updater key, keeps checkout credential-free, and keeps expressions out of run scripts", () => {
     expect(signCode).not.toMatch(/\b(?:pnpm|cargo)\b/);
     expect(signCode).toContain("actions/download-artifact@");
     expect(signCode).toContain("node scripts/sign-release-ci.mjs");
+    expect(signCode).toContain("persist-credentials: false");
+    for (const line of (jobs.sign ?? "").split("\n").filter((l) => /^\s+run:/.test(l))) {
+      expect(line).not.toContain("${{");
+    }
   });
 
   it("reads only the updater key and password secrets by exact name", () => {

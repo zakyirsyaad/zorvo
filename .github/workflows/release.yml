@@ -98,8 +98,8 @@ jobs:
           done
       # `tauri build` refuses to run while update packages are on (createUpdaterArtifacts) and no
       # signing key is set, and `--no-sign` would also skip the Apple code signing. So the build is
-      # given a key made here, for this run only. It signs a package nobody uses: the real key
-      # never leaves the maintainer's Mac, where scripts/sign-release.mjs signs the package again.
+      # given a key made here, for this run only. It signs a package nobody uses: the real key lives
+      # only in the `release` environment (used by the separate `sign` job) or on the maintainer's Mac.
       - name: Make a one-off key, so the build runs without the real one
         run: pnpm tauri signer generate --ci --write-keys "$RUNNER_TEMP/one-off.key"
       # Builds only: with no tagName the action uploads nothing, and no token is given to it. It

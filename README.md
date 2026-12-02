@@ -34,13 +34,14 @@
   <img src="docs/assets/zorvo-reel.gif" alt="A short tour of Zorvo: one prompt sent to four agents, keeping the best result, handing a task to another agent, and reviewing a diff line by line." width="600">
 </p>
 
-**New in 0.23:** continue a conversation with another agent from the composer's
-agent menu or **Fork from here**, manage project folders from a right-click
-menu in the sidebar, and toggle the session Overview from the top bar (with
-inline PR check badges). Browser permissions and one-time WebKit file uploads
-now sit in ordinary chat cards, and the composer uses one Send / Stop button
-while a turn runs. 0.21 added motion-graphics videos rendered on your Mac,
-**Rewind + files** and per-file Discard; from 0.14.1, Zorvo is signed and
+**New in 0.25:** warm ACP connection pooling and draft pre-warming cut session
+startup time, agent activity phases and a background-task line keep long runs
+and background work visible without locking the composer, and streaming
+optimizations keep long sessions smooth. 0.24 added one-click **Run in
+terminal** (`▷`) for shell blocks and `read_terminal` for agents, a flush
+edge-to-edge split layout, a streamlined draft agent selector, and global macOS
+shortcuts; 0.23 added continuing conversations with another agent, sidebar
+folder menus, and inline PR check badges; from 0.14.1, Zorvo is signed and
 notarized by Apple. The [changelog](CHANGELOG.md) has the rest.
 
 > **NEAR hackathon judges:** start with [docs/hackathon/README.md](docs/hackathon/README.md). The

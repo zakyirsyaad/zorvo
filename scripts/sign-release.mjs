@@ -5,10 +5,10 @@
 //
 // Run it with node, not through a package script: `pnpm run` puts the project's `node_modules/.bin` first on PATH.
 //
-// The Release workflow only builds: it runs the project's own dependencies, so it holds no secret and publishes
-// nothing. It keeps the DMG and the update package as the workflow artifact `release-build`. Every installed Zorvo
-// trusts one updater key and installs whatever it signs, so the key never leaves your machine. After the run for
-// the tag has finished, from a clean checkout of that tag, this script:
+// The Release workflow's `macos` job only builds: it runs the project's own dependencies, so it holds no updater
+// secret and publishes nothing, keeping the DMG and update package as `release-build`. Normally the approved CI
+// `sign` job (`scripts/sign-release-ci.mjs`) signs and publishes; this script is the local fallback on the
+// maintainer's Mac. After the build job for the tag has finished, from a clean checkout of that tag, this script:
 //
 //   1. proves the checkout is the build: HEAD, the tag on GitHub and the commit the run built must be the same;
 //   2. downloads the artifact from that run, with your own `gh` login, and checks it (release-checks.mjs);

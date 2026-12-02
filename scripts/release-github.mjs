@@ -1,9 +1,9 @@
 // What `scripts/sign-release.mjs` does on GitHub, through the `gh` CLI signed in as the person running it.
 //
 // Every function takes `gh`, a function `(args, { input }) => { status, stdout, stderr }` (`runGh` runs the real
-// one), so the tests need no network. The Release workflow publishes nothing: it only builds, and keeps the build
-// as a workflow artifact. Making the draft release and uploading to it happen here, on the machine that holds the
-// updater key.
+// one), so the tests need no network. The Release workflow's `macos` job only builds and keeps the artifact;
+// the approved `sign` job (`scripts/sign-release-ci.mjs`) or the local fallback (`scripts/sign-release.mjs`)
+// makes the draft release and uploads to it.
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
@@ -14,8 +14,8 @@ export const SOURCE_REPO = "zakyirsyaad/zorvo";
 export const BUILD_ARTIFACT = "release-build";
 
 /** Runs the real `gh`. */
-export function runGh(args, { input } = {}) {
-  const run = spawnSync("gh", args, { encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024 });
+export function runGh(args, { input, env } = {}) {
+  const run = spawnSync("gh", args, { encoding: "utf8", input, ...(env ? { env } : {}), maxBuffer: 64 * 1024 * 1024 });
   if (run.error) return { status: 127, stdout: "", stderr: `Could not run gh: ${run.error.message}` };
   return { status: run.status ?? 1, stdout: run.stdout ?? "", stderr: run.stderr ?? "" };
 }
@@ -159,5 +159,7 @@ export function uploadFile(gh, { repo, tag, file }) {
 export function publishRelease(gh, { repo, tag, prerelease }) {
   const args = ["release", "edit", tag, "--repo", repo, "--draft=false", ...(prerelease ? ["--prerelease", "--latest=false"] : ["--latest"])];
   output(gh(args), `Publishing ${tag}`);
-  return output(gh(["release", "view", tag, "--repo", repo, "--json", "url", "--jq", ".url"]), `Reading the URL of ${tag}`).trim();
+  const url = output(gh(["release", "view", tag, "--repo", repo, "--json", "url", "--jq", ".url"]), `Reading the URL of ${tag}`).trim();
+  if (!/^https:\/\/\S+$/.test(url)) fail(`Reading the release URL of ${tag} returned an unexpected value: "${url}"`);
+  return url;
 }

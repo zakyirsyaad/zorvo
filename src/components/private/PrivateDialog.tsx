@@ -38,7 +38,7 @@ export function PrivateDialog({ title, children, footer, onEscape, initialFocusR
   }, [onEscapeRef]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay px-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay px-4 motion-safe:animate-appear">
       <div
         ref={dialogRef}
         role="dialog"
@@ -46,9 +46,9 @@ export function PrivateDialog({ title, children, footer, onEscape, initialFocusR
         aria-labelledby={titleId}
         aria-describedby={describedBy}
         tabIndex={-1}
-        className="flex w-full max-w-[440px] flex-col gap-4 rounded-xl border border-border bg-surface-2 p-5 text-fg-secondary shadow-dialog outline-none"
+        className="flex max-h-[calc(100vh-2rem)] w-full max-w-[440px] flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-surface-2 p-5 text-fg-secondary shadow-dialog outline-none motion-safe:animate-menu-in"
       >
-        <h2 id={titleId} className="text-base font-semibold text-fg">
+        <h2 id={titleId} className="text-base font-semibold text-fg text-balance">
           {title}
         </h2>
         {children}

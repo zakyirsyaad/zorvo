@@ -124,7 +124,13 @@ export function OwnKeySection({ credits, paymentSource, onPaymentSourceChange }:
   const description = checkStateText(check);
   const saveDisabled = trimmed === "" || isSaving || (check !== "accepted" && check !== "noCredits");
   const dotClass =
-    check === "accepted" ? "bg-status-running" : check === "noCredits" || check === "unreachable" ? "bg-status-attention" : "bg-danger";
+    check === "accepted"
+      ? "bg-status-running"
+      : check === "checking"
+        ? "bg-fg-subtle"
+        : check === "noCredits" || check === "unreachable"
+          ? "bg-status-attention"
+          : "bg-danger";
 
   return (
     <>

@@ -39,7 +39,7 @@ export function SidebarSearch({ query, onQueryChange, onNewSession }: SidebarSea
 
   if (isOpen) {
     return (
-      <div className={`relative flex items-center ${BOX}`}>
+      <div className={`focus-ring-within relative flex items-center ${BOX}`}>
         <Search size={13} aria-hidden="true" className="pointer-events-none absolute left-2.5 text-fg-subtle" />
         <input
           ref={inputRef}
@@ -51,7 +51,7 @@ export function SidebarSearch({ query, onQueryChange, onNewSession }: SidebarSea
           }}
           placeholder="Search sessions"
           aria-label="Search sessions"
-          className="h-full min-w-0 flex-1 rounded-lg bg-transparent pl-8 pr-1 text-ui text-fg placeholder-fg-subtle focus-ring"
+          className="h-full min-w-0 flex-1 rounded-lg bg-transparent pl-8 pr-1 text-ui text-fg placeholder-fg-subtle outline-none"
         />
         <IconButton label="Close search" size="xs" className="mr-1" onClick={close}>
           <X size={12} />

@@ -13,8 +13,8 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
 }
 
 const BASE =
-  "inline-flex shrink-0 items-center justify-center transition-colors " +
-  "focus-ring disabled:cursor-not-allowed " +
+  "inline-flex shrink-0 items-center justify-center transition-[color,background-color,border-color,transform] " +
+  "motion-safe:enabled:active:scale-[0.96] focus-ring disabled:cursor-not-allowed " +
   // Open (a menu it opens) or pressed (a panel it shows) reads as a filled button.
   "aria-expanded:bg-surface-hover aria-pressed:bg-surface-hover";
 

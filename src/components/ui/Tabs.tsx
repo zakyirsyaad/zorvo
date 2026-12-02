@@ -75,7 +75,7 @@ export function Tabs<T extends string>({ tabs, selected, onSelect, label, idPref
             className={segmentedItem(isSelected, itemPadding)}
           >
             {tab.label}
-            {tab.count !== undefined && tab.count > 0 && <span className="text-fg-muted">{tab.count}</span>}
+            {tab.count !== undefined && tab.count > 0 && <span className="tabular-nums text-fg-muted">{tab.count}</span>}
           </button>
         );
       })}

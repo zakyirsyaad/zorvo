@@ -27,8 +27,17 @@ const CONFIRM_REWIND_MS = 4000;
  * it turns back by itself. Keeps the first button mounted across idle <-> confirming so
  * keyboard focus never drops off the row.
  */
-function RewindButton({ onRewind, canRestoreFiles = false }: { onRewind: (options?: RewindOptions) => void; canRestoreFiles?: boolean }) {
-  const [isConfirming, setIsConfirming] = useState(false);
+function RewindButton({
+  onRewind,
+  canRestoreFiles = false,
+  isConfirming,
+  onConfirmingChange,
+}: {
+  onRewind: (options?: RewindOptions) => void;
+  canRestoreFiles?: boolean;
+  isConfirming: boolean;
+  onConfirmingChange: (next: boolean) => void;
+}) {
   const groupRef = useRef<HTMLSpanElement>(null);
   const mainButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -38,15 +47,15 @@ function RewindButton({ onRewind, canRestoreFiles = false }: { onRewind: (option
       if (groupRef.current?.contains(document.activeElement) && document.activeElement !== mainButtonRef.current) {
         mainButtonRef.current?.focus();
       }
-      setIsConfirming(false);
+      onConfirmingChange(false);
     }, CONFIRM_REWIND_MS);
     return () => clearTimeout(timer);
-  }, [isConfirming]);
+  }, [isConfirming, onConfirmingChange]);
 
   const onConfirmKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "Escape") return;
     event.stopPropagation();
-    setIsConfirming(false);
+    onConfirmingChange(false);
     mainButtonRef.current?.focus();
   };
 
@@ -57,10 +66,10 @@ function RewindButton({ onRewind, canRestoreFiles = false }: { onRewind: (option
         type="button"
         onClick={() => {
           if (!isConfirming) {
-            setIsConfirming(true);
+            onConfirmingChange(true);
             return;
           }
-          setIsConfirming(false);
+          onConfirmingChange(false);
           onRewind();
         }}
         onKeyDown={isConfirming ? onConfirmKeyDown : undefined}
@@ -74,7 +83,7 @@ function RewindButton({ onRewind, canRestoreFiles = false }: { onRewind: (option
         <button
           type="button"
           onClick={() => {
-            setIsConfirming(false);
+            onConfirmingChange(false);
             onRewind({ restoreFiles: true });
           }}
           onKeyDown={onConfirmKeyDown}
@@ -94,13 +103,25 @@ function RewindButton({ onRewind, canRestoreFiles = false }: { onRewind: (option
  * into it. The time is the bubble's tooltip, since the canvas draws none under it.
  */
 export function UserMessageBar({ copied, onCopy, onRewind, canRestoreFiles }: UserMessageBarProps) {
+  const [isConfirmingRewind, setIsConfirmingRewind] = useState(false);
+  const stayVisible = copied || isConfirmingRewind;
   return (
     <div className="mt-1 flex items-center justify-end gap-2 px-1 text-caption text-fg-muted">
-      <span data-message-actions="" className={`flex items-center gap-1 ${REVEAL_ON_ROW}`}>
+      <span
+        data-message-actions=""
+        className={`flex items-center gap-1 ${stayVisible ? "opacity-100 pointer-events-auto transition-opacity" : REVEAL_ON_ROW}`}
+      >
         <button type="button" onClick={onCopy} aria-label="Copy message" title="Copy" className={ICON_BUTTON}>
           {copied ? <Check className="h-3.5 w-3.5 text-status-running" /> : <Copy className="h-3.5 w-3.5" />}
         </button>
-        {onRewind && <RewindButton onRewind={onRewind} canRestoreFiles={canRestoreFiles} />}
+        {onRewind && (
+          <RewindButton
+            onRewind={onRewind}
+            canRestoreFiles={canRestoreFiles}
+            isConfirming={isConfirmingRewind}
+            onConfirmingChange={setIsConfirmingRewind}
+          />
+        )}
       </span>
     </div>
   );

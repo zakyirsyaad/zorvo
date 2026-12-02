@@ -17,15 +17,18 @@ export interface MessageActionBarProps {
  * that show when you point at the message or tab into it. Its time is in the header.
  */
 export function MessageActionBar({ copied, onCopy, fork, readAloud }: MessageActionBarProps) {
+  const stayVisible = copied || Boolean(readAloud?.speaking);
   return (
     // 28px icons in fg-secondary, as the v2 canvas draws the action row.
-    <div data-message-actions="" className={`-ml-1.5 mt-1.5 flex items-center gap-0.5 ${REVEAL_ON_ROW}`}>
+    <div
+      data-message-actions=""
+      className={`-ml-1.5 mt-1.5 flex items-center gap-0.5 ${stayVisible ? "opacity-100 pointer-events-auto transition-opacity" : REVEAL_ON_ROW}`}
+    >
       <IconButton
         label={copied ? "Copied" : "Copy message"}
         size="md"
         tone="secondary"
         onClick={onCopy}
-        aria-label="Copy message"
       >
         {copied ? <Check size={14} className="text-status-running" /> : <Copy size={14} />}
       </IconButton>

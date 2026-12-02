@@ -322,7 +322,7 @@ export function ChatCanvas({
         data-testid="chat-canvas-container"
         // Relative, so what is absolutely placed inside the chat (its sr-only live lines) scrolls and clips
         // with it; placed by the frame around it, it would stretch the main column into a second scroll.
-        className="relative flex-1 overflow-y-auto pt-9 px-8 pb-4"
+        className="relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain pt-9 px-8 pb-4"
       >
         {/* The content alone, so its growth can be watched apart from the frame's own size. */}
         <div ref={stickToBottom.contentRef} className="space-y-8">
@@ -400,7 +400,7 @@ export function ChatCanvas({
           title="Jump to the newest message"
           onClick={stickToBottom.scrollToBottom}
           // Round and raised, since it floats over the messages; none of IconButton's sizes is one to aim at over text.
-          className={`focus-ring absolute bottom-4 left-1/2 z-10 flex h-9 -translate-x-1/2 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-surface-2 text-caption font-medium text-fg-secondary shadow-popover transition-colors hover:bg-surface-hover hover:text-fg active:bg-surface-3 motion-safe:animate-appear ${
+          className={`focus-ring absolute bottom-4 left-1/2 z-10 flex h-9 -translate-x-1/2 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-surface-2 text-caption font-medium text-fg-secondary shadow-popover transition-[color,background-color,transform] hover:bg-surface-hover hover:text-fg active:bg-surface-3 motion-safe:active:scale-[0.97] motion-safe:animate-menu-in ${
             isTurnOpen ? "px-3.5" : "w-9"
           }`}
         >

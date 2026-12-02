@@ -49,6 +49,6 @@ export function BrowserTools({ panel, tabId, execute }: {
     </form>
     {failure && <p role="alert" className="whitespace-pre-wrap text-ui-sm text-danger">{failure}</p>}
     {screenshot && <img alt="Browser page screenshot" src={`data:image/png;base64,${screenshot}`} className="h-auto max-w-full rounded-lg border border-border" />}
-    {output !== null && <pre aria-label="Browser tool result" className="min-h-0 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ground p-2 font-mono text-code text-fg-secondary">{typeof output === "string" ? output : JSON.stringify(screenshot ? {...output as object,base64:"Displayed above"} : output, null, 2)}</pre>}
+    {output !== null && <pre aria-label="Browser tool result" className="min-h-0 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ground p-2 font-mono text-caption text-fg-secondary">{typeof output === "string" ? output : JSON.stringify(screenshot ? {...output as object,base64:"Displayed above"} : output, null, 2)}</pre>}
   </div>;
 }

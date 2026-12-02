@@ -43,5 +43,26 @@ describe("useAppShortcuts", () => {
     rerender({ ...handlers, isSettingsOpen: true });
     fireEvent.keyDown(window, { key: "Escape" });
     expect(handlers.onCloseSettings).toHaveBeenCalledTimes(1);
+
+    // Shell shortcuts must not silently mutate the hidden shell while Settings is open.
+    fireEvent.keyDown(window, { key: "n", metaKey: true });
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
+    fireEvent.keyDown(window, { key: "[", metaKey: true });
+    fireEvent.keyDown(window, { key: "]", metaKey: true });
+    fireEvent.keyDown(window, { key: ".", metaKey: true });
+    fireEvent.keyDown(window, { key: "i", metaKey: true, shiftKey: true });
+
+    expect(handlers.onNewSession).toHaveBeenCalledTimes(1);
+    expect(handlers.onSearchSessions).toHaveBeenCalledTimes(1);
+    expect(handlers.onToggleSidebar).toHaveBeenCalledTimes(1);
+    expect(handlers.onBack).toHaveBeenCalledTimes(1);
+    expect(handlers.onForward).toHaveBeenCalledTimes(1);
+    expect(handlers.onStopAgent).toHaveBeenCalledTimes(1);
+    expect(handlers.onToggleInspector).toHaveBeenCalledTimes(1);
+
+    // Cmd+, still toggles Settings closed while open.
+    fireEvent.keyDown(window, { key: ",", metaKey: true });
+    expect(handlers.onToggleSettings).toHaveBeenCalledTimes(2);
   });
 });

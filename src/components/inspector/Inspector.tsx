@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Check, ChevronDown, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
 import { Popover, PopoverList, PopoverOption } from "../ui/Popover";
 import { Tabs, tabIds, type TabItem } from "../ui/Tabs";
@@ -155,7 +155,7 @@ export function Inspector({ tab, tabs, width, counts, isViewingFile = false, max
                 isOpen={tabsMenuOpen}
                 onClose={() => setTabsMenuOpen(false)}
                 label="All inspector tabs"
-                role="menu"
+                role="dialog"
                 side="bottom"
                 align="end"
                 className="w-44"
@@ -163,7 +163,7 @@ export function Inspector({ tab, tabs, width, counts, isViewingFile = false, max
                   <IconButton
                     label="All inspector tabs"
                     size="sm"
-                    aria-haspopup="menu"
+                    aria-haspopup="dialog"
                     aria-expanded={tabsMenuOpen}
                     onClick={() => setTabsMenuOpen((open) => !open)}
                   >
@@ -176,16 +176,17 @@ export function Inspector({ tab, tabs, width, counts, isViewingFile = false, max
                     <PopoverOption
                       key={item.id}
                       selected={item.id === tab}
+                      trailing={
+                        item.count !== undefined && item.count > 0 ? (
+                          <span className="tabular-nums">{item.count}</span>
+                        ) : undefined
+                      }
                       onSelect={() => {
                         onSelect(item.id);
                         setTabsMenuOpen(false);
                       }}
                     >
-                      <span className="flex-1 truncate">{item.label}</span>
-                      {item.count !== undefined && item.count > 0 && (
-                        <span className="text-caption text-fg-muted">{item.count}</span>
-                      )}
-                      {item.id === tab && <Check size={12} aria-hidden="true" className="shrink-0 text-fg" />}
+                      {item.label}
                     </PopoverOption>
                   ))}
                 </PopoverList>

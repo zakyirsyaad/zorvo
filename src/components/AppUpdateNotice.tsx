@@ -35,7 +35,7 @@ export function AppUpdateNotice({
       ref={cardRef}
       role="status"
       aria-label="Zorvo update"
-      className="flex w-[340px] flex-col gap-3 rounded-panel border border-border bg-surface-3 px-4 py-3.5 shadow-popover"
+      className="flex w-[340px] max-w-[calc(100vw-3rem)] flex-col gap-3 rounded-panel border border-border bg-surface-3 px-4 py-3.5 shadow-popover motion-safe:animate-appear"
     >
       <div className="flex flex-col gap-1">
         <p className="text-ui font-semibold text-fg">{`Zorvo ${update.version} is ready`}</p>
@@ -44,7 +44,7 @@ export function AppUpdateNotice({
           <p className="text-ui-sm text-fg-muted">
             {progress?.phase === 'installing' ? 'Installing…' : 'Downloading…'}
             {/* Shown, not announced: a screen reader would read every percent of the download. */}
-            {percent !== null && <span aria-hidden="true"> {percent}%</span>}
+            {percent !== null && <span aria-hidden="true" className="tabular-nums"> {percent}%</span>}
           </p>
         )}
       </div>

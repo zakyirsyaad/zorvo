@@ -240,7 +240,7 @@ export interface PopoverOptionProps {
 }
 
 const OPTION =
-  "focus-ring flex min-h-7 w-full gap-2 rounded-md px-2 text-left text-ui text-fg transition-colors enabled:hover:bg-surface-hover disabled:text-fg-subtle";
+  "focus-ring flex min-h-7 w-full gap-2 rounded-md px-2 text-left text-ui text-fg transition-colors enabled:hover:bg-surface-hover enabled:active:bg-surface-2 disabled:text-fg-subtle";
 // A row with a line under its label tops its check and grows; a one-line row is centred in 28px.
 const OPTION_TWO_LINES = "items-start py-[5px]";
 const OPTION_ONE_LINE = "items-center py-1";

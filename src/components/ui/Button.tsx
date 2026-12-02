@@ -21,8 +21,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const BASE =
-  "inline-flex items-center gap-1.5 rounded-lg border transition-colors " +
-  "focus-ring disabled:cursor-not-allowed";
+  "inline-flex items-center gap-1.5 rounded-lg border transition-[color,background-color,border-color,transform] " +
+  "motion-safe:enabled:active:scale-[0.98] focus-ring disabled:cursor-not-allowed";
 
 const ALIGNS = { center: "justify-center", start: "justify-start" } as const;
 
@@ -53,7 +53,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
   outline:
     "border-border-strong text-fg-secondary enabled:hover:bg-surface-hover enabled:hover:text-fg disabled:opacity-40",
   ghost: "border-transparent enabled:hover:bg-surface-hover enabled:hover:text-fg disabled:opacity-40",
-  danger: "border-transparent bg-danger-surface text-danger disabled:opacity-40",
+  danger: "border-transparent bg-danger-surface text-danger enabled:hover:border-danger/40 disabled:opacity-40",
 };
 
 const GHOST_TONES = {

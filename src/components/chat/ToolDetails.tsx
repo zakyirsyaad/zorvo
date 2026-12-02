@@ -52,18 +52,20 @@ function DiffView({ path, isNewFile, rows }: { path: string; isNewFile: boolean;
         {/* Cut at its start, as the row above it: agents send absolute paths, and the file's name is the part to keep. */}
         <PathText path={path} className="text-fg-secondary" />
         {isNewFile && <span className="rounded bg-surface-hover px-1.5 text-fg-muted">New file</span>}
-        <span className="ml-auto shrink-0 text-status-running">+{added}</span>
-        {removed > 0 && <span className="shrink-0 text-danger">-{removed}</span>}
+        <span className="ml-auto shrink-0 font-mono tabular-nums text-status-running">+{added}</span>
+        {removed > 0 && <span className="shrink-0 font-mono tabular-nums text-danger">-{removed}</span>}
       </header>
       <div className="max-h-80 overflow-auto py-1 font-mono text-[11px] leading-5">
-        {shown.map((row, index) => (
-          <div key={index} data-line={row.kind} className={`flex whitespace-pre px-2.5 ${ROW_STYLE[row.kind]}`}>
-            <span aria-hidden="true" className="w-4 shrink-0 select-none opacity-60">
-              {ROW_SIGN[row.kind]}
-            </span>
-            <span>{row.text}</span>
-          </div>
-        ))}
+        <div className="min-w-full w-max">
+          {shown.map((row, index) => (
+            <div key={index} data-line={row.kind} className={`flex whitespace-pre px-2.5 ${ROW_STYLE[row.kind]}`}>
+              <span aria-hidden="true" className="w-4 shrink-0 select-none opacity-60">
+                {ROW_SIGN[row.kind]}
+              </span>
+              <span>{row.text}</span>
+            </div>
+          ))}
+        </div>
       </div>
       {rows.length > MAX_DETAIL_ROWS && (
         <ShowAllButton

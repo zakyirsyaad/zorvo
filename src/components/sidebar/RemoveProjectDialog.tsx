@@ -26,6 +26,10 @@ export function RemoveProjectDialog({ project, onCancel, onConfirm }: RemoveProj
   useFocusTrap(panelRef);
 
   useEffect(() => {
+    panelRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -45,7 +49,7 @@ export function RemoveProjectDialog({ project, onCancel, onConfirm }: RemoveProj
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 motion-safe:animate-appear"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onCancel();
       }}
@@ -57,12 +61,12 @@ export function RemoveProjectDialog({ project, onCancel, onConfirm }: RemoveProj
         aria-labelledby="remove-project-title"
         aria-describedby="remove-project-desc"
         tabIndex={-1}
-        className="w-full max-w-md rounded-xl border border-border bg-surface-3 p-5 shadow-dialog outline-none"
+        className="w-full max-w-md rounded-xl border border-border bg-surface-3 p-5 shadow-dialog outline-none motion-safe:animate-menu-in"
       >
-        <h2 id="remove-project-title" className="text-heading font-semibold text-fg">
+        <h2 id="remove-project-title" className="text-body font-semibold text-fg text-balance">
           Remove {project.name} from Zorvo?
         </h2>
-        <p id="remove-project-desc" className="mt-1.5 text-ui-sm text-fg-muted">
+        <p id="remove-project-desc" className="mt-1.5 text-ui-sm text-fg-muted text-pretty">
           This permanently deletes Zorvo&apos;s saved sessions, transcripts, and worktrees for this project. Your
           repository files on disk stay untouched.
         </p>
@@ -71,7 +75,7 @@ export function RemoveProjectDialog({ project, onCancel, onConfirm }: RemoveProj
             {counts.map((label) => (
               <span
                 key={label}
-                className="rounded-md border border-border bg-chip px-2 py-0.5 text-caption text-fg-secondary"
+                className="rounded-md border border-border bg-chip px-2 py-0.5 text-caption tabular-nums text-fg-secondary"
               >
                 {label}
               </span>

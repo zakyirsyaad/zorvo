@@ -7,6 +7,8 @@ import { readFileDiff } from "../../lib/diff-read";
 
 type DiffState = { status: "loading" } | { status: "ready"; diff: string; key: string } | { status: "failed"; error: string; key: string };
 
+const EMPTY_ROWS: ReturnType<typeof unifiedDiffRows> = [];
+
 /** One changed file's diff against `target` (the last commit unless told otherwise), read when it is opened. */
 export function FileDiff({ rootPath, change, version, target = "head", startCommit, review, takesComments = false, density = "review" }: {
   rootPath: string;
@@ -45,12 +47,19 @@ export function FileDiff({ rootPath, change, version, target = "head", startComm
 
   // The effect has not yet reset a state left over from another file or target.
   const isStale = state.status !== "loading" && state.key !== key;
-  const shownRows = state.status === "ready" && !isStale ? rows : [];
+  const shownRows = state.status === "ready" && !isStale ? rows : EMPTY_ROWS;
   // A comment just saved reads against the rows on screen until its own read answers.
-  const fileReview = review && (review.read || shownRows.length === 0 ? review : againstRows(review, shownRows));
-  const rowReview = fileReview && takesComments && shownRows.length > 0 && isCommentableFile(shownRows)
-    ? rowReviewOf(fileReview, change, shownRows, density)
-    : undefined;
+  const fileReview = useMemo(
+    () => (review ? (review.read || shownRows.length === 0 ? review : againstRows(review, shownRows)) : undefined),
+    [review, shownRows],
+  );
+  const rowReview = useMemo(
+    () =>
+      fileReview && takesComments && shownRows.length > 0 && isCommentableFile(shownRows)
+        ? rowReviewOf(fileReview, change, shownRows, density)
+        : undefined,
+    [fileReview, takesComments, shownRows, change, density],
+  );
 
   const body = () => {
     if (state.status === "loading" || isStale) return <p className="px-4 py-1.5 text-caption text-fg-subtle">Loading the diff…</p>;

@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { MessageSquare, MessageSquarePlus } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
 import { MINUS } from "../../lib/diff-stats";
@@ -67,8 +67,9 @@ function rowName(row: UnifiedRow): string {
   return `Line ${lineOf(row)}, ${ROW_KIND[row.kind]}: ${text}`;
 }
 
-const DiffRow = memo(function DiffRow({ row, density, rowKey, rowId, isActive, control, badge, under, onGutterClick }: {
+const DiffRow = memo(function DiffRow({ row, index, density, rowKey, rowId, isActive, control, badge, under, onGutterClick }: {
   row: UnifiedRow;
+  index: number;
   density: DiffDensity;
   /** Shown at the end of the row in the review; the comments themselves are rows under it. */
   badge: string | null;
@@ -78,10 +79,11 @@ const DiffRow = memo(function DiffRow({ row, density, rowKey, rowId, isActive, c
   isActive: boolean;
   control: ReactNode;
   under: ReactNode;
-  onGutterClick?: () => void;
+  onGutterClick?: (index: number) => void;
 }) {
   const isGridRow = rowId !== undefined;
   const gutterInteractive = onGutterClick ? " cursor-pointer hover:text-fg" : "";
+  const handleGutter = onGutterClick ? () => onGutterClick(index) : undefined;
   return (
     <>
       <div
@@ -95,16 +97,16 @@ const DiffRow = memo(function DiffRow({ row, density, rowKey, rowId, isActive, c
         {control}
         {density === "review" ? (
           <>
-            <span aria-hidden="true" onClick={onGutterClick} className={`${GUTTER.review}${gutterInteractive}`}>
+            <span aria-hidden="true" onClick={handleGutter} className={`${GUTTER.review}${gutterInteractive}`}>
               {row.oldLine}
             </span>
-            <span aria-hidden="true" onClick={onGutterClick} className={`${GUTTER.review}${gutterInteractive}`}>
+            <span aria-hidden="true" onClick={handleGutter} className={`${GUTTER.review}${gutterInteractive}`}>
               {row.newLine}
             </span>
           </>
         ) : (
           // One gutter in a card: the new number, or the old one for a removed line.
-          <span aria-hidden="true" onClick={onGutterClick} className={`${GUTTER.card}${gutterInteractive}`}>
+          <span aria-hidden="true" onClick={handleGutter} className={`${GUTTER.card}${gutterInteractive}`}>
             {row.newLine ?? row.oldLine}
           </span>
         )}
@@ -202,7 +204,15 @@ export function DiffRows({ rows, label, review, density = "review" }: {
     onMouseOver: handleMouseOver,
     onMouseLeave: handleMouseLeave,
   };
-  const takeFocusBack = () => grid.current?.focus();
+  const takeFocusBack = useCallback(() => grid.current?.focus(), []);
+  const handleGutterClick = useCallback(
+    (index: number) => {
+      if (!review?.canComment(rows[index])) return;
+      setActiveKey(keys[index]);
+      review.openBox(rows[index]);
+    },
+    [review, rows, keys],
+  );
 
   return (
     <div aria-label={label} className={review ? `${LIST[density]} group/grid focus-ring` : LIST[density]} {...gridProps}>
@@ -213,6 +223,7 @@ export function DiffRows({ rows, label, review, density = "review" }: {
           <DiffRow
             key={key}
             row={row}
+            index={index}
             density={density}
             rowKey={key}
             rowId={review ? rowIdOf(key) : undefined}
@@ -236,7 +247,7 @@ export function DiffRows({ rows, label, review, density = "review" }: {
             }
             badge={review?.badge(row) ?? null}
             under={review?.under(row, takeFocusBack) ?? null}
-            onGutterClick={review?.canComment(row) ? () => openBox(index) : undefined}
+            onGutterClick={review?.canComment(row) ? handleGutterClick : undefined}
           />
         );
       })}

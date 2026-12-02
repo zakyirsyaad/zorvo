@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BROWSER_MAX_WIDTH, clampInspectorWidth, INSPECTOR_WIDTH } from "../lib/inspector";
 
 /**
@@ -10,6 +10,8 @@ const KINDS = {
   inspector: { key: "zorvo.inspectorWidth", max: INSPECTOR_WIDTH.max, initial: INSPECTOR_WIDTH.initial },
   browser: { key: "zorvo.browserWidth", max: BROWSER_MAX_WIDTH, initial: INSPECTOR_WIDTH.wide },
 } as const;
+
+const SAVE_DEBOUNCE_MS = 200;
 
 type WidthKind = keyof typeof KINDS;
 
@@ -23,18 +25,46 @@ function readWidth(kind: WidthKind): number {
   }
 }
 
+function writeWidth(key: string, px: number): void {
+  try {
+    localStorage.setItem(key, String(px));
+  } catch {
+    // Storage blocked: the width still applies for this run.
+  }
+}
+
 /** The inspector's width, or the Browser tab's, remembered between runs; every value is clamped to its bounds. */
 export function useInspectorWidth(kind: WidthKind = "inspector"): [width: number, setWidth: (px: number) => void] {
   const [width, setStoredWidth] = useState(() => readWidth(kind));
-  const setWidth = (px: number) => {
-    const { key, max, initial } = KINDS[kind];
-    const next = clampInspectorWidth(px, max, initial);
-    setStoredWidth(next);
-    try {
-      localStorage.setItem(key, String(next));
-    } catch {
-      // Storage blocked: the width still applies for this run.
-    }
-  };
+  const pendingRef = useRef<{ key: string; px: number } | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+      if (pendingRef.current) {
+        writeWidth(pendingRef.current.key, pendingRef.current.px);
+        pendingRef.current = null;
+      }
+    };
+  }, []);
+
+  const setWidth = useCallback(
+    (px: number) => {
+      const { key, max, initial } = KINDS[kind];
+      const next = clampInspectorWidth(px, max, initial);
+      setStoredWidth(next);
+      pendingRef.current = { key, px: next };
+      if (timerRef.current !== null) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        if (pendingRef.current) {
+          writeWidth(pendingRef.current.key, pendingRef.current.px);
+          pendingRef.current = null;
+        }
+      }, SAVE_DEBOUNCE_MS);
+    },
+    [kind],
+  );
   return [width, setWidth];
 }

@@ -162,7 +162,7 @@ export function QueuedMessages({
     const target = row ? buttons.current.get(`${row.id}:${asked.control}`) : undefined;
     if (target) target.focus();
     else if (messages.length === 0) onFocusComposer();
-  });
+  }, [messages, onFocusComposer]);
 
   const act = (control: Control, id: string, callback: (id: string) => void) => () => {
     request.current = { control, id, index: messages.findIndex((message) => message.id === id) };

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, ExternalLink, File, Folder, Plus, RefreshCw, Search, X } from "lucide-react";
+import { ChevronRight, ExternalLink, File, Folder, Plus, RefreshCw, Search, X } from "lucide-react";
 import { IconButton } from "./ui/IconButton";
 import { useFileTree, type FileTree } from "../hooks/useFileTree";
 import {
@@ -77,13 +77,16 @@ function hasVisibleDescendant(visible: Set<string>, folder: string): boolean {
 function FolderRow({ entry, depth, view }: { entry: DirEntryInfo; depth: number; view: TreeView }) {
   const path = entry.relativePath;
   const expanded = view.visible ? hasVisibleDescendant(view.visible, path) : view.tree.isExpanded(path);
-  const Chevron = expanded ? ChevronDown : ChevronRight;
   const hasChanges = view.markers?.folders.has(path) ?? false;
   return (
     <li role="treeitem" aria-label={hasChanges ? `${entry.name}, contains changes` : entry.name} aria-expanded={expanded}>
       <div className={ROW}>
         <button type="button" onClick={() => view.tree.toggleFolder(path)} title={path} style={indent(depth)} className={ROW_BUTTON}>
-          <Chevron size={12} aria-hidden="true" className="shrink-0 text-fg-subtle" />
+          <ChevronRight
+            size={12}
+            aria-hidden="true"
+            className={`shrink-0 text-fg-subtle transition-transform ${expanded ? "rotate-90" : ""}`}
+          />
           {/* The folder icon stays closed, as drawn: the chevron says whether it is open. */}
           <Folder size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
           <span className="truncate font-mono">{entry.name}</span>

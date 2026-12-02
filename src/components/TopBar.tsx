@@ -50,7 +50,7 @@ function SessionTitle({ name, isRenaming, onRename, onStartRename, onEndRename }
       data-tauri-drag-region={onRename ? undefined : true}
       title={onRename ? "Double-click to rename" : undefined}
       onDoubleClick={onRename ? onStartRename : undefined}
-      className="min-w-12 truncate text-ui font-semibold text-fg"
+      className={`min-w-12 truncate text-ui font-semibold text-fg ${onRename ? "rounded-md px-1.5 py-0.5 -mx-1.5 transition-colors hover:bg-surface-hover" : ""}`}
     >
       {name}
     </span>

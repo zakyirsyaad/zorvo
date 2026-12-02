@@ -159,8 +159,8 @@ export const MessageRow = memo(function MessageRow({
       title={isUser ? timeLabel : undefined}
       className={`text-left select-text [&_button]:select-none ${
         isUser
-          ? "ml-auto max-w-[80%] rounded-[14px] bg-chip px-3.5 py-2.5 text-body text-fg"
-          : "w-full text-body text-fg-secondary"
+          ? "ml-auto min-w-0 max-w-[80%] rounded-[14px] bg-chip px-3.5 py-2.5 text-body text-fg [overflow-wrap:anywhere]"
+          : "w-full min-w-0 text-body text-fg-secondary"
       }`}
     >
       {message.thinking && (
@@ -312,7 +312,7 @@ export const MessageRow = memo(function MessageRow({
       ) : (
         // The reply sits on the chat itself: no box and no fill under the pointer. Its actions show
         // on hover or focus, through opacity alone, so nothing under the text changes.
-        <div data-message-body="" className="self-stretch">
+        <div data-message-body="" className="min-w-0 self-stretch">
           {/* The agent's reply is headed by its tile, name and time; your own message only when a delegate wrote it. */}
           <div data-message-header="" className="mb-2 flex min-w-0 max-w-full items-center gap-2">
             <AgentTile profileId={agentProfileId ?? ""} name="" size={22} />

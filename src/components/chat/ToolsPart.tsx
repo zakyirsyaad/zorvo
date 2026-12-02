@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { stillRunning, summarizeTools } from "../../lib/tool-summary";
 import type { ToolExecution } from "../../types";
 import { ToolCallList } from "./ToolCallList";
@@ -30,7 +30,6 @@ export const ToolsPart = memo(function ToolsPart({ tools, isCurrentTurn, isTurnO
   const running = stillRunning(tools, isTurnOver);
   const failed = tools.filter((tool) => tool.status === "failed").length;
   const label = summarizeTools(tools);
-  const Chevron = isOpen ? ChevronDown : ChevronRight;
 
   return (
     <div data-tools-part="" className="flex flex-col">
@@ -41,13 +40,17 @@ export const ToolsPart = memo(function ToolsPart({ tools, isCurrentTurn, isTurnO
         title={label}
         className="focus-ring -ml-1 flex h-7 max-w-full items-center gap-2 self-start rounded-md pl-1 pr-2 text-left text-ui-sm text-fg-secondary transition-colors hover:bg-surface-hover"
       >
-        <Chevron size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
+        <ChevronRight
+          size={14}
+          aria-hidden="true"
+          className={`shrink-0 text-fg-muted transition-transform ${isOpen ? "rotate-90" : ""}`}
+        />
         <span className="min-w-0 truncate">{label}</span>
-        {running > 0 && <span className="shrink-0 text-caption text-fg-subtle">{running} still running</span>}
-        {failed > 0 && <span className="shrink-0 text-caption font-medium text-danger">{failed} failed</span>}
+        {running > 0 && <span className="shrink-0 text-caption tabular-nums text-fg-subtle">{running} still running</span>}
+        {failed > 0 && <span className="shrink-0 text-caption font-medium tabular-nums text-danger">{failed} failed</span>}
       </button>
       {isOpen && (
-        <div data-tool-rail="" className="ml-[7px] border-l border-border">
+        <div data-tool-rail="" className="ml-[7px] border-l border-border motion-safe:animate-appear">
           <ToolCallList tools={tools} defaultOpenDiffs={isCurrentTurn} isTurnOver={isTurnOver} />
         </div>
       )}

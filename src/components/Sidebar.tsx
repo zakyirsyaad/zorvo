@@ -268,7 +268,7 @@ export function Sidebar({
             >
               <PanelsTopLeft size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
               <span className="flex-1">Artifacts</span>
-              <span className={`text-caption ${isGalleryOpen ? "text-fg-muted" : "text-fg-subtle"}`}>{artifactCount}</span>
+              <span className={`text-caption tabular-nums ${isGalleryOpen ? "text-fg-muted" : "text-fg-subtle"}`}>{artifactCount}</span>
             </button>
           </div>
           <div aria-hidden="true" className="mx-3 mb-2 border-t border-border" />
@@ -278,7 +278,7 @@ export function Sidebar({
         <SidebarFilter value={filter} counts={counts} onChange={setFilter} />
       </div>
 
-      <div className="flex flex-1 flex-col overflow-y-auto px-2 pb-3">
+      <div className="flex flex-1 flex-col overflow-y-auto overscroll-contain px-2 pb-3">
         {onOpenFolder && (
           <div className="mb-1.5 flex items-center justify-between px-2">
             <span className="text-caption font-medium text-fg-subtle">Projects</span>

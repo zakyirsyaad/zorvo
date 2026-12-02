@@ -137,7 +137,7 @@ export function ActionCard({ card, onChoose, disabled = false, agentName = "The 
   return (
     <div
       data-testid={`action-card-${card.id}`}
-      className={`my-3 flex flex-col gap-3 rounded-panel border px-4 py-3.5 text-left transition-all ${
+      className={`my-3 flex flex-col gap-3 rounded-panel border px-4 py-3.5 text-left transition-colors ${
         isPending ? "border-attention-border bg-attention-surface" : "border-border bg-surface-2"
       }`}
     >

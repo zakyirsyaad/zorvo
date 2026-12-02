@@ -108,7 +108,7 @@ export function BrowserToolbar({ tabs, active, engine, panel, busy, overlay, onO
     </div>
     <Address key={`${engine}/${active?.id ?? "new"}/${active?.url ?? ""}`} tab={active} onNavigate={onNavigate}
       zoom={zoomed && reachable ? <Button variant="ghost" size="sm" aria-label={`Reset page zoom (${Math.round(zoomFactor * 100)}%)`} disabled={!canZoom}
-        onClick={() => onZoom("reset")} className="shrink-0">{Math.round(zoomFactor * 100)}%</Button> : null}
+        onClick={() => onZoom("reset")} className="shrink-0 tabular-nums">{Math.round(zoomFactor * 100)}%</Button> : null}
       siteButton={<Popover isOpen={overlay === "site"} onClose={() => onOverlay(null)} role="dialog" label="Site information" className="w-[261px]"
         trigger={<IconButton label="Site information" size="xs" disabled={!reachable || engine !== "webkit"} aria-haspopup="dialog" aria-expanded={overlay === "site"} onClick={() => onOverlay(overlay === "site" ? null : "site")}><SlidersHorizontal size={13} /></IconButton>}>
         <h2 className="flex items-center gap-2 px-2 py-1 text-ui font-normal text-fg"><Globe size={16} aria-hidden="true" className="shrink-0 text-fg-muted" /><span className="truncate">{pageSite?.host || hostname}</span></h2>
@@ -116,7 +116,7 @@ export function BrowserToolbar({ tabs, active, engine, panel, busy, overlay, onO
         <div className="space-y-0.5 text-ui text-fg-secondary">
           <p className="flex items-center gap-2 px-2 py-1"><LockKeyhole size={16} aria-hidden="true" className="shrink-0 text-fg-muted" />{connection}</p>
           <div className="flex items-start gap-2 px-2 py-1"><Cookie size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-fg-muted" /><div className="min-w-0 flex-1">Cookies and site data
-            <p className="mt-1 text-caption text-fg-muted">{pageSite && !siteBusy ? `${pageSite.cookieCount} cookies in use` : "Loading…"}</p></div>
+            <p className="mt-1 text-caption tabular-nums text-fg-muted">{pageSite && !siteBusy ? (pageSite.cookieCount === 1 ? "1 cookie in use" : `${pageSite.cookieCount} cookies in use`) : "Loading…"}</p></div>
             <Button size="sm" disabled={busy || siteBusy || !pageSite} onClick={onClearSite}>Clear</Button>
           </div>
           {pageSite?.clearWarning && <p role="status" className="px-2 py-1 text-caption text-fg-muted">{pageSite.clearWarning}</p>}

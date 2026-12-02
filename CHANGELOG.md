@@ -6,7 +6,13 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ### Changed
 
+- **Smoother UI motion, macOS typography polish, and tactile button feedback (Wave 1).** Added macOS antialiased font smoothing, base pointer cursors, thin theme-aware scrollbars, tactile press feedback on buttons and icon buttons, a hover state on danger buttons, smooth chevron rotation in tool groups and the file tree, entrance transitions for dialogs, toasts, update notices, and the jump-to-newest pill, and `tabular-nums` / `overscroll-contain` polish across shell and browser controls.
 - Refreshed the bundled ACP registry history (46 agents) and updated the pinned `uv` runtime to `0.13.10`.
+
+### Fixed
+
+- Fixed long unbroken URLs and inline code paths inside list items overflowing user bubbles and triggering horizontal chat scroll (clipping left edges of other messages).
+- Fixed Inspector's **All inspector tabs** overflow menu rendering double checkmarks and invalid ARIA nesting, kept `MessageActionBar` / `UserMessageBar` visible while speaking, copied, or confirming rewind, prevented `useAppShortcuts` from firing hidden shell shortcuts while Settings is open, fixed horizontal diff highlight cutoff in `ToolDetails`, fixed `RemoveProjectDialog` initial focus and heading typography, fixed `OwnKeySection`'s red dot while checking keys, fixed `TopupPicker`'s 1px selection shift, and fixed singular cookie grammar and code-output font sizing in the Browser panel.
 
 ## [0.25.0] - 2026-12-02
 

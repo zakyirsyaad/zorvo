@@ -52,7 +52,7 @@ export function ElicitationCard({ card, agentName, agentProfileId, onAnswer, onR
   return (
     <div
       data-testid={`elicitation-card-${card.key}`}
-      className="my-3 flex flex-col gap-3.5 rounded-xl border border-border-strong bg-surface-2 p-4 text-left transition-all"
+      className="my-3 flex flex-col gap-3.5 rounded-xl border border-border-strong bg-surface-2 p-4 text-left transition-colors"
     >
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">

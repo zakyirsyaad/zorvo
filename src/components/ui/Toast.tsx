@@ -13,7 +13,7 @@ export interface ToastProps {
   onDismiss: () => void;
 }
 
-const CARD = "flex w-[340px] items-start gap-2.5 rounded-panel border bg-surface-3 py-3 pr-3 pl-3.5 shadow-popover";
+const CARD = "flex w-[340px] max-w-[calc(100vw-3rem)] items-start gap-2.5 rounded-panel border bg-surface-3 py-3 pr-3 pl-3.5 shadow-popover motion-safe:animate-appear";
 // An error reads in fg on a danger edge; a warning or a note is status text in fg-secondary.
 const TONES = {
   info: { border: "border-border", text: "text-fg-secondary", icon: <Info size={14} className="text-fg-muted" /> },

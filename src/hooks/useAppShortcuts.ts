@@ -48,6 +48,15 @@ export function useAppShortcuts(handlers: AppShortcutHandlers): void {
       if (!event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
 
+      if (!event.shiftKey && key === ",") {
+        event.preventDefault();
+        h.onToggleSettings();
+        return;
+      }
+
+      // Shell shortcuts must not silently mutate the hidden workspace while Settings covers it.
+      if (h.isSettingsOpen) return;
+
       if (!event.shiftKey && key === "n") {
         event.preventDefault();
         h.onNewSession();
@@ -57,9 +66,6 @@ export function useAppShortcuts(handlers: AppShortcutHandlers): void {
       } else if (!event.shiftKey && key === "b") {
         event.preventDefault();
         h.onToggleSidebar();
-      } else if (!event.shiftKey && key === ",") {
-        event.preventDefault();
-        h.onToggleSettings();
       } else if (!event.shiftKey && event.key === "[" && h.onBack) {
         event.preventDefault();
         h.onBack();

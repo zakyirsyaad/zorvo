@@ -147,14 +147,14 @@ function ExternalLink({ href, children }: { href?: string; children?: ReactNode 
           type="button"
           title={file}
           onClick={() => requestFileLinkOpen(file)}
-          className="focus-ring cursor-pointer rounded text-left text-fg underline decoration-fg-muted decoration-dotted underline-offset-2 hover:decoration-fg"
+          className="focus-ring inline max-w-full cursor-pointer rounded text-left text-fg underline decoration-fg-muted decoration-dotted underline-offset-2 [overflow-wrap:anywhere] hover:decoration-fg"
         >
           {children}
         </button>
       );
     }
     return (
-      <span title={href} className="text-fg-secondary underline decoration-dotted decoration-fg-subtle underline-offset-2">
+      <span title={href} className="text-fg-secondary underline decoration-dotted decoration-fg-subtle underline-offset-2 [overflow-wrap:anywhere]">
         {children}
       </span>
     );
@@ -174,7 +174,7 @@ function ExternalLink({ href, children }: { href?: string; children?: ReactNode 
         // The backend only refuses what OPENABLE_URL already excludes.
         invoke("open_external_url", { url: href }).catch(() => {});
       }}
-      className="text-fg underline decoration-fg-muted underline-offset-2 hover:decoration-fg"
+      className="focus-ring rounded text-fg underline decoration-fg-muted underline-offset-2 [overflow-wrap:anywhere] hover:decoration-fg"
     >
       {children}
     </a>
@@ -188,18 +188,18 @@ function ImageLink({ src, alt }: { src?: string; alt?: string }) {
 }
 
 const COMPONENTS: Components = {
-  h1: ({ children }) => <h1 className="text-lg font-semibold tracking-tight text-fg pt-2">{children}</h1>,
-  h2: ({ children }) => <h2 className="text-base font-semibold tracking-tight text-fg pt-1">{children}</h2>,
-  h3: ({ children }) => <h3 className="text-sm font-semibold tracking-tight text-fg-secondary">{children}</h3>,
-  h4: ({ children }) => <h4 className="text-sm font-semibold text-fg-secondary">{children}</h4>,
-  p: ({ children }) => <p className="text-body leading-6 text-fg-secondary break-words">{children}</p>,
-  ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5 text-body leading-6 text-fg-secondary">{children}</ul>,
+  h1: ({ children }) => <h1 className="pt-2 text-lg font-semibold tracking-tight text-fg [overflow-wrap:anywhere]">{children}</h1>,
+  h2: ({ children }) => <h2 className="pt-1 text-base font-semibold tracking-tight text-fg [overflow-wrap:anywhere]">{children}</h2>,
+  h3: ({ children }) => <h3 className="text-sm font-semibold tracking-tight text-fg-secondary [overflow-wrap:anywhere]">{children}</h3>,
+  h4: ({ children }) => <h4 className="text-sm font-semibold text-fg-secondary [overflow-wrap:anywhere]">{children}</h4>,
+  p: ({ children }) => <p className="text-body leading-6 text-fg-secondary break-words [overflow-wrap:anywhere]">{children}</p>,
+  ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5 text-body leading-6 text-fg-secondary [overflow-wrap:anywhere]">{children}</ul>,
   ol: ({ children }) => (
-    <ol className="my-2 list-decimal space-y-1 pl-5 text-body leading-6 text-fg-secondary">{children}</ol>
+    <ol className="my-2 list-decimal space-y-1 pl-5 text-body leading-6 text-fg-secondary [overflow-wrap:anywhere]">{children}</ol>
   ),
   strong: ({ children }) => <strong className="font-semibold text-fg">{children}</strong>,
   blockquote: ({ children }) => (
-    <blockquote className="border-l-2 border-border-strong pl-3 text-fg-muted">{children}</blockquote>
+    <blockquote className="border-l-2 border-border-strong pl-3 text-fg-muted [overflow-wrap:anywhere]">{children}</blockquote>
   ),
   a: ({ href, children }) => <ExternalLink href={href}>{children}</ExternalLink>,
   img: ({ src, alt }) => <ImageLink src={typeof src === "string" ? src : undefined} alt={alt} />,
@@ -217,7 +217,7 @@ const COMPONENTS: Components = {
     const text = textOf(children);
     if (language || text.includes("\n")) return <CodeBlock language={language} code={text.replace(/\n$/, "")} />;
     return (
-      <code className="rounded bg-surface-2 border border-border px-1.5 py-0.5 font-mono text-xs text-fg-secondary">
+      <code className="rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-fg-secondary [overflow-wrap:anywhere]">
         {children}
       </code>
     );
@@ -249,7 +249,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ content }: { content: string
 export const MarkdownRenderer = memo(function MarkdownRenderer({ content }: { content: string }) {
   const blocks = useMemo(() => splitMarkdownBlocks(content), [content]);
   return (
-    <div className="space-y-3 text-fg-secondary">
+    <div className="min-w-0 space-y-3 text-fg-secondary [overflow-wrap:anywhere]">
       {blocks.map((block, index) => (
         <MarkdownBlock key={index} content={block} />
       ))}

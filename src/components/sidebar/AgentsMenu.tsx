@@ -150,12 +150,15 @@ export function AgentsMenu({ agents, settings = {}, signInStateOf, onSetUpAgent,
           aria-haspopup="dialog"
           aria-expanded={isOpen}
           onClick={() => setIsOpen((open) => !open)}
-          className="relative flex h-7 items-center rounded-md px-1.5 transition-colors hover:bg-surface-hover aria-expanded:bg-surface-hover focus-ring"
+          className="group relative flex h-7 items-center rounded-md px-1.5 transition-colors hover:bg-surface-hover aria-expanded:bg-surface-hover focus-ring"
         >
           <span aria-hidden="true" className="flex -space-x-1">
             {listed.slice(0, SHOWN_LOGOS).map((agent) => (
               // The tile's fill is translucent, so each sits on an opaque backing in the sidebar's color.
-              <span key={agent.id} className="flex rounded bg-ground ring-2 ring-ground">
+              <span
+                key={agent.id}
+                className="flex rounded bg-ground ring-2 ring-ground transition-colors group-hover:bg-surface-hover group-hover:ring-surface-hover group-aria-expanded:bg-surface-hover group-aria-expanded:ring-surface-hover"
+              >
                 <AgentTile profileId={agent.id} name={agent.name} size={16} />
               </span>
             ))}
@@ -163,7 +166,7 @@ export function AgentsMenu({ agents, settings = {}, signInStateOf, onSetUpAgent,
           {needsSignIn && (
             <span
               aria-hidden="true"
-              className="absolute right-[3px] top-[3px] size-1.5 rounded-full bg-status-attention ring-2 ring-ground"
+              className="absolute right-[3px] top-[3px] size-1.5 rounded-full bg-status-attention ring-2 ring-ground transition-colors group-hover:ring-surface-hover group-aria-expanded:ring-surface-hover"
             />
           )}
         </button>
@@ -200,7 +203,7 @@ export function AgentsMenu({ agents, settings = {}, signInStateOf, onSetUpAgent,
           setIsOpen(false);
           onManageAgents();
         }}
-        className="flex min-h-7.5 w-full items-center gap-2 rounded px-2 text-left text-ui text-fg-secondary transition-colors hover:bg-surface-hover hover:text-fg focus-ring"
+        className="flex min-h-7.5 w-full items-center gap-2 rounded-md px-2 text-left text-ui text-fg-secondary transition-colors hover:bg-surface-hover hover:text-fg focus-ring"
       >
         <Settings2 size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
         Manage agents

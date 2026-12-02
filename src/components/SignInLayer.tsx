@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { createPortal } from "react-dom";
 import { AuthPanel } from "./AuthPanel";
-import { TerminalSignInDialog } from "./TerminalSignInDialog";
 import { authCopy } from "../lib/acp-auth";
+import { lazyComponent } from "../lib/lazy";
 import type { useAgentSignIn } from "../hooks/useAgentSignIn";
 import type { AgentProfile } from "../types";
+
+const TerminalSignInDialog = lazyComponent(() => import("./TerminalSignInDialog").then((m) => m.TerminalSignInDialog));
 
 export interface SignInLayerProps {
   signIn: ReturnType<typeof useAgentSignIn>;
@@ -71,16 +73,18 @@ export function SignInLayer({ signIn, agents, agentId, showTerminal = true, pane
       </p>
       {panel && (panelTarget ? createPortal(panel, panelTarget) : panel)}
       {terminal.dialog && showTerminal && (
-        <TerminalSignInDialog
-          state={terminal.dialog}
-          profileId={authRequest?.profileId}
-          output={terminal.output}
-          onClose={(isOutside ? onCancelLogin : undefined) ?? cancelDialog}
-          onDone={(isOutside ? onFinishLogin : undefined) ?? closeDialog}
-          onTryAgain={isOutside ? onRetryLogin : retryId ? () => auth.signIn(retryId) : undefined}
-          onInput={terminal.sendInput}
-          onResize={terminal.resize}
-        />
+        <Suspense fallback={null}>
+          <TerminalSignInDialog
+            state={terminal.dialog}
+            profileId={authRequest?.profileId}
+            output={terminal.output}
+            onClose={(isOutside ? onCancelLogin : undefined) ?? cancelDialog}
+            onDone={(isOutside ? onFinishLogin : undefined) ?? closeDialog}
+            onTryAgain={isOutside ? onRetryLogin : retryId ? () => auth.signIn(retryId) : undefined}
+            onInput={terminal.sendInput}
+            onResize={terminal.resize}
+          />
+        </Suspense>
       )}
     </>
   );

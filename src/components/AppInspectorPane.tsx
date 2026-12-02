@@ -1,4 +1,5 @@
-import type { ComponentProps, RefObject } from 'react';
+import { Suspense, type ComponentProps, type RefObject } from 'react';
+import { lazyComponent } from '../lib/lazy';
 import type { AcpSessionInfo } from '../hooks/useAcpSessions';
 import type { useBackgroundTasks } from '../hooks/useBackgroundTasks';
 import type { useInspector } from '../hooks/useInspector';
@@ -11,16 +12,21 @@ import { maxInspectorWidth, type InspectorTab } from '../lib/inspector';
 import { replyBlockedReason } from '../lib/reply-quote';
 import type { AgentProfile, ChatMessage, Session, Workspace } from '../types';
 import { ActivityPanel } from './activity/ActivityPanel';
-import { ArtifactsPanel } from './artifacts/ArtifactsPanel';
-import { BrowserPanel } from './browser/BrowserPanel';
-import { ChangesPanel } from './changes/ChangesPanel';
+import type { ArtifactsPanel as ArtifactsPanelType } from './artifacts/ArtifactsPanel';
+import type { ChangesPanel as ChangesPanelType } from './changes/ChangesPanel';
 import type { ComposerHandle } from './ComposerDock';
 import { ContextPanel } from './context/ContextPanel';
 import { FilesPanel } from './FilesPanel';
 import { Inspector } from './inspector/Inspector';
-import { PrivateInspector } from './private/PrivateInspector';
+import type { PrivateInspector as PrivateInspectorType } from './private/PrivateInspector';
 import { TasksPanel } from './tasks/TasksPanel';
-import { TerminalDrawer } from './terminal/TerminalDrawer';
+import type { TerminalDrawer as TerminalDrawerType } from './terminal/TerminalDrawer';
+
+const ArtifactsPanel = lazyComponent(() => import('./artifacts/ArtifactsPanel').then((m) => m.ArtifactsPanel));
+const BrowserPanel = lazyComponent(() => import('./browser/BrowserPanel').then((m) => m.BrowserPanel));
+const ChangesPanel = lazyComponent(() => import('./changes/ChangesPanel').then((m) => m.ChangesPanel));
+const PrivateInspector = lazyComponent(() => import('./private/PrivateInspector').then((m) => m.PrivateInspector));
+const TerminalDrawer = lazyComponent(() => import('./terminal/TerminalDrawer').then((m) => m.TerminalDrawer));
 
 export interface AppInspectorPaneProps {
   inspectorTab: InspectorTab;
@@ -44,12 +50,12 @@ export interface AppInspectorPaneProps {
   currentMessages: ChatMessage[];
   isAcpBusy: (sessionId: string) => boolean;
   isSessionBusy: (sessionId: string) => boolean;
-  repoPullRequests: ComponentProps<typeof ChangesPanel>['pullRequests'];
+  repoPullRequests: ComponentProps<typeof ChangesPanelType>['pullRequests'];
   openPullRequest: (url: string) => void;
-  githubProblem: ComponentProps<typeof ChangesPanel>['githubProblem'];
+  githubProblem: ComponentProps<typeof ChangesPanelType>['githubProblem'];
   onOpenGithubSettings: () => void;
   onOpenPrivateSettings: () => void;
-  diffStats: ComponentProps<typeof ChangesPanel>['diffStats'];
+  diffStats: ComponentProps<typeof ChangesPanelType>['diffStats'];
   review: ReviewWiring;
   taskTabs: ComponentProps<typeof TasksPanel>['tabs'];
   backgroundTasks: Pick<ReturnType<typeof useBackgroundTasks>, 'tasks' | 'stop'>;
@@ -61,19 +67,19 @@ export interface AppInspectorPaneProps {
   isComposerDisabled: boolean;
   composerRef: RefObject<ComposerHandle | null>;
   onSendFromComposer: (sessionId: string, text: string) => void;
-  sessionArtifacts: ComponentProps<typeof ArtifactsPanel>['artifacts'];
-  createdFiles: NonNullable<ComponentProps<typeof ArtifactsPanel>['files']>;
-  sessionCanvases: ComponentProps<typeof ArtifactsPanel>['canvases'];
-  sessionMotions?: ComponentProps<typeof ArtifactsPanel>['motions'];
-  sessionVideos?: ComponentProps<typeof ArtifactsPanel>['videos'];
-  sessionDesignSystems?: ComponentProps<typeof ArtifactsPanel>['designSystems'];
-  artifactComments: ComponentProps<typeof ArtifactsPanel>['comments'];
+  sessionArtifacts: ComponentProps<typeof ArtifactsPanelType>['artifacts'];
+  createdFiles: NonNullable<ComponentProps<typeof ArtifactsPanelType>['files']>;
+  sessionCanvases: ComponentProps<typeof ArtifactsPanelType>['canvases'];
+  sessionMotions?: ComponentProps<typeof ArtifactsPanelType>['motions'];
+  sessionVideos?: ComponentProps<typeof ArtifactsPanelType>['videos'];
+  sessionDesignSystems?: ComponentProps<typeof ArtifactsPanelType>['designSystems'];
+  artifactComments: ComponentProps<typeof ArtifactsPanelType>['comments'];
   onExpandArtifact: () => void;
   canvasInsertText: (text: string) => void;
   canvasInsertBlockedReason: string | undefined;
-  privateCredits: ComponentProps<typeof PrivateInspector>['credits'];
+  privateCredits: ComponentProps<typeof PrivateInspectorType>['credits'];
   onOpenUrl: (url: string) => void;
-  terminals: ComponentProps<typeof TerminalDrawer>['terminals'];
+  terminals: ComponentProps<typeof TerminalDrawerType>['terminals'];
   terminalDrawer: Pick<ReturnType<typeof useTerminalDrawer>, 'startingFor' | 'startShell'>;
   onError: (message: string) => void;
   onNotice: (message: string | null, tone?: NoticeTone) => void;
@@ -162,7 +168,8 @@ export function AppInspectorPane({
         inspectorButtonRef.current?.focus();
       }}
     >
-      {inspectorTab === 'changes' && filesFolder && (
+      <Suspense fallback={null}>
+        {inspectorTab === 'changes' && filesFolder && (
         <ChangesPanel
           key={filesFolder.path}
           rootPath={filesFolder.path}
@@ -321,6 +328,7 @@ export function AppInspectorPane({
           onStartShell={terminalDrawer.startShell}
         />
       )}
+      </Suspense>
     </Inspector>
   );
 }

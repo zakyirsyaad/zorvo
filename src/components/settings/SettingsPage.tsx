@@ -1,8 +1,7 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { Suspense, useEffect, useId, useRef, type ReactNode } from "react";
 import { AgentCatalogPanel } from "../agents/AgentCatalogPanel";
 import { AgentToolsSetting } from "./AgentToolsSetting";
 import { ComputerUseGroup } from "./ComputerUseGroup";
-import { TerminalSignInDialog } from "../TerminalSignInDialog";
 import type { FolderOption } from "../onboarding/types";
 import { ToastStack } from "../ui/Toast";
 import type { AgentCatalogActions } from "../../hooks/useAgentCatalogActions";
@@ -13,6 +12,7 @@ import type { PersistedStateHandle } from "../../hooks/usePersistedState";
 import type { SettingsPage as SettingsPageState } from "../../hooks/useSettingsPage";
 import type { SettingsSignIn } from "../../hooks/useSettingsSignIn";
 import { isInUse } from "../../lib/enabled-agents";
+import { lazyComponent } from "../../lib/lazy";
 import type { AgentProfile, Settings } from "../../types";
 import { AppearanceSection } from "./AppearanceSection";
 import { GeneralSection, type GeneralAppUpdate } from "./GeneralSection";
@@ -20,6 +20,8 @@ import { GithubSection } from "./GithubSection";
 import { PrivateSection } from "./PrivateSection";
 import { SettingsHeader } from "./SettingsGroup";
 import { SettingsNav } from "./SettingsNav";
+
+const TerminalSignInDialog = lazyComponent(() => import("../TerminalSignInDialog").then((m) => m.TerminalSignInDialog));
 
 export interface SettingsPageProps {
   page: SettingsPageState;
@@ -108,27 +110,31 @@ export function SettingsPage({
 
   // The GitHub sign-in's dialog is drawn even when Settings is not: it belongs to a login that is running.
   const signInDialog = github?.dialog ? (
-    <TerminalSignInDialog
-      state={github.dialog}
-      output={github.output}
-      onClose={github.closeDialog}
-      onTryAgain={github.connect}
-      onInput={github.sendInput}
-      onResize={github.resize}
-    />
+    <Suspense fallback={null}>
+      <TerminalSignInDialog
+        state={github.dialog}
+        output={github.output}
+        onClose={github.closeDialog}
+        onTryAgain={github.connect}
+        onInput={github.sendInput}
+        onResize={github.resize}
+      />
+    </Suspense>
   ) : null;
   // An agent's login started here is drawn above Settings; once Settings is closed the app's own layer takes it.
   const agentDialog =
     agentSignIn?.terminal.dialog && isOpen ? (
-      <TerminalSignInDialog
-        state={agentSignIn.terminal.dialog}
-        output={agentSignIn.terminal.output}
-        onClose={agentSignIn.cancelSignIn}
-        onDone={agentSignIn.finishSignIn}
-        onTryAgain={agentSignIn.retrySignIn}
-        onInput={agentSignIn.terminal.sendInput}
-        onResize={agentSignIn.terminal.resize}
-      />
+      <Suspense fallback={null}>
+        <TerminalSignInDialog
+          state={agentSignIn.terminal.dialog}
+          output={agentSignIn.terminal.output}
+          onClose={agentSignIn.cancelSignIn}
+          onDone={agentSignIn.finishSignIn}
+          onTryAgain={agentSignIn.retrySignIn}
+          onInput={agentSignIn.terminal.sendInput}
+          onResize={agentSignIn.terminal.resize}
+        />
+      </Suspense>
     ) : null;
   if (section === null) return signInDialog;
 

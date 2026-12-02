@@ -1,9 +1,5 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import App from "./App";
-import { LinkMenuLayer } from "./components/LinkMenuLayer";
-import { PopoutApp } from "./components/PopoutApp";
-import { ComputerUsePill } from "./components/computer-use/ComputerUsePill";
 import { installContextMenuGuard } from "./lib/context-menu";
 import { loadAppFonts } from "./lib/fonts";
 import { readWindowMode } from "./lib/window-mode";
@@ -20,21 +16,42 @@ const rootElement = document.getElementById("root");
 const mode = readWindowMode(window.location.search);
 
 if (rootElement) {
-  void loadAppFonts().then(() => {
-    if (mode.kind === "pill") {
-      // The pill is one line and a button: no session, no links, no menu.
-      ReactDOM.createRoot(rootElement).render(
+  const root = ReactDOM.createRoot(rootElement);
+  if (mode.kind === "pill") {
+    // The pill is one line and a button: no session, no links, no menu, and no code font to wait on.
+    void import("./components/computer-use/ComputerUsePill").then(({ ComputerUsePill }) => {
+      root.render(
         <React.StrictMode>
           <ComputerUsePill />
         </React.StrictMode>,
       );
-      return;
-    }
-    ReactDOM.createRoot(rootElement).render(
-      <React.StrictMode>
-        {mode.kind === "popout" ? <PopoutApp sessionId={mode.sessionId} /> : <App />}
-        <LinkMenuLayer />
-      </React.StrictMode>
-    );
-  });
+    });
+  } else if (mode.kind === "popout") {
+    const { sessionId } = mode;
+    void Promise.all([
+      loadAppFonts(),
+      import("./components/PopoutApp"),
+      import("./components/LinkMenuLayer"),
+    ]).then(([, { PopoutApp }, { LinkMenuLayer }]) => {
+      root.render(
+        <React.StrictMode>
+          <PopoutApp sessionId={sessionId} />
+          <LinkMenuLayer />
+        </React.StrictMode>,
+      );
+    });
+  } else {
+    void Promise.all([
+      loadAppFonts(),
+      import("./App"),
+      import("./components/LinkMenuLayer"),
+    ]).then(([, { default: App }, { LinkMenuLayer }]) => {
+      root.render(
+        <React.StrictMode>
+          <App />
+          <LinkMenuLayer />
+        </React.StrictMode>,
+      );
+    });
+  }
 }

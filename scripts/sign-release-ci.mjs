@@ -115,15 +115,19 @@ export async function main(argv, env = process.env) {
   const [tag, buildDir] = argv;
   const privateKey = env.TAURI_SIGNING_PRIVATE_KEY ?? "";
   const password = env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "";
+  const ghToken = env.GH_TOKEN ?? env.GITHUB_TOKEN ?? "";
   const expectedSha = env.GITHUB_SHA;
   const outputFile = env.GITHUB_OUTPUT;
-  // Scrub updater secrets and project PATH entries before spawning npm or gh.
+  // Scrub updater secrets, GitHub tokens, and project PATH entries before spawning npm, tar, or codesign.
   process.env.PATH = withoutProjectDirs(process.env.PATH, ROOT);
   scrubSecrets(process.env);
+  delete process.env.GH_TOKEN;
+  delete process.env.GITHUB_TOKEN;
 
   const log = (message) => console.log(message);
+  const gh = (ghArgs, options = {}) => runGh(ghArgs, { ...options, env: ghToken ? { ...process.env, GH_TOKEN: ghToken } : process.env });
   const deps = {
-    gh: runGh,
+    gh,
     checkSignature: checkCodeSignature,
     prepareSigner: () => ensureSignerCli(ROOT, log),
     sign: async (options) => signWithTauri(options),

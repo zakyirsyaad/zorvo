@@ -291,20 +291,28 @@ describe("main", () => {
     expect(await main(["v0.6.1"])).toBe(2);
   });
 
-  it("scrubs updater secrets from process.env and returns 1 on ReleaseError", async () => {
+  it("scrubs updater secrets and GitHub tokens from process.env and returns 1 on ReleaseError", async () => {
     const origKey = process.env.TAURI_SIGNING_PRIVATE_KEY;
     const origPass = process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
+    const origGh = process.env.GH_TOKEN;
+    const origGithub = process.env.GITHUB_TOKEN;
     const origPath = process.env.PATH;
     process.env.TAURI_SIGNING_PRIVATE_KEY = "secret-in-process-env";
     process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "pass-in-process-env";
+    process.env.GH_TOKEN = "ghs_test_token";
+    process.env.GITHUB_TOKEN = "ghs_test_token_2";
     try {
-      const code = await main(["v0.6.1", join(dir, "missing")], { TAURI_SIGNING_PRIVATE_KEY: "" });
+      const code = await main(["v0.6.1", join(dir, "missing")], { TAURI_SIGNING_PRIVATE_KEY: "", GH_TOKEN: "ghs_test_token" });
       expect(code).toBe(1);
       expect(process.env.TAURI_SIGNING_PRIVATE_KEY).toBeUndefined();
       expect(process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD).toBeUndefined();
+      expect(process.env.GH_TOKEN).toBeUndefined();
+      expect(process.env.GITHUB_TOKEN).toBeUndefined();
     } finally {
       if (origKey !== undefined) process.env.TAURI_SIGNING_PRIVATE_KEY = origKey;
       if (origPass !== undefined) process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = origPass;
+      if (origGh !== undefined) process.env.GH_TOKEN = origGh;
+      if (origGithub !== undefined) process.env.GITHUB_TOKEN = origGithub;
       process.env.PATH = origPath;
     }
   });

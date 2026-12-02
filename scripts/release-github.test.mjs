@@ -289,4 +289,11 @@ describe("publishRelease", () => {
     const gh = fakeGh([[/^release edit/, { status: 1, stderr: "HTTP 403: Resource not accessible by integration\n" }]]);
     expect(() => publishRelease(gh, { repo: REPO, tag: TAG, prerelease: false })).toThrow(/Publishing v0\.6\.1 failed.*HTTP 403/);
   });
+
+  it("fails when gh returns an empty or non-HTTPS release URL", () => {
+    const emptyGh = fakeGh([[/--jq \.url/, { stdout: "   \n" }]]);
+    expect(() => publishRelease(emptyGh, { repo: REPO, tag: TAG, prerelease: false })).toThrow(/release URL/i);
+    const badGh = fakeGh([[/--jq \.url/, { stdout: "http://example.com/x\n" }]]);
+    expect(() => publishRelease(badGh, { repo: REPO, tag: TAG, prerelease: false })).toThrow(/release URL/i);
+  });
 });

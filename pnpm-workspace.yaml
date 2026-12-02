@@ -61,6 +61,8 @@ minimumReleaseAgeExclude:
   - rollup@4.64.6
   - typescript-eslint@8.71.2
   - zod@4.6.7
+  # Security patch for Dependabot Critical #48 (published 2026-11-29; past 7-day wait on 2026-12-06).
+  - cross-spawn@7.1.2
 
 allowBuilds:
   esbuild: true
@@ -73,13 +75,13 @@ allowBuilds:
   # Pulled in by @near-js/crypto for the operator login script; its native build is optional (it falls back to JavaScript) and the script only uses ed25519.
   secp256k1: false
 
-# Patched versions for packages that development tools pin exactly. @cloudflare/vitest-pool-workers
-# (0.22.0, and 0.23.0 too) depends on zod 4.4.3 and on a miniflare alpha that depends on undici 7.29.0
-# and sharp 0.35.2, all with open advisories; none is in the app or in the deployed Worker. Each target
-# is a fixed version the lockfile already had through another package, so a later advisory against it
-# means editing the target here. The tool is deprecated (renamed @cloudflare/vitest-plugin) and gets no
-# more releases, so these stay until server/ moves to that package; remove them then.
+# Patched versions for packages that development tools pin or resolve to vulnerable versions:
+# - @cloudflare/vitest-pool-workers -> zod 4.4.3, miniflare -> undici 7.29.0, sharp 0.35.2, ws 8.21.0 (#49)
+# - eslint 10.15.0 -> cross-spawn 7.0.6 (#48)
+# None of these ship in Zorvo.app or the deployed Worker.
 overrides:
   "undici@7.29.0": 7.30.1
   "sharp@0.35.2": 0.35.5
   "zod@4.4.3": 4.6.7
+  "ws@8.21.0": 8.23.0
+  "cross-spawn@7.0.6": 7.1.2

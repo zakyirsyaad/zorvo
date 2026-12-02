@@ -4,6 +4,8 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-02
+
 ### Added
 
 - **Warm ACP connection pooling and draft pre-warming.** Non-private, non-worker MCP-path sessions now reuse warm live or idle-pooled ACP connections matching the same `(folder, program, args, env, tools scope)` (with automatic cold-spawn fallback on refusal/transport error, 5-minute idle TTL, and immediate eviction on sign-in/setup/uninstall), and new-session drafts pre-warm `spawn + initialize` only (never opening throwaway sessions).
@@ -13,6 +15,7 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 - **Smoother streaming and long-session scrolling.** Removed `flushSync` from scheduled `requestAnimationFrame` transcript flushes, added per-reference caching in `useAgentWork` and `busyKey`-keyed memoization in `useBackgroundTasks`, split long Markdown replies into independently memoized blocks during streaming, deferred offscreen layout for older message rows via `content-visibility: auto`, and cached normalized `state.json` in `AppStore::load_state`.
 - **Calmer long-wait notices and subagent activity tracking.** Quiet waiting notices (after 3 minutes of silence or 5 minutes on a tool) now use muted styling and calm wording instead of warning styling ("It may be stuck."), while real repeated failures and ignored Stop requests keep attention styling; `AgentStallNotice` also resets its silence timer when a running subagent streams steps or thinking.
+- **Reliable keyboard focus return across chained dialogs.** When a modal dialog opens after a prior trigger becomes disabled and focus falls back to `document.body`, `useFocusTrap` now inherits the open modal's return target so focus returns cleanly when dialogs close.
 
 ## [0.24.1] - 2026-12-01
 
@@ -660,7 +663,8 @@ Tagged but never published; its fix shipped in 0.11.2.
 
 - Approval safety, terminal handling, the stream parser and working folders. ([#1])
 
-[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.1...HEAD
+[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.22.1...v0.23.0

@@ -40,7 +40,7 @@ describe("Wave 2 interaction smoothness and rendering performance", () => {
     expect(onResize).toHaveBeenLastCalledWith(380);
   });
 
-  it("debounces localStorage writes in useInspectorWidth during rapid drag updates", () => {
+  it("throttles localStorage writes in useInspectorWidth during rapid drag updates while persisting single updates immediately", () => {
     vi.useFakeTimers();
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const { result, unmount } = renderHook(() => useInspectorWidth("inspector"));
@@ -51,12 +51,13 @@ describe("Wave 2 interaction smoothness and rendering performance", () => {
       }
     });
     expect(result.current[0]).toBe(420);
-    expect(setItem).not.toHaveBeenCalled();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(setItem).toHaveBeenLastCalledWith("zorvo.inspectorWidth", "381");
 
     act(() => {
       vi.advanceTimersByTime(250);
     });
-    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(setItem).toHaveBeenCalledTimes(2);
     expect(setItem).toHaveBeenLastCalledWith("zorvo.inspectorWidth", "420");
     unmount();
   });

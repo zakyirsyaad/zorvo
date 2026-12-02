@@ -11,7 +11,7 @@ const KINDS = {
   browser: { key: "zorvo.browserWidth", max: BROWSER_MAX_WIDTH, initial: INSPECTOR_WIDTH.wide },
 } as const;
 
-const SAVE_DEBOUNCE_MS = 200;
+const SAVE_THROTTLE_MS = 200;
 
 type WidthKind = keyof typeof KINDS;
 
@@ -54,15 +54,20 @@ export function useInspectorWidth(kind: WidthKind = "inspector"): [width: number
       const { key, max, initial } = KINDS[kind];
       const next = clampInspectorWidth(px, max, initial);
       setStoredWidth(next);
-      pendingRef.current = { key, px: next };
-      if (timerRef.current !== null) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        if (pendingRef.current) {
-          writeWidth(pendingRef.current.key, pendingRef.current.px);
-          pendingRef.current = null;
-        }
-      }, SAVE_DEBOUNCE_MS);
+      // Persist single updates immediately; coalesce rapid drag updates with a trailing flush.
+      if (timerRef.current === null) {
+        writeWidth(key, next);
+        pendingRef.current = null;
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
+          if (pendingRef.current) {
+            writeWidth(pendingRef.current.key, pendingRef.current.px);
+            pendingRef.current = null;
+          }
+        }, SAVE_THROTTLE_MS);
+      } else {
+        pendingRef.current = { key, px: next };
+      }
     },
     [kind],
   );

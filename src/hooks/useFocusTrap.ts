@@ -27,7 +27,14 @@ function wrapTarget(container: HTMLElement, isBackward: boolean): HTMLElement | 
 const openTraps = new Map<HTMLElement, readonly HTMLElement[]>();
 
 function returnTargets(opener: HTMLElement | null): readonly HTMLElement[] {
-  if (opener === null) return [];
+  if (opener === null || opener === document.body) {
+    // A control inside an open modal can lose focus to `document.body` (for example when
+    // disabled during an async submit) right before a replacement modal mounts. Inherit
+    // the newest open modal's return targets so focus still returns to the original opener.
+    const latest = [...openTraps.values()].at(-1);
+    if (latest) return latest;
+    return opener ? [opener] : [];
+  }
   const outer = [...openTraps].find(([container]) => container.contains(opener));
   return [opener, ...(outer?.[1] ?? [])];
 }

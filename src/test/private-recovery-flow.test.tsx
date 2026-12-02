@@ -227,6 +227,26 @@ describe("one dialog at a time around a restore", () => {
     expect(opener).toHaveFocus();
   });
 
+  it("still gives focus back to Restore… even when focus falls to body while Restore is in flight", async () => {
+    emptyDevice();
+    fake().statusAfterRecover = creditsLanded();
+    let release: () => void = () => {};
+    fake().holds.private_recover = new Promise<void>((resolve) => (release = resolve));
+    await mount();
+    const { opener, dialog } = await openRestore();
+    await typeAndRestore(dialog, "ZRV-GOOD");
+    // Simulate focus dropping to document.body while the input is disabled mid-submit.
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => release());
+    const newCode = screen.getByRole("dialog", { name: "Save your recovery code" });
+    await click(within(newCode).getByRole("button", { name: "Remind me later" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
   it("a credit that lands under an open Restore dialog adds no second dialog", async () => {
     emptyDevice();
     await mount();

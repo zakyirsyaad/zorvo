@@ -1,0 +1,181 @@
+import "@testing-library/jest-dom/vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fakeTauriInvoke, type FakeTauriStore } from "./setup";
+
+type Listener = (event: { payload: unknown }) => void;
+const listeners = new Map<string, Listener>();
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: (event: string, cb: Listener) => {
+    listeners.set(event, cb);
+    return Promise.resolve(() => listeners.delete(event));
+  },
+  emit: () => Promise.resolve(),
+  emitTo: () => Promise.resolve(),
+}));
+
+import App from "../App";
+
+function fakeStore(): FakeTauriStore {
+  return (window as unknown as { __FAKE_TAURI_STORE__: FakeTauriStore }).__FAKE_TAURI_STORE__;
+}
+
+function emitAcp(payload: unknown) {
+  listeners.get("acp-event")?.({ payload });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  listeners.clear();
+});
+
+describe("OpenCode child session updates in App", () => {
+  it("keeps the session Running in Sidebar, Chat, and Overview while a background subagent runs after turn-end, and clears on completed", async () => {
+    const store = fakeStore();
+    store.state.sessions = [
+      {
+        id: "s-oc",
+        name: "AGENTS.md setup",
+        profileId: "opencode",
+        cwd: "/Users/test/developer/ai-perpetual-trading",
+        status: "running",
+        createdAt: 100,
+        transport: "acp",
+        acpSessionId: "ses_parent",
+      },
+    ];
+    store.transcripts["s-oc"] = [
+      { id: "m-1", role: "user", content: "Write the design spec", timestamp: 100 },
+      { id: "m-2", role: "agent", content: "Spec written. Reviewer is checking it.", timestamp: 120, isComplete: true, endedNormally: true },
+    ];
+
+    vi.spyOn(
+      (window as unknown as { __TAURI_INTERNALS__: { invoke: typeof fakeTauriInvoke } }).__TAURI_INTERNALS__,
+      "invoke",
+    ).mockImplementation((cmd, args) => fakeTauriInvoke(cmd, args));
+
+    await act(async () => {
+      render(<App />);
+    });
+
+    const sidebar = within(screen.getByRole("complementary"));
+    expect(sidebar.queryByText(/Running/)).toBeNull();
+    expect(screen.queryByTestId("background-tasks-line")).toBeNull();
+
+    // Parent turn has already ended; OpenCode pushes child_update for its background subagent.
+    await act(async () => {
+      emitAcp({
+        sessionId: "s-oc",
+        kind: "child-update",
+        childUpdate: {
+          rootSessionId: "ses_parent",
+          childSessionId: "ses_child_1",
+          parentSessionId: "ses_parent",
+          depth: 1,
+          title: "Builder check on redesign spec",
+          type: "status",
+          status: "running",
+        },
+      });
+      emitAcp({
+        sessionId: "s-oc",
+        kind: "child-update",
+        childUpdate: {
+          rootSessionId: "ses_parent",
+          childSessionId: "ses_child_1",
+          parentSessionId: "ses_parent",
+          depth: 1,
+          title: "Builder check on redesign spec",
+          type: "update",
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "ses_child_1:call_1",
+            title: "Builder check on redesign spec: read",
+            kind: "read",
+            status: "in_progress",
+          },
+        },
+      });
+    });
+
+    // Sidebar shows Running badge and Working tab count = 1.
+    expect(sidebar.getByText(/Running/)).toBeInTheDocument();
+    expect(sidebar.getByRole("button", { name: /Working 1/ })).toBeInTheDocument();
+
+    // Chat shows the background task status line with a clickable View button.
+    const bgLine = screen.getByTestId("background-tasks-line");
+    expect(bgLine).toHaveTextContent("1 background task running");
+
+    // Clicking View expands Overview showing the child subagent title and latest tool activity.
+    await act(async () => {
+      fireEvent.click(within(bgLine).getByRole("button", { name: "View" }));
+    });
+    expect(screen.getByText("Builder check on redesign spec")).toBeInTheDocument();
+    expect(screen.getByText("read")).toBeInTheDocument();
+
+    // Once the child completes, Running clears from Sidebar and Chat.
+    await act(async () => {
+      emitAcp({
+        sessionId: "s-oc",
+        kind: "child-update",
+        childUpdate: {
+          rootSessionId: "ses_parent",
+          childSessionId: "ses_child_1",
+          parentSessionId: "ses_parent",
+          depth: 1,
+          title: "Builder check on redesign spec",
+          type: "status",
+          status: "completed",
+        },
+      });
+    });
+
+    expect(sidebar.queryByText(/Running/)).toBeNull();
+    expect(screen.queryByTestId("background-tasks-line")).toBeNull();
+  });
+
+  it("clears active child subagents when the session exits", async () => {
+    const store = fakeStore();
+    store.state.sessions = [
+      {
+        id: "s-oc",
+        name: "AGENTS.md setup",
+        profileId: "opencode",
+        cwd: "/Users/test/developer/ai-perpetual-trading",
+        status: "running",
+        createdAt: 100,
+        transport: "acp",
+        acpSessionId: "ses_parent",
+      },
+    ];
+    store.transcripts["s-oc"] = [
+      { id: "m-1", role: "user", content: "hi", timestamp: 100 },
+      { id: "m-2", role: "agent", content: "ok", timestamp: 120, isComplete: true, endedNormally: true },
+    ];
+
+    await act(async () => {
+      render(<App />);
+    });
+
+    await act(async () => {
+      emitAcp({
+        sessionId: "s-oc",
+        kind: "child-update",
+        childUpdate: {
+          rootSessionId: "ses_parent",
+          childSessionId: "ses_child_1",
+          type: "status",
+          status: "running",
+          title: "Reviewer",
+        },
+      });
+    });
+    expect(screen.getByTestId("background-tasks-line")).toBeInTheDocument();
+
+    await act(async () => {
+      emitAcp({ sessionId: "s-oc", kind: "exit", code: 0 });
+    });
+    expect(screen.queryByTestId("background-tasks-line")).toBeNull();
+  });
+});

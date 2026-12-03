@@ -325,6 +325,34 @@ function handlePrompt(id, params) {
     });
     return;
   }
+  if (text === "subagent" && process.env.FAKE_ACP_SUBAGENT === "opencode") {
+    const sessionId = params.sessionId;
+    const base = {
+      rootSessionId: sessionId,
+      childSessionId: "ses_child_1",
+      parentSessionId: sessionId,
+      depth: 1,
+      title: "Builder check",
+    };
+    const childUpdate = (payload) => send({ method: "opencode/session/child_update", params: { ...base, ...payload } });
+    childUpdate({ type: "status", status: "created" });
+    childUpdate({ type: "status", status: "running" });
+    reply(id, { stopReason: "end_turn" });
+    setTimeout(() => {
+      childUpdate({
+        type: "update",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "ses_child_1:call_1",
+          title: "Builder check: read",
+          kind: "read",
+          status: "in_progress",
+        },
+      });
+      childUpdate({ type: "status", status: "completed" });
+    }, 15);
+    return;
+  }
   if (text === "subagent" && process.env.FAKE_ACP_SUBAGENT) {
     // A subagent's updates, marked the way Qwen Code or Claude Code marks them.
     const isQwen = process.env.FAKE_ACP_SUBAGENT === "qwen";

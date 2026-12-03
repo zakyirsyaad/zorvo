@@ -26,6 +26,16 @@ pub(super) fn route_event(
                 });
             }
         }
+        ConnectionEvent::Notification { method, params }
+            if method == "opencode/session/child_update" =>
+        {
+            if let Some(session_id) = child_update_session(routes, connection_key, &params) {
+                sink(AcpEvent::ChildUpdate {
+                    session_id,
+                    child_update: params,
+                });
+            }
+        }
         ConnectionEvent::Notification { method, params } if method == "elicitation/complete" => {
             route_complete(routes, sink, connection_key, &params)
         }
@@ -107,6 +117,19 @@ fn update_session(
         .get(&key)
         .or_else(|| routes.replaying.get(&key))
         .cloned()
+}
+
+/// The app session an `opencode/session/child_update` belongs to, keyed by its `rootSessionId`.
+fn child_update_session(
+    routes: &Arc<Mutex<Routes>>,
+    connection_key: u64,
+    params: &Value,
+) -> Option<String> {
+    let root_id = params["rootSessionId"]
+        .as_str()
+        .or_else(|| params["sessionId"].as_str())?;
+    let key = (connection_key, root_id.to_string());
+    routes.lock().ok()?.by_acp_id.get(&key).cloned()
 }
 
 /// The app session a message's `sessionId` belongs to on this connection.

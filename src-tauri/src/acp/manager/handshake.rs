@@ -138,7 +138,13 @@ pub(in crate::acp) fn initialize(connection: &AcpConnection) -> Result<Value, St
         "initialize",
         json!({
             "protocolVersion": PROTOCOL_VERSION,
-            "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false, "auth": { "terminal": true }, "elicitation": { "form": {}, "url": {} } },
+            "clientCapabilities": {
+                "fs": { "readTextFile": false, "writeTextFile": false },
+                "terminal": false,
+                "auth": { "terminal": true },
+                "elicitation": { "form": {}, "url": {} },
+                "_meta": { "opencode/child-session-updates": true },
+            },
             "clientInfo": { "name": "zorvo", "version": env!("CARGO_PKG_VERSION") },
         }),
         HANDSHAKE_TIMEOUT,

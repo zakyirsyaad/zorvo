@@ -43,6 +43,12 @@ pub fn event_payload(event: &AcpEvent) -> Value {
         AcpEvent::Update { session_id, update } => {
             json!({ "sessionId": session_id, "kind": "update", "update": without_images(update) })
         }
+        AcpEvent::ChildUpdate {
+            session_id,
+            child_update,
+        } => {
+            json!({ "sessionId": session_id, "kind": "child-update", "childUpdate": without_child_images(child_update) })
+        }
         AcpEvent::PermissionRequest {
             session_id,
             request_id,
@@ -129,6 +135,19 @@ fn without_images(update: &Value) -> Value {
             }
         }
     }
+    stripped
+}
+
+/// Applies [`without_images`] to the nested `update` of an `opencode/session/child_update` payload.
+fn without_child_images(child_update: &Value) -> Value {
+    if child_update["type"].as_str() != Some("update") {
+        return child_update.clone();
+    }
+    let Some(nested) = child_update.get("update") else {
+        return child_update.clone();
+    };
+    let mut stripped = child_update.clone();
+    stripped["update"] = without_images(nested);
     stripped
 }
 

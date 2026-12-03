@@ -24,6 +24,7 @@ import {
   isOpenTurnToolUpdate,
 } from '../../lib/session-activity';
 import { createId } from '../../lib/ids';
+import { applyChildSessionUpdate, type ChildSessionTaskState } from '../../lib/child-session-tasks';
 import { AGENT_EXITED_REASON, cleanReason } from '../../lib/workers';
 import { toCommands, useAcpSessions, type AcpOptions, type AcpSessionInfo, type TurnResult } from '../useAcpSessions';
 import { useLatest } from '../useLatest';
@@ -170,6 +171,15 @@ export function useAcpEngine({
   // Sessions running an unsolicited background turn (updates arriving outside a `session/prompt`).
   const [backgroundTurns, setBackgroundTurns] = useState<ReadonlySet<string>>(new Set());
   const backgroundTurnsRef = useRef(new Set<string>());
+  // Live child subagents pushed via `opencode/session/child_update`, per app session.
+  const [childTasks, setChildTasks] = useState<Readonly<Record<string, ChildSessionTaskState>>>({});
+  const clearChildTasks = useCallback((sessionId: string) => {
+    setChildTasks((prev) => {
+      if (!(sessionId in prev)) return prev;
+      const { [sessionId]: _cleared, ...rest } = prev;
+      return rest;
+    });
+  }, []);
   const backgroundTurnSinceRef = useRef(new Map<string, number>());
   const backgroundTurnCancelRef = useRef(new Set<string>());
   const backgroundTurnTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -369,6 +379,15 @@ export function useAcpEngine({
         isReplaying ? applyReplayUpdate(prev, update, ctx(sessionId)) : applyAcpUpdate(prev, update, ctx(sessionId)),
       );
     }),
+    onChildUpdate: unlessStopped((sessionId, childUpdate: unknown) => {
+      const now = Date.now();
+      setChildTasks((prev) => {
+        const current = prev[sessionId]?.tasks ?? [];
+        const next = applyChildSessionUpdate(current, childUpdate, now);
+        if (next === current) return prev;
+        return { ...prev, [sessionId]: { tasks: next, asOf: now } };
+      });
+    }),
     onPermission: unlessStopped((sessionId, request: PermissionRequestPayload) => {
       if (backgroundTurnsRef.current.has(sessionId)) clearBackgroundTimer(sessionId);
       updateNow(sessionId, (prev) => applyPermissionRequest(prev, request, ctx(sessionId)));
@@ -452,6 +471,7 @@ export function useAcpEngine({
       const wasEnded = endAgentAsked.current.delete(sessionId);
       if (wasEnded) onAgentEnded?.(sessionId);
       dropBackgroundTurn(sessionId);
+      clearChildTasks(sessionId);
       markPreparing(sessionId, false);
       agentFailures.clear(sessionId);
       forgetStopAsked(sessionId);
@@ -1042,6 +1062,7 @@ export function useAcpEngine({
     // a deleted session's transcript goes away after these land, not before.
     queued.flush();
     dropBackgroundTurn(sessionId);
+    clearChildTasks(sessionId);
     markPreparing(sessionId, false);
     agentFailures.clear(sessionId);
     forgetStopAsked(sessionId);
@@ -1256,6 +1277,7 @@ export function useAcpEngine({
     busySinceOf: (sessionId: string) => acp.busySinceOf(sessionId) ?? backgroundTurnSinceRef.current.get(sessionId),
     /** The failed requests in a row the session's agent reported, if any. */
     failuresOf: (sessionId: string) => agentFailures.failures[sessionId],
+    childTasks,
     canFork: acp.canFork,
   };
 }

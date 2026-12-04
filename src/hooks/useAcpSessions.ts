@@ -86,6 +86,8 @@ export interface TurnResult {
 
 export interface AcpHandlers {
   onUpdate: (sessionId: string, update: unknown) => void;
+  /** OpenCode's `opencode/session/child_update` notification for a background child subagent. */
+  onChildUpdate?: (sessionId: string, childUpdate: unknown) => void;
   onPermission: (sessionId: string, request: PermissionRequestPayload) => void;
   /** The agent asks the user for input, or to open a page; a malformed request is never passed on. */
   onElicitation: (sessionId: string, card: ElicitationCard) => void;
@@ -259,6 +261,9 @@ export function useAcpSessions(handlers: AcpHandlers) {
           h.onUpdate(sessionId, update);
           break;
         }
+        case 'child-update':
+          h.onChildUpdate?.(sessionId, payload.childUpdate);
+          break;
         case 'permission':
           h.onPermission(sessionId, {
             requestId: payload.requestId as string | number,

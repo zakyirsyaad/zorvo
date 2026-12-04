@@ -819,3 +819,36 @@ fn an_update_that_is_not_a_tools_keeps_its_images() {
     });
     assert_eq!(payload["update"], update);
 }
+
+#[test]
+fn child_update_reaches_the_webview_without_nested_tool_images() {
+    let payload = event_payload(&AcpEvent::ChildUpdate {
+        session_id: "s-1".into(),
+        child_update: json!({
+            "rootSessionId": "acp-1",
+            "childSessionId": "ses_child_1",
+            "type": "update",
+            "title": "Builder check",
+            "update": {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "ses_child_1:call_1",
+                "content": [
+                    { "type": "content", "content": { "type": "text", "text": "checked" } },
+                    { "type": "content", "content": { "type": "image", "data": "SECRET_IMG", "mimeType": "image/png" } }
+                ]
+            }
+        }),
+    });
+
+    assert_eq!(payload["sessionId"], "s-1");
+    assert_eq!(payload["kind"], "child-update");
+    assert_eq!(payload["childUpdate"]["childSessionId"], "ses_child_1");
+    assert_eq!(
+        payload["childUpdate"]["update"]["content"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(!payload.to_string().contains("SECRET_IMG"));
+}

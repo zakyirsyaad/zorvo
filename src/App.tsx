@@ -62,6 +62,7 @@ import { useAppearance } from "./hooks/useAppearance";
 import { usePersistedState } from "./hooks/usePersistedState";
 import { useAllAgentTasks } from "./hooks/useAgentTasks";
 import { isWorkingTask } from "./lib/agent-tasks";
+import { mergeAgentTasks } from "./lib/child-session-tasks";
 import { useBackgroundTasks } from "./hooks/useBackgroundTasks";
 import { useNextStep } from "./hooks/useNextStep";
 import { requestBrowserOpen } from "./lib/browser";
@@ -733,11 +734,15 @@ export default function App() {
     transcripts,
     turnKeys: agentTaskTurnKeys,
   });
-  const agentTasks = activeSession ? (allAgentTasks[activeSession.id] ?? null) : null;
+  const agentTasksOf = (sessionId: string) => mergeAgentTasks(allAgentTasks[sessionId], acp.childTasks[sessionId]);
+  const agentTasks = useMemo(
+    () => (activeSession ? mergeAgentTasks(allAgentTasks[activeSession.id], acp.childTasks[activeSession.id]) : null),
+    [activeSession, allAgentTasks, acp.childTasks],
+  );
   const isSessionStarting = (sessionId: string) => acp.isStarting(sessionId) || isRestarting(sessionId);
   const hasBackgroundTasks = (sessionId: string) =>
     backgroundTasks.tasks.some((task) => task.kind === "shell" && task.sessionId === sessionId) ||
-    (allAgentTasks[sessionId]?.tasks.some(isWorkingTask) ?? false);
+    (agentTasksOf(sessionId)?.tasks.some(isWorkingTask) ?? false);
   const inspectorTabs = offeredTabs({
     hasFolder: Boolean(filesFolder),
     isRepository,

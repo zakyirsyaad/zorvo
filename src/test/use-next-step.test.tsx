@@ -81,7 +81,7 @@ describe("useNextStep", () => {
 
   it("opens the pull request and the preview without sending", async () => {
     const { hook, send, openUrl, openPreview } = setup({ pullRequest: PR, tasks: [{ id: "p", kind: "shell", name: "pnpm dev", status: "Running", startedAt: 1, sessionId: "s-1", pid: 2, ports: [5173] }] });
-    await waitFor(() => expect(hook.result.current).not.toBeNull());
+    await waitFor(() => expect(hook.result.current?.facts.pr).toBeDefined());
     act(() => hook.result.current?.onPress({ kind: "action", action: "open_pr", label: "Open PR", isPick: false }));
     act(() => hook.result.current?.onPress({ kind: "action", action: "open_preview", label: "Open in Zorvo's browser", isPick: false }));
     expect(openUrl).toHaveBeenCalledWith("https://github.com/o/r/pull/7");

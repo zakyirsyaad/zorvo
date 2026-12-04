@@ -138,6 +138,11 @@ pub enum AcpEvent {
         session_id: String,
         update: Value,
     },
+    /// OpenCode's `opencode/session/child_update` notification for a background child subagent.
+    ChildUpdate {
+        session_id: String,
+        child_update: Value,
+    },
     PermissionRequest {
         session_id: String,
         request_id: Value,

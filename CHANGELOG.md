@@ -4,6 +4,10 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Added
+
+- **Live visibility for OpenCode background subagents (`opencode/session/child_update`).** Advertised `opencode/child-session-updates` in ACP `initialize` capabilities, routed `opencode/session/child_update` notifications in the Rust ACP manager (stripping nested tool images), and tracked active child subagents in `useAcpEngine` so OpenCode sessions with running background subagents stay visible as **Running** in the sidebar (`Working` filter), show the quiet `background task running · View` indicator in chat after the parent turn ends, and report live subagent titles and latest tool activity in the session Overview card.
+
 ## [0.25.1] - 2026-12-02
 
 ### Changed

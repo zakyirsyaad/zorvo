@@ -4,6 +4,8 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-05
+
 ### Added
 
 - **Live visibility for OpenCode background subagents (`opencode/session/child_update`).** Advertised `opencode/child-session-updates` in ACP `initialize` capabilities, routed `opencode/session/child_update` notifications in the Rust ACP manager (stripping nested tool images), and tracked active child subagents in `useAcpEngine` so OpenCode sessions with running background subagents stay visible as **Running** in the sidebar (`Working` filter), show the quiet `background task running · View` indicator in chat after the parent turn ends, and report live subagent titles and latest tool activity in the session Overview card.
@@ -681,7 +683,8 @@ Tagged but never published; its fix shipped in 0.11.2.
 
 - Approval safety, terminal handling, the stream parser and working folders. ([#1])
 
-[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.1...HEAD
+[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.2...HEAD
+[0.25.2]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.1...v0.25.0
 [0.24.1]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.0...v0.24.1

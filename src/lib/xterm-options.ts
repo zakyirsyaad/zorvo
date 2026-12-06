@@ -36,5 +36,6 @@ export const XTERM_OPTIONS: ITerminalOptions = {
     brightWhite: '#ffffff',
   },
   scrollback: 5000,
-  convertEol: true,
+  // The PTY already turns a newline into CRLF; converting again would move a raw-mode program two lines.
+  convertEol: false,
 };

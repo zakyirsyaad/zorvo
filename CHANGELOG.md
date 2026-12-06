@@ -4,6 +4,16 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Fixed
+
+- **Terminal no longer loses Escape and Cmd shortcuts to the app.** Escape pressed inside a sign-in terminal now stays with the login program instead of closing the dialog and ending the login, and the shell shortcuts (Cmd K, Cmd N, Cmd B, Cmd [, Cmd ], Cmd .) leave a focused terminal alone; Cmd , still opens Settings.
+- **The Terminal tab keeps its screen.** Switching the inspector to another tab hides the terminal instead of unmounting it, so xterm keeps its screen, scroll position and selection rather than replaying up to 2 000 000 characters on return.
+- **Terminal input failures are visible.** A keystroke or resize the PTY can no longer take marks the tab exited and says "That shell has stopped." once, instead of dropping input silently.
+- **Bracketed paste is detected across chunk boundaries**, so a multi-line command from chat pastes into the shell instead of falling back to the clipboard, and a second shell is opened when the reusable one started a job between the check and the send.
+- **One OpenCode sign-in no longer leaves another hanging**, and the quiet note under a slash command says OpenCode may still be working in the background.
+- **The agent's stdin is written by its own thread.** A full pipe now stalls that thread instead of the reader thread that answers the agent's requests, closing a deadlock, and the PTY reader polls for exit without holding the child lock, so `terminate_session` can always end a stuck process.
+- **A permission request can only be answered by the session it was asked for**, even when several sessions share one agent connection.
+
 ## [0.25.2] - 2026-12-05
 
 ### Added

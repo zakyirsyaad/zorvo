@@ -95,6 +95,12 @@ describe("messages, as drawn", () => {
 
     const plainRow = renderRow({ ...mine, id: "u-2", content: "/init" }, { agentName: "OpenCode" });
     expect(within(plainRow).queryByRole("note")).toBeNull();
+
+    // OpenCode's adapter ends a slash command's turn before the work it started.
+    const openCodeRow = renderRow({ ...mine, id: "u-3", content: "/init", emptyCommandReply: true }, { agentName: "OpenCode", agentProfileId: "opencode" });
+    expect(within(openCodeRow).getByRole("note")).toHaveTextContent(
+      "OpenCode may still be working on this in the background. New output will appear here.",
+    );
   });
 });
 

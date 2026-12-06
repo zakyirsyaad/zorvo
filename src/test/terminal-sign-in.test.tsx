@@ -317,6 +317,16 @@ describe("TerminalSignInDialog", () => {
     return { output, ...handlers };
   }
 
+  it("leaves Escape to the terminal while it has focus, and closes otherwise", () => {
+    const { onClose } = renderDialog("running");
+    const terminal = document.querySelector("[data-terminal-view]") as HTMLElement;
+    fireEvent.keyDown(terminal, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("names the agent, at 16/24, with no method line under it", () => {
     renderDialog("running");
     expect(screen.getByRole("dialog", { name: "Sign in to Qwen Code" })).toBeTruthy();

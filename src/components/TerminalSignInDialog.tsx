@@ -83,7 +83,11 @@ export function TerminalSignInDialog({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape") return;
+      // Escape belongs to the terminal while it has focus: it leaves vim, less, a picker, a prompt.
+      const target = event.target;
+      if (target instanceof Element && target.closest("[data-sign-in-terminal]") !== null) return;
+      onClose();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);

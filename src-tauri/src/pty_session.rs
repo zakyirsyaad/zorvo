@@ -284,12 +284,18 @@ impl PtySessionManager {
                 // holds the terminal: the child leads the PTY's session, and macOS
                 // revokes a session's terminal when its leader exits (see
                 // `a_shell_that_exits_while_a_job_holds_its_terminal_reports_its_exit_once`).
-                let exit_code = match child_for_wait.lock() {
-                    Ok(mut ch) => match ch.wait() {
-                        Ok(status) => status.exit_code(),
-                        Err(_) => 1,
-                    },
-                    Err(_) => 1,
+                // The child lock is taken only to poll: holding it while waiting would starve
+                // `kill_session`, which needs the same lock to end a process that never exits.
+                let exit_code = loop {
+                    match child_for_wait.lock() {
+                        Ok(mut ch) => match ch.try_wait() {
+                            Ok(Some(status)) => break status.exit_code(),
+                            Ok(None) => {}
+                            Err(_) => break 1,
+                        },
+                        Err(_) => break 1,
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
                 };
 
                 // Dispatch exit event

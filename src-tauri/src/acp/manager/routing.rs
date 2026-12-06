@@ -45,7 +45,7 @@ pub(super) fn route_event(
         }
         ConnectionEvent::Request { id, method, params } => {
             let session_id = app_id_for(routes, connection_key, &params);
-            route_request(sink, connection, session_id, id, &method, params)
+            route_request(routes, sink, connection, session_id, id, &method, params)
         }
         ConnectionEvent::Exited { code } => {
             let gone: Vec<String> = routes
@@ -149,6 +149,7 @@ pub(super) fn app_id_for(
 
 /// Answers a request from the agent or hands it to the app session it is for.
 fn route_request(
+    routes: &Arc<Mutex<Routes>>,
     sink: &Arc<AcpEventSink>,
     connection: &Weak<AcpConnection>,
     session_id: Option<String>,
@@ -157,11 +158,19 @@ fn route_request(
     params: Value,
 ) {
     match (method, session_id) {
-        ("session/request_permission", Some(session_id)) => sink(AcpEvent::PermissionRequest {
-            session_id,
-            request_id: id,
-            params,
-        }),
+        ("session/request_permission", Some(session_id)) => {
+            // Remembered so only the session it was asked for can answer it.
+            if let Ok(mut routes) = routes.lock() {
+                routes
+                    .permissions
+                    .insert(id.to_string(), session_id.clone());
+            }
+            sink(AcpEvent::PermissionRequest {
+                session_id,
+                request_id: id,
+                params,
+            })
+        }
         // No app session to ask: the agent asked before answering the
         // `session/new`, `session/load` or `session/fork` that opens it (its
         // answer routes it), or the session is unknown. It can't wait for

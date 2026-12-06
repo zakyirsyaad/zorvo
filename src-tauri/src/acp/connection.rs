@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::thread;
@@ -16,6 +16,9 @@ use super::jsonrpc::{self, Incoming};
 const STDERR_TAIL_LINES: usize = 40;
 /// How often the reader checks whether the agent has exited after stdout closed.
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// How long `write_line` waits for the writer thread to report a dead pipe before
+/// assuming the line is simply queued behind a slow write.
+const WRITE_ACK_TIMEOUT_MS: u64 = 250;
 
 /// What the reader thread reports besides responses to our own requests.
 #[derive(Debug, Clone)]
@@ -44,7 +47,11 @@ pub struct AcpConnection {
     program: String,
     /// The `PATH` entries of its launch env; empty when it inherited ours.
     path_entries: Vec<String>,
-    stdin: Mutex<ChildStdin>,
+    /// Sends one JSON-RPC line to the writer thread, which owns stdin and keeps
+    /// lines in order. The send itself never blocks on the pipe; a short wait for
+    /// the writer's answer turns a dead pipe into an error, so a caller still
+    /// learns the agent cannot be reached.
+    input_tx: mpsc::Sender<(Vec<u8>, mpsc::Sender<bool>)>,
     /// Shared with the reader thread, which reaps the process once it exits.
     child: Arc<Mutex<Child>>,
     next_id: AtomicU64,
@@ -98,7 +105,27 @@ impl AcpConnection {
         let connection = Arc::new(Self {
             program: program.to_string(),
             path_entries: path_entries_of(env),
-            stdin: Mutex::new(stdin),
+            input_tx: {
+                let (input_tx, input_rx) = mpsc::channel::<(Vec<u8>, mpsc::Sender<bool>)>();
+                let mut stdin = stdin;
+                thread::Builder::new()
+                    .name("acp-writer".to_string())
+                    .spawn(move || {
+                        while let Ok((bytes, ack)) = input_rx.recv() {
+                            if stdin.write_all(&bytes).is_err() {
+                                let _ = ack.send(false);
+                                break;
+                            }
+                            if stdin.flush().is_err() {
+                                let _ = ack.send(false);
+                                break;
+                            }
+                            let _ = ack.send(true);
+                        }
+                    })
+                    .map_err(|e| format!("Failed to start the agent's writer thread: {}", e))?;
+                input_tx
+            },
             child: Arc::new(Mutex::new(child)),
             next_id: AtomicU64::new(1),
             pending: Arc::new(Mutex::new(HashMap::new())),
@@ -177,15 +204,19 @@ impl AcpConnection {
     }
 
     fn write_line(&self, line: &str) -> Result<(), String> {
-        let mut stdin = self
-            .stdin
-            .lock()
-            .map_err(|_| "Agent stdin lock poisoned".to_string())?;
-        stdin
-            .write_all(line.as_bytes())
-            .and_then(|_| stdin.write_all(b"\n"))
-            .and_then(|_| stdin.flush())
-            .map_err(|e| format!("Failed to write to the agent: {}", e))
+        let mut bytes = Vec::with_capacity(line.len() + 1);
+        bytes.extend_from_slice(line.as_bytes());
+        bytes.push(b'\n');
+        let (ack_tx, ack_rx) = mpsc::channel::<bool>();
+        self.input_tx
+            .send((bytes, ack_tx))
+            .map_err(|_| "Failed to write to the agent: its input is closed".to_string())?;
+        // A dead pipe answers at once; a slow agent may still be draining this line, which is fine.
+        match ack_rx.recv_timeout(Duration::from_millis(WRITE_ACK_TIMEOUT_MS)) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("Failed to write to the agent: its input is closed".to_string()),
+            Err(_) => Ok(()),
+        }
     }
 
     /// Sends a request; `on_done` runs on the reader thread with the result.

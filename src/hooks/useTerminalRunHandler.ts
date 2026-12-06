@@ -64,6 +64,13 @@ export function useTerminalRunHandler({
         if (!terminalId) {
           terminalId = existingTabs.length === 0 ? await startFirst(folder) : await terms.open(folder);
           isNewShell = true;
+        } else {
+          // A job may have started between the check and the send: a shell that is busy now gets a fresh one.
+          const isBusyNow = await invoke<boolean>("workspace_terminal_is_busy", { id: terminalId }).catch(() => true);
+          if (isBusyNow) {
+            terminalId = await terms.open(folder);
+            isNewShell = true;
+          }
         }
         if (!terminalId) return;
 

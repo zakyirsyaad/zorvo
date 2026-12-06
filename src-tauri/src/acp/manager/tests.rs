@@ -2,6 +2,29 @@ use serde_json::json;
 
 use super::*;
 
+/// A session may answer only the permission requests asked for it, even when it shares a connection.
+#[test]
+fn a_permission_request_can_only_be_answered_by_its_own_session() {
+    let manager = AcpManager::new(Box::new(|_| {}));
+    manager
+        .routes
+        .lock()
+        .unwrap()
+        .permissions
+        .insert(json!("req-7").to_string(), "s-owner".to_string());
+
+    let wrong = manager.respond_permission("s-other", &json!("req-7"), Some("allow_once"), None);
+    assert_eq!(
+        wrong,
+        Err("That request belongs to another session".to_string())
+    );
+
+    // The owner passes the check; with no such session it fails on the connection instead.
+    let owner = manager.respond_permission("s-owner", &json!("req-7"), Some("allow_once"), None);
+    assert!(owner.is_err());
+    assert!(!owner.unwrap_err().contains("another session"));
+}
+
 fn credits_error() -> Value {
     json!({ "code": -32603, "message": "Internal error",
             "data": { "details": "402 api_key_limit_exceeded" } })

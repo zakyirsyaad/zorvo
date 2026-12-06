@@ -226,6 +226,9 @@ struct Routes {
     pool: IdlePool,
     /// Keys with a draft pre-warm currently in flight so duplicate prewarms are skipped.
     prewarming: HashSet<PoolKey>,
+    /// Permission request id (as JSON text) -> the app session it was asked for.
+    /// A session may only answer its own request, even when it shares a connection.
+    permissions: HashMap<String, String>,
 }
 
 /// A session already taken off the routes by `AcpManager::detach`: its open
@@ -861,6 +864,19 @@ impl AcpManager {
     ) -> Result<(), String> {
         // Checked before the connection is looked up, so bad input is refused on its own terms.
         let response = permission_response(option_id, answers)?;
+        // A session answers only the requests asked for it, even when the connection is shared.
+        if let Ok(mut routes) = self.routes.lock() {
+            let key = request_id.to_string();
+            match routes.permissions.get(&key) {
+                Some(owner) if owner != app_session_id => {
+                    return Err("That request belongs to another session".to_string());
+                }
+                Some(_) => {
+                    routes.permissions.remove(&key);
+                }
+                None => {}
+            }
+        }
         let (connection, _) = self.connection_for(app_session_id)?;
         connection.respond(request_id, response)
     }
@@ -1085,6 +1101,10 @@ impl AcpManager {
         routes
             .replaying
             .retain(|_, routed| routed != app_session_id);
+        // Requests still unanswered never reach the agent: its session is going away.
+        routes
+            .permissions
+            .retain(|_, owner| owner != app_session_id);
         let unused = entry.filter(|entry| {
             !routes
                 .sessions

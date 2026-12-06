@@ -155,7 +155,8 @@ describe("Workspace terminal in the app", () => {
 
     await openSession("Add search");
 
-    expect(screen.getByText("No terminal in titan-investment.")).toBeInTheDocument();
+    // The Terminal tab belongs to the session it was opened in: another one shows without it.
+    expect(screen.queryByTestId("view-shell-1")).toBeNull();
     expect(callsTo(spy, "workspace_terminal_open")).toHaveLength(1);
   });
 
@@ -171,7 +172,7 @@ describe("Workspace terminal in the app", () => {
     expect(callsTo(spy, "workspace_terminal_open").map(([, args]) => args)).toEqual([{ path: WORKTREE.path }]);
   });
 
-  it("switching sessions keeps the first folder's terminal", async () => {
+  it("switching back to its session finds the same terminal", async () => {
     fakeStore().state.sessions = [
       seedSession("s-a", "Fix login", REPO, 1000),
       seedSession("s-b", "Add search", OTHER, 2000),
@@ -184,7 +185,10 @@ describe("Workspace terminal in the app", () => {
     });
 
     await openSession("Add search");
+    expect(screen.queryByTestId("view-shell-1")).toBeNull();
+
     await openSession("Fix login");
+    await openInspectorTab("Terminal");
 
     expect(callsTo(spy, "workspace_terminal_open")).toHaveLength(1);
     expect(screen.getByRole("tab", { name: "shell" })).toBeInTheDocument();
@@ -232,6 +236,8 @@ describe("Workspace terminal in the app", () => {
     expect(callsTo(spy, "remove_session_worktree")).toHaveLength(1);
     expect(callsTo(spy, "workspace_terminal_close")).toHaveLength(0);
     expect((await screen.findByRole("alert")).textContent).toContain("uncommitted changes");
+    // The tab closed with the session, and the shells it left behind are still there.
+    await openInspectorTab("Terminal");
     expect(screen.getByTestId("view-shell-1")).toBeInTheDocument();
   });
 

@@ -13,6 +13,7 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 - **One OpenCode sign-in no longer leaves another hanging**, and the quiet note under a slash command says OpenCode may still be working in the background.
 - **The agent's stdin is written by its own thread.** A full pipe now stalls that thread instead of the reader thread that answers the agent's requests, closing a deadlock, and the PTY reader polls for exit without holding the child lock, so `terminate_session` can always end a stuck process.
 - **A permission request can only be answered by the session it was asked for**, even when several sessions share one agent connection.
+- **Run from chat actually runs.** Showing the Terminal tab starts a shell, and the Run right after it now waits for that same start instead of giving up (it used to return early and send nothing). Run also puts the caret in the terminal it used, says so when no folder is open, and Show terminal focuses a shell that is already on screen.
 
 ## [0.25.2] - 2026-12-05
 

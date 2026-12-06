@@ -8,6 +8,7 @@ import {
   type TerminalRunDetail,
 } from "../lib/terminal-run";
 import type { WorkspaceTerminals } from "./useWorkspaceTerminals";
+import { requestTerminalFocus } from "../lib/terminal-run";
 
 const NEW_SHELL_OUTPUT_WAIT_MS = 600;
 const NEW_SHELL_PASTE_WAIT_MS = 1_500;
@@ -40,6 +41,8 @@ export function useTerminalRunHandler({
   useEffect(() => {
     latest.current = { folderPath, terminals, openTerminalTab, startFirstShell, onNotice };
   }, [folderPath, terminals, openTerminalTab, startFirstShell, onNotice]);
+  // The terminal this handler just put in front: its focus request must not reopen the tab again.
+  const justLaunchedRef = useRef<string | null>(null);
 
   useEffect(() => {
     const onRun = (event: Event) => {
@@ -47,7 +50,10 @@ export function useTerminalRunHandler({
       if (!detail?.command) return;
       const { folderPath: folder, terminals: terms, openTerminalTab: showTab, startFirstShell: startFirst, onNotice: notify } =
         latest.current;
-      if (!folder) return;
+      if (!folder) {
+        notify("Open a project folder first to run this in a terminal.");
+        return;
+      }
 
       void (async () => {
         showTab();
@@ -75,6 +81,9 @@ export function useTerminalRunHandler({
         if (!terminalId) return;
 
         terms.selectTab(folder, terminalId);
+        // The terminal is now the one on screen: put the caret in it, so Enter and typing work at once.
+        justLaunchedRef.current = terminalId;
+        requestTerminalFocus(terminalId);
         detail.onLaunched?.(terminalId);
 
         if (detail.execute) {
@@ -105,7 +114,12 @@ export function useTerminalRunHandler({
       if (!detail?.terminalId) return;
       const { folderPath: folder, terminals: terms, openTerminalTab: showTab } = latest.current;
       if (!folder) return;
-      showTab();
+      // The Run above already showed the tab; only a click on Show terminal shows it here.
+      if (justLaunchedRef.current === detail.terminalId) {
+        justLaunchedRef.current = null;
+      } else {
+        showTab();
+      }
       if (terms.tabsFor(folder).some((tab) => tab.id === detail.terminalId)) {
         terms.selectTab(folder, detail.terminalId);
       }

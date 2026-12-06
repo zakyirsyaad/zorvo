@@ -124,6 +124,24 @@ describe("TerminalDrawer", () => {
     expect(mounts).toEqual([expect.objectContaining({ sessionId: "shell-1", autoFocus: true })]);
   });
 
+  it("focuses a mounted terminal when the chat asks for it", async () => {
+    const terminals = fakeTerminals([tab("shell-1", "/work/zorvo", 1)]);
+    render(<TerminalDrawer {...baseProps} terminals={terminals} />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    focusCalls.length = 0;
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent("zorvo:terminal-focus", { detail: { terminalId: "shell-1" } }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(focusCalls).toEqual(["shell-1"]);
+  });
+
   it("does not focus a first shell that appears after you left its folder", () => {
     let tabs: WorkspaceTerminalTab[] = [tab("shell-2", "/work/other", 1)];
     const terminals = fakeTerminals([], { tabsFor: (folderPath) => tabs.filter((t) => t.folderPath === folderPath) });

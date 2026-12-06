@@ -25,19 +25,21 @@ export function useTerminalDrawer(
   terminals: Pick<WorkspaceTerminals, 'tabsFor' | 'open'>,
 ): TerminalDrawerState {
   const [starting, setStarting] = useState<readonly string[]>([]);
-  // The state lags a click; the ref is what the next click sees.
-  const inFlight = useRef<Set<string>>(new Set());
+  // The state lags a click; this is what the next call sees. A second call for the same
+  // folder shares the start already under way instead of getting null and doing nothing:
+  // showing the Terminal tab starts a shell, and Run then asks for that same shell.
+  const inFlight = useRef<Map<string, Promise<string | null>>>(new Map());
 
-  const startShell = async (folder: string): Promise<string | null> => {
-    if (inFlight.current.has(folder)) return null;
-    inFlight.current.add(folder);
-    setStarting((current) => [...current, folder]);
-    try {
-      return await terminals.open(folder);
-    } finally {
+  const startShell = (folder: string): Promise<string | null> => {
+    const running = inFlight.current.get(folder);
+    if (running) return running;
+    setStarting((current) => (current.includes(folder) ? current : [...current, folder]));
+    const start = terminals.open(folder).finally(() => {
       inFlight.current.delete(folder);
       setStarting((current) => current.filter((candidate) => candidate !== folder));
-    }
+    });
+    inFlight.current.set(folder, start);
+    return start;
   };
 
   const ensureShell = (folder: string) => {

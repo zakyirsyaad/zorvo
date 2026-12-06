@@ -44,6 +44,36 @@ describe("useInspector", () => {
     expect(result.current.isBrowserExpanded).toBe(false);
   });
 
+  it("closes the Terminal tab when another session comes on screen", () => {
+    const { result, rerender } = renderInspector(true);
+    act(() => result.current.show("terminal"));
+    expect(result.current.tab).toBe("terminal");
+
+    // The same session keeps it open.
+    rerender({ folder: "/Users/test/zorvo", offered: ALL, view: "s-a" });
+    expect(result.current.tab).toBe("terminal");
+
+    // Another session starts with it closed, and a reopen does not bring it back.
+    rerender({ folder: "/Users/test/zorvo", offered: ALL, view: "s-b" });
+    expect(result.current.tab).toBeNull();
+    act(() => result.current.toggle(ALL));
+    expect(result.current.tab).not.toBe("terminal");
+  });
+
+  it("does not reopen Terminal in another session after the inspector was closed on it", () => {
+    const { result, rerender } = renderInspector(true);
+    act(() => result.current.show("terminal"));
+    act(() => result.current.close());
+    expect(result.current.tab).toBeNull();
+
+    rerender({ folder: "/Users/test/zorvo", offered: ALL, view: "s-b" });
+    act(() => result.current.toggle(ALL));
+
+    // The remembered tab must not carry the previous session's Terminal over.
+    expect(result.current.tab).not.toBe("terminal");
+    expect(result.current.tab).toBe("changes");
+  });
+
   it("opens the last tab, or Changes first in a repository", () => {
     setWindowWidth(1440);
     const repo = renderInspector(true);

@@ -4,6 +4,7 @@ import { TerminalView, type TerminalViewHandle } from "../TerminalView";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { tabLabel } from "../../lib/terminal-labels";
+import { TERMINAL_FOCUS, type TerminalFocusDetail } from "../../lib/terminal-run";
 import type { WorkspaceTerminals, WorkspaceTerminalTab } from "../../hooks/useWorkspaceTerminals";
 
 export interface TerminalDrawerProps {
@@ -16,6 +17,8 @@ export interface TerminalDrawerProps {
   onStartShell: (folderPath: string) => Promise<string | null>;
   /** Shows a Hide terminal button; inside the inspector the inspector closes it. */
   onHide?: () => void;
+  /** Whether the tab holding this drawer is the one on screen; coming back to it takes focus. */
+  isShown?: boolean;
 }
 
 /**
@@ -29,6 +32,7 @@ export function TerminalDrawer({
   startingFor,
   onStartShell,
   onHide,
+  isShown = true,
 }: TerminalDrawerProps) {
   const tabs = terminals.tabsFor(folderPath);
   // Each shell's size as xterm last fit it, for the strip's readout: none until a fit.
@@ -47,6 +51,10 @@ export function TerminalDrawer({
   // After a close, focus has nowhere to stay: it goes to the tab strip, or to New terminal.
   const [restoreFocus, setRestoreFocus] = useState(false);
   const viewRef = useRef<TerminalViewHandle>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A request for a tab this folder never shows is dropped after this long; Run's own tab may
+  // simply not be rendered yet when the request arrives.
+  const missingFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
   const emptyActionRef = useRef<HTMLButtonElement>(null);
   const folderRef = useRef(folderPath);
@@ -54,8 +62,52 @@ export function TerminalDrawer({
     folderRef.current = folderPath;
   }, [folderPath]);
   useEffect(() => {
-    if (focusTabId && activeTab?.id === focusTabId) setFocusTabId(null);
-  }, [focusTabId, activeTab?.id]);
+    if (!focusTabId || activeTab?.id !== focusTabId) return;
+    // Cleared now, so a later mount keeps its own choice; the focus lands once React has shown this tab.
+    setFocusTabId(null);
+    // Hidden behind another tab: showing it takes focus through `isShown` above.
+    if (!isShown) return;
+    if (focusTimerRef.current !== null) clearTimeout(focusTimerRef.current);
+    focusTimerRef.current = setTimeout(() => {
+      focusTimerRef.current = null;
+      viewRef.current?.focus();
+    }, 0);
+  }, [focusTabId, activeTab?.id, isShown]);
+  useEffect(
+    () => () => {
+      if (focusTimerRef.current !== null) clearTimeout(focusTimerRef.current);
+      if (missingFocusTimerRef.current !== null) clearTimeout(missingFocusTimerRef.current);
+    },
+    [],
+  );
+  // Coming back to the tab (the drawer stays mounted while another one shows) takes focus again.
+  const wasShownRef = useRef(isShown);
+  const shownActiveId = activeTab?.id;
+  useEffect(() => {
+    const wasShown = wasShownRef.current;
+    wasShownRef.current = isShown;
+    if (isShown && !wasShown && shownActiveId) setFocusTabId(shownActiveId);
+  }, [isShown, shownActiveId]);
+  // A request for a tab this folder does not have (one from another folder) is not kept forever.
+  useEffect(() => {
+    if (!focusTabId || activeTab?.id === focusTabId) return;
+    if (tabs.some((tab) => tab.id === focusTabId)) return;
+    if (missingFocusTimerRef.current !== null) clearTimeout(missingFocusTimerRef.current);
+    missingFocusTimerRef.current = setTimeout(() => {
+      missingFocusTimerRef.current = null;
+      setFocusTabId((current) => (current === focusTabId ? null : current));
+    }, 1000);
+  }, [focusTabId, activeTab?.id, tabs]);
+  // Chat's Run and Show terminal ask for a tab's focus; it may be mounted already, or come back on screen.
+  // The tab can also be one the drawer has not rendered yet (Run just opened it), so the id is not checked here.
+  useEffect(() => {
+    const onFocusRequest = (event: Event) => {
+      const id = (event as CustomEvent<TerminalFocusDetail>).detail?.terminalId;
+      if (id) setFocusTabId(id);
+    };
+    window.addEventListener(TERMINAL_FOCUS, onFocusRequest);
+    return () => window.removeEventListener(TERMINAL_FOCUS, onFocusRequest);
+  }, []);
   useEffect(() => {
     // Done once the tab is there, or when the start ended without one or you left the folder.
     if (awaitingFirst && (focusFirst || awaitingFirst !== folderPath || (!isStarting && tabs.length === 0))) {
@@ -79,9 +131,16 @@ export function TerminalDrawer({
 
   const select = (id: string) => {
     terminals.selectTab(folderPath, id);
-    // The view in front is already mounted, so it is focused directly; another one mounts focused.
-    if (id === activeTab?.id) viewRef.current?.focus();
-    else setFocusTabId(id);
+    if (id === activeTab?.id) {
+      // The view in front is already mounted: focus it now, and drop a focus a mount was about to make.
+      if (focusTimerRef.current !== null) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+      viewRef.current?.focus();
+    } else {
+      setFocusTabId(id);
+    }
   };
 
   const closeTab = (id: string) => {

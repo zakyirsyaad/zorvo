@@ -56,6 +56,8 @@ export function useTerminalSignIn() {
   const [dialog, setDialog] = useState<TerminalSignInState | null>(null);
   const [output] = useState<PtyOutputStore>(() => createPtyOutputStore());
   const runRef = useRef<Run | null>(null);
+  // Every run still live, by its terminal id: an event finds its own run even after a newer one started.
+  const runsRef = useRef<Map<string, Run>>(new Map());
 
   const patch = useCallback((terminalId: string, change: Partial<TerminalSignInState>) => {
     setDialog((current) => (current?.terminalId === terminalId ? { ...current, ...change } : current));
@@ -63,6 +65,7 @@ export function useTerminalSignIn() {
 
   const finish = useCallback(
     (run: Run, outcome: LoginOutcome) => {
+      runsRef.current.delete(run.terminalId);
       run.settle(outcome);
       if (!outcome.ok && !outcome.cancelled) patch(run.terminalId, { phase: 'failed', error: outcome.reason });
     },
@@ -71,8 +74,8 @@ export function useTerminalSignIn() {
 
   useEffect(() => {
     const unlisten = listen<SignInTerminalEvent>('sign-in-terminal', ({ payload }) => {
-      const run = runRef.current;
-      if (!run || payload.terminalId !== run.terminalId) return;
+      const run = runsRef.current.get(payload.terminalId);
+      if (!run) return;
       if (payload.kind === 'output') {
         output.append(payload.terminalId, payload.data);
         return;
@@ -88,6 +91,17 @@ export function useTerminalSignIn() {
 
   const run = useCallback(
     ({ profileId, cwd, agentName, method }: TerminalSignInRequest) => {
+      // A newer login replaces the older one: that one ends as cancelled instead of hanging forever.
+      const previous = runRef.current;
+      if (previous) {
+        previous.isCancelled = true;
+        runsRef.current.delete(previous.terminalId);
+        previous.settle(CANCELLED);
+        if (previous.isStarted) {
+          void invoke('terminate_session', { sessionId: previous.terminalId }).catch(() => {});
+        }
+        output.forget(previous.terminalId);
+      }
       const terminalId = createId('signin');
       const isSetup = method.kind === 'setup';
       output.forget(terminalId);
@@ -105,6 +119,7 @@ export function useTerminalSignIn() {
           },
         };
         runRef.current = current;
+        runsRef.current.set(terminalId, current);
         // A setup's method name ("Use OpenAI API key") would mislead: the setup offers every provider.
         const methodName = isSetup ? `${agentName}'s own setup` : method.name;
         setDialog({ terminalId, profileId, agentName, methodName, phase: 'starting', ...(isSetup ? { isSetup } : {}) });
@@ -152,6 +167,7 @@ export function useTerminalSignIn() {
   const close = useCallback(() => {
     const current = runRef.current;
     runRef.current = null;
+    if (current) runsRef.current.delete(current.terminalId);
     setDialog(null);
     if (!current) return;
     current.isCancelled = true;

@@ -77,6 +77,9 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
   const exitedRef = useRef<Set<string>>(new Set());
   const outputSeenRef = useRef<Set<string>>(new Set());
   const bracketedPasteRef = useRef<Map<string, boolean>>(new Map());
+  // The last bytes of each shell's output, so a paste-mode sequence split across two chunks is still seen.
+  const pasteTailRef = useRef<Map<string, string>>(new Map());
+  const goneNoticedRef = useRef<Set<string>>(new Set());
   const outputWaitersRef = useRef<Map<string, Set<() => void>>>(new Map());
   const pasteWaitersRef = useRef<Map<string, Set<(enabled: boolean) => void>>>(new Map());
   // The canonical folder the backend gave for each normalized path the UI opened a shell with, so every
@@ -116,16 +119,27 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
         output.append(payload.terminalId, payload.data);
         outputSeenRef.current.add(payload.terminalId);
         resolveOutputWaiters(payload.terminalId);
-        const onIdx = payload.data.lastIndexOf(BRACKETED_PASTE_ON);
-        const offIdx = payload.data.lastIndexOf(BRACKETED_PASTE_OFF);
+        // A sequence can straddle two chunks: look at the tail of the last one with this one.
+        const tail = pasteTailRef.current.get(payload.terminalId) ?? '';
+        const combined = tail + payload.data;
+        const onIdx = combined.lastIndexOf(BRACKETED_PASTE_ON);
+        const offIdx = combined.lastIndexOf(BRACKETED_PASTE_OFF);
         if (onIdx !== -1 || offIdx !== -1) {
           const enabled = onIdx > offIdx;
           bracketedPasteRef.current.set(payload.terminalId, enabled);
           if (enabled) resolvePasteWaiters(payload.terminalId, true);
         }
+        pasteTailRef.current.set(
+          payload.terminalId,
+          combined.slice(-(Math.max(BRACKETED_PASTE_ON.length, BRACKETED_PASTE_OFF.length) - 1)),
+        );
         return;
       }
       exitedRef.current.add(payload.terminalId);
+      outputSeenRef.current.delete(payload.terminalId);
+      pasteTailRef.current.delete(payload.terminalId);
+      // The shell sends nothing more, so it no longer needs the late-event guard.
+      closedRef.current.delete(payload.terminalId);
       resolveOutputWaiters(payload.terminalId);
       resolvePasteWaiters(payload.terminalId, false);
       if (tabsRef.current.some((tab) => tab.id === payload.terminalId)) {
@@ -172,6 +186,8 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
       exitedRef.current.delete(id);
       outputSeenRef.current.delete(id);
       bracketedPasteRef.current.delete(id);
+      pasteTailRef.current.delete(id);
+      goneNoticedRef.current.delete(id);
       resolveOutputWaiters(id);
       resolvePasteWaiters(id, false);
       output.forget(id);
@@ -266,11 +282,22 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
     });
   }, []);
 
+  // A shell that can no longer take input is not running: say so once, and stop showing it as live.
+  const markGone = useCallback((id: string) => {
+    if (!tabsRef.current.some((tab) => tab.id === id)) return;
+    commit(tabsRef.current.map((tab) => (tab.id === id ? { ...tab, status: 'exited' } : tab)));
+    if (goneNoticedRef.current.has(id)) return;
+    goneNoticedRef.current.add(id);
+    onNoticeRef.current('That shell has stopped.');
+  }, [commit]);
+
+  // Keystrokes and a resize can fail only when the PTY is gone; the exit event may still be on its way.
   const send = useCallback((id: string, data: string) => {
-    void invoke('send_input', { sessionId: id, data }).catch(() => {});
-  }, []);
+    void invoke('send_input', { sessionId: id, data }).catch(() => markGone(id));
+  }, [markGone]);
 
   const resize = useCallback((id: string, cols: number, rows: number) => {
+    // A resize is also sent while a shell is ending, so a failure here is not news; its exit arrives on its own.
     void invoke('resize_session', { sessionId: id, cols, rows }).catch(() => {});
   }, []);
 

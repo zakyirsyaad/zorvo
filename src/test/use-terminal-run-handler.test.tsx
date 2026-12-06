@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useTerminalRunHandler } from "../hooks/useTerminalRunHandler";
-import { requestTerminalFocus, requestTerminalRun } from "../lib/terminal-run";
+import { requestTerminalFocus, requestTerminalRun, TERMINAL_FOCUS } from "../lib/terminal-run";
 import { createPtyOutputStore } from "../lib/pty-output-store";
 import type { WorkspaceTerminals, WorkspaceTerminalTab } from "../hooks/useWorkspaceTerminals";
 
@@ -70,6 +70,51 @@ describe("useTerminalRunHandler", () => {
     expect(terminals.selectTab).toHaveBeenCalledWith("/w/app", "shell-1");
     expect(onLaunched).toHaveBeenCalledWith("shell-1");
     expect(terminals.send).toHaveBeenCalledWith("shell-1", "cast wallet address --account deployer\r");
+  });
+
+  it("puts the caret in the terminal it ran the command in", async () => {
+    internals().invoke = vi.fn(async (cmd) => (cmd === "workspace_terminal_is_busy" ? false : null));
+    const terminals = makeTerminals([
+      { id: "shell-1", folderPath: "/w/app", number: 1, shell: "zsh", status: "live" },
+    ]);
+    const focused: string[] = [];
+    const onFocus = (event: Event) => focused.push((event as CustomEvent<{ terminalId: string }>).detail.terminalId);
+    window.addEventListener(TERMINAL_FOCUS, onFocus);
+
+    renderHook(() =>
+      useTerminalRunHandler({
+        folderPath: "/w/app",
+        terminals,
+        openTerminalTab: vi.fn(),
+        startFirstShell: vi.fn(async () => "shell-1"),
+        onNotice: vi.fn(),
+      }),
+    );
+    requestTerminalRun("pnpm test", { execute: true });
+    await settle();
+    window.removeEventListener(TERMINAL_FOCUS, onFocus);
+
+    expect(focused).toEqual(["shell-1"]);
+  });
+
+  it("says a folder must be open before it can run anything", async () => {
+    const terminals = makeTerminals([]);
+    const onNotice = vi.fn();
+
+    renderHook(() =>
+      useTerminalRunHandler({
+        folderPath: undefined,
+        terminals,
+        openTerminalTab: vi.fn(),
+        startFirstShell: vi.fn(async () => "shell-1"),
+        onNotice,
+      }),
+    );
+    requestTerminalRun("ls", { execute: true });
+    await settle();
+
+    expect(onNotice).toHaveBeenCalledWith("Open a project folder first to run this in a terminal.");
+    expect(terminals.open).not.toHaveBeenCalled();
   });
 
   it("opens a fresh tab when the active tab has a foreground process running", async () => {

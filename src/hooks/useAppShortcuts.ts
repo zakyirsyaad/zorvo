@@ -47,12 +47,17 @@ export function useAppShortcuts(handlers: AppShortcutHandlers): void {
 
       if (!event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
+      // A terminal owns its keyboard: Cmd+K clears it, Cmd+N opens a shell tab, Cmd+. is typed at the prompt.
+      const isInTerminal =
+        event.target instanceof Element && event.target.closest("[data-terminal-view]") !== null;
 
       if (!event.shiftKey && key === ",") {
         event.preventDefault();
         h.onToggleSettings();
         return;
       }
+
+      if (isInTerminal) return;
 
       // Shell shortcuts must not silently mutate the hidden workspace while Settings covers it.
       if (h.isSettingsOpen) return;

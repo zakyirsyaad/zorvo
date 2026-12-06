@@ -319,14 +319,19 @@ export function AppInspectorPane({
           }
         />
       )}
-      {inspectorTab === 'terminal' && filesFolder && (
-        <TerminalDrawer
-          folderPath={filesFolder.path}
-          folderName={filesFolder.name}
-          terminals={terminals}
-          startingFor={terminalDrawer.startingFor}
-          onStartShell={terminalDrawer.startShell}
-        />
+      {filesFolder && (
+        // Kept mounted while another tab is on screen: xterm keeps its screen, scroll position and
+        // selection, instead of replaying the whole scrollback each time the tab comes back.
+        <div className={inspectorTab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <TerminalDrawer
+            folderPath={filesFolder.path}
+            folderName={filesFolder.name}
+            terminals={terminals}
+            startingFor={terminalDrawer.startingFor}
+            onStartShell={terminalDrawer.startShell}
+            isShown={inspectorTab === 'terminal'}
+          />
+        </div>
       )}
       </Suspense>
     </Inspector>

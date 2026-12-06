@@ -100,6 +100,15 @@ export function useInspector(
 ): InspectorState {
   const [tab, setTab] = useState<InspectorTab | null>(null);
   const [lastTab, setLastTab] = useState<InspectorTab | null>(null);
+  // The Terminal tab belongs to the session it was opened in: another session shows without it.
+  // Its shells keep running in the backend, so opening the tab again finds them.
+  const [terminalView, setTerminalView] = useState(layout.view);
+  if (terminalView !== layout.view) {
+    setTerminalView(layout.view);
+    if (tab === "terminal") setTab(null);
+    // Also the remembered tab: an inspector opened again in another session must not bring it back.
+    if (lastTab === "terminal") setLastTab(null);
+  }
   const [isDiffOpen, setDiffOpen] = useState(false);
   // The view whose chat the review takes the place of; any other view shows its chat, the diff beside it.
   const [expandedView, setExpandedView] = useState<string | null>(null);

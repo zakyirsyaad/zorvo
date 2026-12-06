@@ -372,4 +372,59 @@ describe("useWorkspaceTerminals", () => {
     });
     expect(result.current.hasBracketedPaste("shell-1")).toBe(false);
   });
+
+  it("sees a bracketed paste sequence split across two output chunks", async () => {
+    const { result } = await setup();
+    await open(result, "/w/a");
+    expect(result.current.hasBracketedPaste("shell-1")).toBe(false);
+
+    await act(async () => {
+      emit({ terminalId: "shell-1", kind: "output", data: "prompt \x1b[?20" });
+    });
+    expect(result.current.hasBracketedPaste("shell-1")).toBe(false);
+
+    await act(async () => {
+      emit({ terminalId: "shell-1", kind: "output", data: "04h" });
+    });
+    expect(result.current.hasBracketedPaste("shell-1")).toBe(true);
+  });
+
+  it("marks a shell exited and says so once when input can no longer reach it", async () => {
+    const { result, onNotice } = await setup();
+    await open(result, "/w/a");
+    invokeSpy.mockImplementation((cmd: string) => {
+      if (cmd === "send_input") return Promise.reject(new Error("Session 'shell-1' not found"));
+      return Promise.resolve();
+    });
+
+    await act(async () => {
+      result.current.send("shell-1", "x");
+      await Promise.resolve();
+    });
+    expect(result.current.tabsFor("/w/a")[0].status).toBe("exited");
+    expect(onNotice).toHaveBeenCalledWith("That shell has stopped.");
+
+    await act(async () => {
+      result.current.send("shell-1", "y");
+      await Promise.resolve();
+    });
+    expect(onNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not call a shell dead when only a resize fails", async () => {
+    const { result, onNotice } = await setup();
+    await open(result, "/w/a");
+    invokeSpy.mockImplementation((cmd: string) => {
+      if (cmd === "resize_session") return Promise.reject(new Error("Session 'shell-1' not found"));
+      return Promise.resolve();
+    });
+
+    await act(async () => {
+      result.current.resize("shell-1", 120, 40);
+      await Promise.resolve();
+    });
+
+    expect(result.current.tabsFor("/w/a")[0].status).toBe("live");
+    expect(onNotice).not.toHaveBeenCalled();
+  });
 });

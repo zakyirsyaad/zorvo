@@ -25,19 +25,26 @@ export function useTerminalDrawer(
   terminals: Pick<WorkspaceTerminals, 'tabsFor' | 'open'>,
 ): TerminalDrawerState {
   const [starting, setStarting] = useState<readonly string[]>([]);
-  // The state lags a click; the ref is what the next click sees.
-  const inFlight = useRef<Set<string>>(new Set());
+  // The state lags a click; this is what the next call sees. A second call for the same
+  // folder shares the start already under way instead of getting null and doing nothing:
+  // showing the Terminal tab starts a shell, and Run then asks for that same shell.
+  const inFlight = useRef<Map<string, Promise<string | null>>>(new Map());
 
-  const startShell = async (folder: string): Promise<string | null> => {
-    if (inFlight.current.has(folder)) return null;
-    inFlight.current.add(folder);
-    setStarting((current) => [...current, folder]);
-    try {
-      return await terminals.open(folder);
-    } finally {
-      inFlight.current.delete(folder);
+  const startShell = (folder: string): Promise<string | null> => {
+    const running = inFlight.current.get(folder);
+    if (running) return running;
+    setStarting((current) => (current.includes(folder) ? current : [...current, folder]));
+    // A failed open is a null id, never a rejection: callers only show that nothing started.
+    const start = terminals.open(folder).catch(() => null);
+    inFlight.current.set(folder, start);
+    void start.then(() => {
       setStarting((current) => current.filter((candidate) => candidate !== folder));
-    }
+      // One tick later, so a caller arriving as this settles still shares it.
+      setTimeout(() => {
+        if (inFlight.current.get(folder) === start) inFlight.current.delete(folder);
+      }, 0);
+    });
+    return start;
   };
 
   const ensureShell = (folder: string) => {

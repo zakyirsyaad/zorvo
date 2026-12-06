@@ -138,6 +138,16 @@ function makeProps(overrides: Partial<AppInspectorPaneProps> = {}): AppInspector
 }
 
 describe('AppInspectorPane', () => {
+  it('keeps the terminal mounted while another tab is on screen', () => {
+    const { rerender } = render(<AppInspectorPane {...makeProps({ inspectorTab: 'changes' })} />);
+    // Mounted, so xterm keeps its screen and scroll position; hidden, so it takes no room.
+    expect(screen.getByTestId('panel-terminal').parentElement?.className).toContain('hidden');
+    expect(screen.getByTestId('panel-changes')).toBeTruthy();
+
+    rerender(<AppInspectorPane {...makeProps({ inspectorTab: 'terminal' })} />);
+    expect(screen.getByTestId('panel-terminal').parentElement?.className).toContain('flex');
+  });
+
   it('switches tab panels and returns focus to inspectorButtonRef when closed', () => {
     const inspector = makeInspector();
     const buttonRef = createRef<HTMLButtonElement>();

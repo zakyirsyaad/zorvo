@@ -16,6 +16,7 @@ import { VerificationBadge } from "../private/VerificationBadge";
 import type { ModelPrice } from "../../lib/private-credits";
 import { partsOf } from "../../lib/acp-events";
 import { escapeVisible } from "../../lib/visible-text";
+import { OPENCODE_ID } from "../../lib/agent-ids";
 import { workerStateWord } from "../../lib/workers";
 import { formatRelativeTime } from "../../lib/relative-time";
 import type { ChatMessage, ElicitationAnswer, ToolExecution } from "../../types";
@@ -305,7 +306,9 @@ export const MessageRow = memo(function MessageRow({
           />
           {message.emptyCommandReply && (
             <p role="note" className="mt-2 self-start text-ui-sm text-fg-muted">
-              {agentName} sent no reply to this command. Try a regular message if you expected output.
+              {agentProfileId === OPENCODE_ID
+                ? `${agentName} may still be working on this in the background. New output will appear here.`
+                : `${agentName} sent no reply to this command. Try a regular message if you expected output.`}
             </p>
           )}
         </>

@@ -410,4 +410,21 @@ describe("useWorkspaceTerminals", () => {
     });
     expect(onNotice).toHaveBeenCalledTimes(1);
   });
+
+  it("does not call a shell dead when only a resize fails", async () => {
+    const { result, onNotice } = await setup();
+    await open(result, "/w/a");
+    invokeSpy.mockImplementation((cmd: string) => {
+      if (cmd === "resize_session") return Promise.reject(new Error("Session 'shell-1' not found"));
+      return Promise.resolve();
+    });
+
+    await act(async () => {
+      result.current.resize("shell-1", 120, 40);
+      await Promise.resolve();
+    });
+
+    expect(result.current.tabsFor("/w/a")[0].status).toBe("live");
+    expect(onNotice).not.toHaveBeenCalled();
+  });
 });

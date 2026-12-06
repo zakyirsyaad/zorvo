@@ -124,6 +124,22 @@ describe("TerminalDrawer", () => {
     expect(mounts).toEqual([expect.objectContaining({ sessionId: "shell-1", autoFocus: true })]);
   });
 
+  it("takes focus again when its tab comes back on screen", async () => {
+    const terminals = fakeTerminals([tab("shell-1", "/work/zorvo", 1)]);
+    const { rerender } = render(<TerminalDrawer {...baseProps} terminals={terminals} isShown={false} />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(focusCalls).toEqual([]);
+
+    rerender(<TerminalDrawer {...baseProps} terminals={terminals} isShown />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(focusCalls).toEqual(["shell-1"]);
+  });
+
   it("focuses a mounted terminal when the chat asks for it", async () => {
     const terminals = fakeTerminals([tab("shell-1", "/work/zorvo", 1)]);
     render(<TerminalDrawer {...baseProps} terminals={terminals} />);

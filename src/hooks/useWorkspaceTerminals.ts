@@ -297,8 +297,9 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
   }, [markGone]);
 
   const resize = useCallback((id: string, cols: number, rows: number) => {
-    void invoke('resize_session', { sessionId: id, cols, rows }).catch(() => markGone(id));
-  }, [markGone]);
+    // A resize is also sent while a shell is ending, so a failure here is not news; its exit arrives on its own.
+    void invoke('resize_session', { sessionId: id, cols, rows }).catch(() => {});
+  }, []);
 
   const liveCount = useMemo(() => tabs.filter((tab) => tab.status === 'live').length, [tabs]);
 

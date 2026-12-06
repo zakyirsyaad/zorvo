@@ -6,12 +6,10 @@ use super::*;
 #[test]
 fn a_permission_request_can_only_be_answered_by_its_own_session() {
     let manager = AcpManager::new(Box::new(|_| {}));
-    manager
-        .routes
-        .lock()
-        .unwrap()
-        .permissions
-        .insert(json!("req-7").to_string(), "s-owner".to_string());
+    manager.routes.lock().unwrap().permissions.insert(
+        json!("req-7").to_string(),
+        ("s-owner".to_string(), Instant::now()),
+    );
 
     let wrong = manager.respond_permission("s-other", &json!("req-7"), Some("allow_once"), None);
     assert_eq!(

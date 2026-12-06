@@ -60,6 +60,20 @@ describe("useInspector", () => {
     expect(result.current.tab).not.toBe("terminal");
   });
 
+  it("does not reopen Terminal in another session after the inspector was closed on it", () => {
+    const { result, rerender } = renderInspector(true);
+    act(() => result.current.show("terminal"));
+    act(() => result.current.close());
+    expect(result.current.tab).toBeNull();
+
+    rerender({ folder: "/Users/test/zorvo", offered: ALL, view: "s-b" });
+    act(() => result.current.toggle(ALL));
+
+    // The remembered tab must not carry the previous session's Terminal over.
+    expect(result.current.tab).not.toBe("terminal");
+    expect(result.current.tab).toBe("changes");
+  });
+
   it("opens the last tab, or Changes first in a repository", () => {
     setWindowWidth(1440);
     const repo = renderInspector(true);

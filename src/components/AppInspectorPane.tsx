@@ -329,6 +329,7 @@ export function AppInspectorPane({
             terminals={terminals}
             startingFor={terminalDrawer.startingFor}
             onStartShell={terminalDrawer.startShell}
+            isShown={inspectorTab === 'terminal'}
           />
         </div>
       )}

@@ -105,10 +105,9 @@ export function useInspector(
   const [terminalView, setTerminalView] = useState(layout.view);
   if (terminalView !== layout.view) {
     setTerminalView(layout.view);
-    if (tab === "terminal") {
-      setTab(null);
-      if (lastTab === "terminal") setLastTab(null);
-    }
+    if (tab === "terminal") setTab(null);
+    // Also the remembered tab: an inspector opened again in another session must not bring it back.
+    if (lastTab === "terminal") setLastTab(null);
   }
   const [isDiffOpen, setDiffOpen] = useState(false);
   // The view whose chat the review takes the place of; any other view shows its chat, the diff beside it.

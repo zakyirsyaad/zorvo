@@ -10,6 +10,9 @@ use super::elicitation_routes::{route_complete, route_create};
 use super::{AcpEvent, AcpEventSink, Routes, METHOD_NOT_FOUND};
 use crate::acp::connection::{AcpConnection, ConnectionEvent};
 
+/// How long an unanswered permission request keeps its owner. Older entries are dropped as new ones arrive.
+const PERMISSION_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
 pub(super) fn route_event(
     routes: &Arc<Mutex<Routes>>,
     sink: &Arc<AcpEventSink>,
@@ -159,11 +162,15 @@ fn route_request(
 ) {
     match (method, session_id) {
         ("session/request_permission", Some(session_id)) => {
-            // Remembered so only the session it was asked for can answer it.
+            // Remembered so only the session it was asked for can answer it; old entries go as new ones come.
             if let Ok(mut routes) = routes.lock() {
+                let now = std::time::Instant::now();
                 routes
                     .permissions
-                    .insert(id.to_string(), session_id.clone());
+                    .retain(|_, (_, asked_at)| now.duration_since(*asked_at) < PERMISSION_TTL);
+                routes
+                    .permissions
+                    .insert(id.to_string(), (session_id.clone(), now));
             }
             sink(AcpEvent::PermissionRequest {
                 session_id,

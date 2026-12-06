@@ -84,6 +84,10 @@ export function useTerminalRunHandler({
         // The terminal is now the one on screen: put the caret in it, so Enter and typing work at once.
         justLaunchedRef.current = terminalId;
         requestTerminalFocus(terminalId);
+        // The focus event is handled in this tick; a request nobody took must not swallow a later click.
+        setTimeout(() => {
+          if (justLaunchedRef.current === terminalId) justLaunchedRef.current = null;
+        }, 0);
         detail.onLaunched?.(terminalId);
 
         if (detail.execute) {

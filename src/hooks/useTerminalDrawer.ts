@@ -34,11 +34,16 @@ export function useTerminalDrawer(
     const running = inFlight.current.get(folder);
     if (running) return running;
     setStarting((current) => (current.includes(folder) ? current : [...current, folder]));
-    const start = terminals.open(folder).finally(() => {
-      inFlight.current.delete(folder);
-      setStarting((current) => current.filter((candidate) => candidate !== folder));
-    });
+    // A failed open is a null id, never a rejection: callers only show that nothing started.
+    const start = terminals.open(folder).catch(() => null);
     inFlight.current.set(folder, start);
+    void start.then(() => {
+      setStarting((current) => current.filter((candidate) => candidate !== folder));
+      // One tick later, so a caller arriving as this settles still shares it.
+      setTimeout(() => {
+        if (inFlight.current.get(folder) === start) inFlight.current.delete(folder);
+      }, 0);
+    });
     return start;
   };
 

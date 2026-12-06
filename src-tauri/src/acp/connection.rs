@@ -17,7 +17,8 @@ const STDERR_TAIL_LINES: usize = 40;
 /// How often the reader checks whether the agent has exited after stdout closed.
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// How long `write_line` waits for the writer thread to report a dead pipe before
-/// assuming the line is simply queued behind a slow write.
+/// assuming the line is simply queued behind a slow write. While the pipe is full this
+/// bounds the reader thread's wait per message; it never blocks without a limit.
 const WRITE_ACK_TIMEOUT_MS: u64 = 250;
 
 /// What the reader thread reports besides responses to our own requests.

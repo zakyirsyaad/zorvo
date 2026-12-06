@@ -100,6 +100,7 @@ export function useTerminalSignIn() {
         if (previous.isStarted) {
           void invoke('terminate_session', { sessionId: previous.terminalId }).catch(() => {});
         }
+        output.forget(previous.terminalId);
       }
       const terminalId = createId('signin');
       const isSetup = method.kind === 'setup';

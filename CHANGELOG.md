@@ -4,6 +4,8 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+## [0.25.3] - 2026-12-06
+
 ### Fixed
 
 - **Terminal no longer loses Escape and Cmd shortcuts to the app.** Escape pressed inside a sign-in terminal now stays with the login program instead of closing the dialog and ending the login, and the shell shortcuts (Cmd K, Cmd N, Cmd B, Cmd [, Cmd ], Cmd ., Cmd Shift I) leave a focused terminal alone; Cmd , still opens Settings.
@@ -695,7 +697,8 @@ Tagged but never published; its fix shipped in 0.11.2.
 
 - Approval safety, terminal handling, the stream parser and working folders. ([#1])
 
-[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.2...HEAD
+[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.3...HEAD
+[0.25.3]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/zakyirsyaad/zorvo/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.24.1...v0.25.0

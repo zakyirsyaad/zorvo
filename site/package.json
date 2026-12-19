@@ -10,18 +10,18 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource-variable/geist-mono": "5.3.0",
-    "@fontsource-variable/instrument-sans": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@fontsource-variable/instrument-sans": "5.3.1",
     "gsap": "3.15.1",
     "motion": "14.14.0",
-    "next": "16.5.0",
+    "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@fontsource/instrument-sans": "5.3.0",
+    "@fontsource/instrument-sans": "5.3.1",
     "@tailwindcss/postcss": "4.3.5",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.4",
     "esbuild": "0.28.2",

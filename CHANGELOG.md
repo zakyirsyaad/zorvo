@@ -12,6 +12,7 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 - **A video's preview shows the agent's latest version.** The preview kept the first page it loaded until you opened it again; it now loads the page again when the agent shows the video again or finishes its turn.
 - **Zorvo keeps your agents when it cannot read its saved sessions.** It sets a damaged `state.json` aside as `state.json.corrupt-…` and starts fresh. It also deleted the agents you had added, and later the pages your old sessions had made, because the new state did not name them. It now deletes neither for 30 days, so you can put the old file back. Zorvo now also tells you, once, which file it kept, and sets aside a `state.json` that is not valid text instead of leaving it to block saving.
+- **The window's traffic lights line up with the 48px header again.** The flush sidebar moved the header's center line to 24px while the lights stayed at 32px; they now sit on that line in the main window and on the popout sheet's own line. With the sidebar hidden, the top bar also clears the lights, so **Show sidebar** no longer touches the zoom button.
 
 ## [0.29.2] - 2026-12-22
 

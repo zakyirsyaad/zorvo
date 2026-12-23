@@ -580,6 +580,8 @@ describe("canvases", () => {
     expect(question.textContent).toContain("Remove Checkout? Its 1 comment is deleted too.");
     const cancel = within(question).getByRole("button", { name: "Cancel" });
     expect(document.activeElement).toBe(cancel);
+    // The focus lands on Cancel, so the question is read out with it.
+    expect(document.getElementById(cancel.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Remove Checkout? Its 1 comment is deleted too.");
     fireEvent.click(cancel);
     expect(document.activeElement).toBe(more);
     expect(calls("canvas_forget")).toEqual([]);

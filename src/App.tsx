@@ -1131,6 +1131,19 @@ export default function App() {
     endDelegationsForArchived(sessionId, latestSessions);
   };
 
+  // Read at each session's turn, since an earlier one's agent can take a while to stop.
+  const latestArchive = useLatest(handleArchiveSession);
+  const latestIsBusy = useLatest(isSessionBusy);
+  const archiveFolderSessions = async (path: string) => {
+    const left = await sessionActions.archiveWorkspaceSessions(
+      path,
+      (sessionId) => latestIsBusy.current(sessionId) || acp.isTurnUnderWay(sessionId),
+      (sessionId) => latestArchive.current(sessionId, true),
+    );
+    if (left === 1) offerNotice("1 session was not archived: its agent is working.", "warning");
+    if (left > 1) offerNotice(`${left} sessions were not archived: their agents are working.`, "warning");
+  };
+
   /** Stops the agent's current turn; the session stays open for the next message. */
   const handleInterrupt = (sessionId: string) => {
     // A rewound session's fresh agent has not started yet: only its start is called off.
@@ -1701,7 +1714,7 @@ export default function App() {
               setNotice(`Could not copy the folder path: ${String(error)}`);
             });
           }}
-          onArchiveFolderSessions={(path) => void sessionActions.archiveWorkspaceSessions(path, isSessionBusy)}
+          onArchiveFolderSessions={(path) => void archiveFolderSessions(path)}
           onRemoveFolder={(path) => {
             sessionActions.deleteWorkspaceSessions(path);
             removeFolder(path);

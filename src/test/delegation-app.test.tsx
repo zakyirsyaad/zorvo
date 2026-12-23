@@ -983,6 +983,32 @@ describe("delegating from the app", () => {
     expect(prompt().value).toBe("");
   });
 
+  it("archiving a folder's sessions ends their delegations and says which it left working", async () => {
+    seedSourceSession();
+    const spy = await renderApp();
+    await screen.findByText("Refactor the parser");
+    // B stays in its first turn.
+    const workerId = await delegateToCodex(spy);
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: /^Actions for / })[0]);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Archive all sessions" }));
+    });
+
+    expect(await screen.findByText("1 session was not archived: its agent is working.")).toBeInTheDocument();
+    const saved = (id: string) =>
+      (fakeStore().state.sessions as { id: string; archivedAt?: number | null; delegatedFrom?: { endedAt?: number } }[]).find(
+        (session) => session.id === id,
+      );
+    await waitFor(() => {
+      expect(saved("s-a")?.archivedAt).toEqual(expect.any(Number));
+      expect(saved(workerId)?.archivedAt ?? null).toBeNull();
+      expect(saved(workerId)?.delegatedFrom?.endedAt).toEqual(expect.any(Number));
+    });
+  });
+
   it("archiving a delegated session ends its link, and unarchiving keeps it ended", async () => {
     seedSourceSession();
     const spy = await renderApp();

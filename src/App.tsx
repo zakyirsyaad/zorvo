@@ -778,11 +778,13 @@ export default function App() {
     hasTaskTabs: taskTabs.tabs.length > 0,
     hasUsage: Boolean(activeInfo?.usage),
   });
+  /** What is on screen: a session, a run or a folder's draft. */
+  const shownView = activeSession ? activeSession.id : activeRun ? `run:${activeRun.id}` : `draft:${filesFolder?.path ?? ""}`;
   const inspector = useInspector(filesFolder?.path, isRepository, turnsEnded, reportError, {
     isSidebarShown: !isSidebarHidden,
     offered: inspectorTabs,
-    // What is on screen: the full review takes the chat's place only in the view it opened in.
-    view: activeSession ? activeSession.id : activeRun ? `run:${activeRun.id}` : `draft:${filesFolder?.path ?? ""}`,
+    // The full review takes the chat's place only in the view it opened in.
+    view: shownView,
     onCrowded: () => setSidebarHidden(true),
     // The Terminal tab starts the folder's first shell in the click that shows it.
     onShow: (tab) => {
@@ -1842,7 +1844,7 @@ export default function App() {
             />
             {/* Measured so narrow sheets (< 900px) float the overview over the chat when toggled from the top bar. */}
             <div ref={setSheetBody} className="@container relative flex min-h-0 flex-1">
-              <ErrorBoundary resetKey={activeSessionId ?? activeRun?.id} fallback={() => <SessionProblem />}>
+              <ErrorBoundary resetKey={shownView} fallback={() => <SessionProblem />}>
               {/* A still frame: the drop overlay is placed against it and the update banner sits on it, so both stay on
                   screen whatever the column under them is scrolled to. */}
               <article className={`${isChatColumnHidden ? "hidden" : "flex"} flex-1 flex-col relative overflow-hidden`}>

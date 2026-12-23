@@ -10,7 +10,7 @@ import type { ChatMessage, Session } from "../types";
 import App from "../App";
 
 /** What the mocked parts below refuse to draw. */
-const broken = vi.hoisted(() => ({ overview: false, files: false }));
+const broken = vi.hoisted(() => ({ overview: false, files: false, run: "" }));
 
 vi.mock("../components/overview/OverviewCard", async (load) => {
   const real = await load<typeof import("../components/overview/OverviewCard")>();
@@ -30,6 +30,17 @@ vi.mock("../components/FilesPanel", async (load) => {
     FilesPanel: () => {
       if (broken.files) throw new Error("no files");
       return <p>The file tree</p>;
+    },
+  };
+});
+
+vi.mock("../components/compare/CompareRunPanel", async (load) => {
+  const real = await load<typeof import("../components/compare/CompareRunPanel")>();
+  return {
+    ...real,
+    CompareRunPanel: (props: Parameters<typeof real.CompareRunPanel>[0]) => {
+      if (broken.run === props.run.id) throw new Error("no run");
+      return <p>The panel of {props.run.name}</p>;
     },
   };
 });
@@ -67,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
   broken.overview = false;
   broken.files = false;
+  broken.run = "";
   window.history.replaceState(null, "", "/");
   vi.restoreAllMocks();
 });
@@ -110,6 +122,45 @@ describe("something that cannot be drawn", () => {
 
     expect(await screen.findByText("The older reply")).toBeInTheDocument();
     expect(screen.queryByText("Zorvo could not draw this session")).toBeNull();
+  });
+
+  describe("a compare run's panel that cannot be drawn", () => {
+    const pick = async (name: RegExp) => {
+      const row = await within(screen.getByRole("complementary")).findByRole("button", { name });
+      await act(async () => {
+        fireEvent.click(row);
+      });
+    };
+
+    beforeEach(async () => {
+      const session = (id: string, name: string, profileId: string, compareRunId: string) => ({
+        id, name, profileId, cwd: FOLDER, status: "terminated" as const, createdAt: 1, transport: "acp" as const, compareRunId,
+      });
+      fakeStore().state.sessions = [
+        session("s-1", "Fix the login", "claude-acp", "run-1"),
+        session("s-2", "Fix the login", "qwen-code", "run-1"),
+        session("s-3", "Write the docs", "claude-acp", "run-2"),
+        session("s-4", "Write the docs", "qwen-code", "run-2"),
+      ];
+      broken.run = "run-1";
+      await renderApp();
+      await pick(/Fix the login.*2 agents/);
+      expect(await screen.findByText("Zorvo could not draw this session")).toBeInTheDocument();
+    });
+
+    it("gives way to another run", async () => {
+      await pick(/Write the docs.*2 agents/);
+
+      expect(await screen.findByText("The panel of Write the docs")).toBeInTheDocument();
+      expect(screen.queryByText("Zorvo could not draw this session")).toBeNull();
+    });
+
+    it("gives way to a new session", async () => {
+      await pick(/^New session$/);
+
+      expect(screen.queryByText("Zorvo could not draw this session")).toBeNull();
+      expect(screen.getByRole("textbox", { name: "Prompt" })).toBeInTheDocument();
+    });
   });
 
   it("keeps the chat and the inspector's tabs when a panel cannot be drawn", async () => {

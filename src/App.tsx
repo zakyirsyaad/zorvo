@@ -1545,8 +1545,10 @@ export default function App() {
   const isCheckingDraftSecrets = isNewSessionDraft && secretGuard.isCheckingDraft;
   // The composer's own rule for a blocked Send; a queued row's Send now follows it, with the note the composer shows.
   const isComposerSendBlocked = isSendWaiting || isCheckingDraftSecrets || review.blocksSend || delegationBlock !== undefined;
+  // Comments added for this session's agent never go to the one picked to continue with.
+  const commentsLockSwitch = Boolean(switchAgent && activeSession && review.slot?.sessionId === activeSession.id);
   // The switch waits only for the composer's own Send: queued messages and the next-step box still go to this session.
-  const isSendBlocked = isComposerSendBlocked || isQueueFull || switchWaits !== undefined;
+  const isSendBlocked = isComposerSendBlocked || isQueueFull || switchWaits !== undefined || commentsLockSwitch;
   const privateModelId = activeSession?.privateMode?.modelId ?? privateDraft.privateMode?.modelId;
   const privateModel = privateCredits.models?.find((model) => model.id === privateModelId);
   const privateSessionCap = activeSession?.privateMode?.sessionCap;
@@ -1569,6 +1571,7 @@ export default function App() {
     delegationBlock,
     queueFull: isQueueFull,
     switchWaits,
+    commentsLockSwitch,
     commentsWaitFor: canQueueActive && review.slot?.sessionId === activeSessionId ? activeAgent?.name ?? "The agent" : undefined,
     continuesSession: isResumable || Boolean(activeSession),
   });

@@ -541,6 +541,38 @@ describe("ComposerDock restored message", () => {
     expect(onSendMessage).toHaveBeenCalledWith("look", ["/a/shared.md", "/a/old.ts", "/a/new.png"]);
   });
 
+  it("keeps a message that comes back while it is being sent, once, with its files", () => {
+    const handle = createRef<ComposerHandle>();
+    render(
+      <ComposerDock
+        handleRef={handle}
+        onSendMessage={(text, attachments) => handle.current?.giveBack(text, attachments)}
+        attachAsFiles
+      />,
+    );
+    act(() => handle.current?.insertPaths(["/a/plan.md"]));
+    fireEvent.change(prompt(), { target: { value: "read this " } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(prompt().value).toBe("read this");
+    expect(handle.current?.holdsRestored({ text: "read this", attachments: ["/a/plan.md"] })).toBe(true);
+  });
+
+  it("keeps both of two messages given back at once", () => {
+    const handle = createRef<ComposerHandle>();
+    render(<ComposerDock handleRef={handle} onSendMessage={() => {}} attachAsFiles />);
+
+    act(() => {
+      handle.current?.giveBack("first message", ["/a/1.png"]);
+      handle.current?.giveBack("second message", ["/a/2.png"]);
+    });
+
+    const text = "second message\n\nfirst message";
+    expect(prompt().value).toBe(text);
+    expect(handle.current?.holdsRestored({ text, attachments: ["/a/2.png", "/a/1.png"] })).toBe(true);
+  });
+
   it("adds no blank lines before what was typed when only files are given back", () => {
     const handle = createRef<ComposerHandle>();
     render(<ComposerDock handleRef={handle} onSendMessage={() => {}} attachAsFiles />);

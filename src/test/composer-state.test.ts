@@ -372,6 +372,18 @@ describe("composerNote while another agent is picked", () => {
     );
   });
 
+  it("says held comments must go first, before it says the source agent is at work", () => {
+    expect(composerNote({ continuesSession: true, commentsLockSwitch: true })).toBe("Send or clear the review comments first.");
+    expect(
+      composerNote({
+        continuesSession: true,
+        commentsLockSwitch: true,
+        commentsWaitFor: "Qwen Code",
+        switchWaits: { agent: "Qwen Code", isWaiting: false },
+      }),
+    ).toBe("Send or clear the review comments first.");
+  });
+
   it("ranks after the review owner and before a full queue", () => {
     expect(composerNote({ continuesSession: true, switchWaits: { agent: "Qwen Code", isWaiting: false }, reviewOwner: { title: "Alpha", isArchived: false } })).not.toContain(
       "still working",

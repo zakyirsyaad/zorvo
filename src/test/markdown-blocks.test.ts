@@ -74,6 +74,12 @@ describe('splitMarkdownBlocks', () => {
     expect(splitMarkdownBlocks(`${items.join('\n\n')} more`).slice(0, -1)).toEqual(blocks.slice(0, -1));
   });
 
+  it('keeps a long list written as all "1." whole, since a new block would start at 1 again', () => {
+    const lead = 'Heading '.repeat(60).trim();
+    const list = Array.from({ length: 30 }, () => `1. Step ${'word '.repeat(20).trim()}`).join('\n\n');
+    expect(splitMarkdownBlocks(`${lead}\n\n${list}\n\nAfter`)).toEqual([lead, list, 'After']);
+  });
+
   it('does not split indented continuation paragraphs after a list item', () => {
     const lead = 'Heading '.repeat(60).trim();
     const list = '- First item\n\n  Continued paragraph of first item\n\n- Second item';

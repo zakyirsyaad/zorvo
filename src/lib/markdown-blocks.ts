@@ -4,9 +4,12 @@ const MIN_SPLIT_CHARS = 400;
 const REF_LINK_DEF = /^\s{0,3}\[[^\]]+\]:\s+/m;
 /** A fence, also right after a list marker. Backticks with more of them on the line are inline code. */
 const FENCE_OPEN = /^(\s{0,3}(?:(?:[-*+]|\d{1,9}[.)])\s+)*)(`{3,}(?=[^`]*$)|~{3,})/;
-/** An item of a numbered list, with the delimiter that sets one list apart from the next. */
-const ORDERED_ITEM = /^\s{0,3}\d{1,9}([.)])(?:\s|$)/;
-/** Past this length a numbered list goes on in a new block, so its finished items are not parsed on every chunk. */
+/** An item of a numbered list: its number, and the delimiter that sets one list apart from the next. */
+const ORDERED_ITEM = /^\s{0,3}(\d{1,9})([.)])(?:\s|$)/;
+/**
+ * Past this length a numbered list goes on in a new block, so its finished items are not parsed on every chunk.
+ * The new block counts from its first item's own number, so a list written as all "1." is never split.
+ */
 const MAX_LIST_CHARS = 2000;
 
 /** `indent` is how far the opening fence stood in: a list item's fence closes at the item's own indent. */
@@ -44,7 +47,7 @@ export function splitMarkdownBlocks(content: string): string[] {
       if (isFenceClose(line, fence.marker, fence.indent)) fence = null;
       continue;
     }
-    const itemDelimiter = ORDERED_ITEM.exec(line)?.[1];
+    const itemDelimiter = ORDERED_ITEM.exec(line)?.[2];
     if (itemDelimiter) listDelimiter = itemDelimiter;
     const opened = FENCE_OPEN.exec(line);
     if (opened) {
@@ -56,10 +59,11 @@ export function splitMarkdownBlocks(content: string): string[] {
       // Find the next non-blank line to check whether it is an indented continuation.
       let nextIdx = i + 1;
       while (nextIdx < lines.length && lines[nextIdx].trim() === '') nextIdx += 1;
+      const nextItem = ORDERED_ITEM.exec(lines[nextIdx] ?? '');
       const staysInList =
-        listDelimiter !== null &&
-        ORDERED_ITEM.exec(lines[nextIdx] ?? '')?.[1] === listDelimiter &&
-        current.join('\n').length < MAX_LIST_CHARS;
+        nextItem !== null &&
+        nextItem[2] === listDelimiter &&
+        (Number(nextItem[1]) <= 1 || current.join('\n').length < MAX_LIST_CHARS);
       if (current.length > 0 && nextIdx < lines.length && !isIndentedContinuation(lines[nextIdx]) && !staysInList) {
         blocks.push(current.join('\n'));
         current = [];

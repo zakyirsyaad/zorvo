@@ -431,6 +431,17 @@ export function ComposerDock({
 
   // One keyboard list: the pickable agents first, then the files; the command list only when no @word is open.
   const pickableMentionAgents = mentionMenu.agents.filter(isPickableAgent);
+  const mentionRows = { files: mentionMenu.files, query: mentionMenu.mention?.query };
+  const [shownRows, setShownRows] = useState(mentionRows);
+  if (shownRows.files !== mentionRows.files) {
+    setShownRows(mentionRows);
+    // A new reading of the folder can move the rows of an unchanged query: the highlight stays on its file.
+    const file = shownRows.query === mentionRows.query ? shownRows.files[highlighted - pickableMentionAgents.length] : undefined;
+    if (file !== undefined) {
+      const row = mentionRows.files.indexOf(file);
+      setHighlighted(row === -1 ? 0 : pickableMentionAgents.length + row);
+    }
+  }
   const pickMention = (index: number) => {
     const agent = pickableMentionAgents[index];
     if (agent !== undefined) {

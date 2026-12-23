@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { render, renderHook, screen, fireEvent, act, within } from "@testing-library/react";
+import { cleanup, render, renderHook, screen, fireEvent, act, within } from "@testing-library/react";
 import { ComposerDock } from "../components/ComposerDock";
 import { useMentionMenu } from "../components/composer/useMentionMenu";
 import { useShellActions } from "../hooks/useShellActions";
@@ -162,7 +162,13 @@ const offered = () =>
 
 describe("the files behind the @ list", () => {
   function renderWith(loadFiles: () => Promise<string[]>) {
-    render(<ComposerDock onSendMessage={() => {}} mentions={{ root: "/w/api", loadFiles }} />);
+    render(
+      <ComposerDock
+        onSendMessage={() => {}}
+        delegationAgents={[{ id: "codex", name: "Codex", status: "ready" }]}
+        mentions={{ root: "/w/api", loadFiles }}
+      />,
+    );
   }
 
   it("are read again each time the list opens, with the last ones shown meanwhile", async () => {
@@ -217,6 +223,54 @@ describe("the files behind the @ list", () => {
     await act(async () => finishFirst(["src/old.ts"]));
 
     expect(offered()).toEqual(["src/new.ts"]);
+  });
+
+  /** Opens the list on `before`, presses the keys, and then lets the new reading answer `after`. */
+  async function refreshUnder(before: string[], keys: string[], after: string[], message = "see @") {
+    let finish: (files: string[]) => void = () => {};
+    renderWith(
+      vi
+        .fn<() => Promise<string[]>>()
+        .mockResolvedValueOnce(before)
+        .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve))),
+    );
+    await type("@");
+    await type("");
+    await type(message);
+    for (const key of keys) fireEvent.keyDown(prompt(), { key });
+    await act(async () => finish(after));
+    expect(offered()).toEqual(after);
+  }
+  const highlighted = () => screen.getByRole("option", { selected: true }).getAttribute("data-file");
+
+  it("keep the highlight on its file when the new ones move its row", async () => {
+    await refreshUnder(["b.ts", "c.ts", "d.ts"], ["ArrowDown"], ["a.ts", "b.ts", "c.ts", "d.ts"]);
+    expect(highlighted()).toBe("c.ts");
+
+    fireEvent.keyDown(prompt(), { key: "Enter" });
+    expect(prompt().value).toBe("see /w/api/c.ts ");
+  });
+
+  it("keep the highlight on the first file too, until the query changes", async () => {
+    await refreshUnder(["lib/b.ts", "lib/c.ts"], [], ["b.ts", "lib/b.ts", "lib/c.ts"]);
+    expect(highlighted()).toBe("lib/b.ts");
+
+    await type("see @b");
+    expect(highlighted()).toBe("b.ts");
+  });
+
+  it("keep the highlight on its file, or on the agent, when agents are listed above", async () => {
+    await refreshUnder(["b.ts", "c.ts"], ["ArrowDown", "ArrowDown"], ["a.ts", "b.ts", "c.ts"], "@");
+    expect(highlighted()).toBe("c.ts");
+
+    cleanup();
+    await refreshUnder(["b.ts", "c.ts"], [], ["a.ts", "b.ts", "c.ts"], "@");
+    expect(screen.getByRole("option", { selected: true })).toHaveAttribute("data-agent", "codex");
+  });
+
+  it("start again at the top when the highlighted file is gone", async () => {
+    await refreshUnder(["a.ts", "b.ts", "c.ts"], ["ArrowDown", "ArrowDown"], ["a.ts", "b.ts"]);
+    expect(highlighted()).toBe("a.ts");
   });
 
   it("fail with a notice, and not as an empty folder", async () => {

@@ -29,8 +29,10 @@ export function RenameField({ value, label, onDone, className }: RenameFieldProp
       onKeyDown={(e) => {
         // The Return that accepts an input method's suggestion is not a save; WebKit marks it only by its code.
         if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-        if (e.key === "Enter") finish(name, true);
-        if (e.key === "Escape") finish(null, true);
+        if (e.key !== "Enter" && e.key !== "Escape") return;
+        // The caller moves the focus during this keydown, and WebKit would then press Return on what gets it.
+        e.preventDefault();
+        finish(e.key === "Enter" ? name : null, true);
       }}
       onBlur={() => finish(name, false)}
       aria-label={label}

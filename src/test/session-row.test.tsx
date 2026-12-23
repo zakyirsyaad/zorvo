@@ -375,7 +375,9 @@ describe("SessionRow", () => {
     openMenu("A session");
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
 
-    fireEvent.keyDown(screen.getByRole("textbox", { name: "Rename A session" }), { key });
+    // Used up here: WebKit gives a key press to whatever has focus after its keydown, and Return would click the row.
+    const isLeftToBrowser = fireEvent.keyDown(screen.getByRole("textbox", { name: "Rename A session" }), { key });
+    expect(isLeftToBrowser).toBe(false);
 
     expect(within(screen.getByTestId("session-row-s-1")).getAllByRole("button")[0]).toHaveFocus();
   });

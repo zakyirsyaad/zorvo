@@ -25,7 +25,7 @@ import {
   clearWorkCancel,
 } from '../../lib/acp-v2-events';
 import { applyV2PermissionRequest, permissionToolUpdate } from '../../lib/acp-v2-permission';
-import { changesToApply, NO_CHOICES, type AcpChange, type AcpChoices, type AgentOptions } from '../../lib/acp-draft';
+import { changesToApply, NO_CHOICES, picksInUse, type AcpChange, type AcpChoices, type AgentOptions } from '../../lib/acp-draft';
 import { findCard, titleFromPrompt, titleSourceFor, userMessage, withoutMessage } from '../../lib/session-helpers';
 import {
   backgroundTurnSettleMs,
@@ -355,6 +355,12 @@ export function useAcpEngine({
   const unsentContextRef = useRef(new Map<string, string>());
   // The picks a session was opened with when its agent refused to open it until the user signs in.
   const refusedChoicesRef = useRef(new Map<string, AcpChoices>());
+  // What the user picked for each session, at its launch and since: a retry in a fresh agent runs on it again.
+  const picksRef = useRef(new Map<string, AcpChoices>());
+  const notePick = (sessionId: string, pick: Partial<AcpChoices>) => {
+    const picks = picksRef.current.get(sessionId) ?? NO_CHOICES;
+    picksRef.current.set(sessionId, { ...picks, ...pick, config: { ...picks.config, ...pick.config } });
+  };
   // Elicitation answers on their way, with the card each came from (never what the user typed).
   const elicitationsInFlightRef = useRef(new Map<string, InFlightAnswer>());
   const ctx = (sessionId: string) => ({ sessionId, now: Date.now(), createId });
@@ -921,6 +927,7 @@ export function useAcpEngine({
     // A session ended earlier and now resumed must hear from its agent again.
     stoppedRef.current.delete(session.id);
     refusedChoicesRef.current.delete(session.id);
+    picksRef.current.set(session.id, options.choices);
     // A resumed parent discards the child sessions and background snapshot it held.
     clearV2Runtime(session.id);
     if (protocolRef.current.get(session.id) === 'v2' && transcriptOf(session.id)) {
@@ -1161,7 +1168,11 @@ export function useAcpEngine({
     // Deleted meanwhile: there is no session to give the message back to.
     if (!session) return true;
     const canReopen = acp.info[sessionId]?.canReopen === true;
-    // Taken before stop, which forgets it.
+    // Taken before stop, which forgets them. A session refused at start runs with the picks it was opened
+    // with, one that ran with those it still runs on.
+    const choices =
+      refusedChoicesRef.current.get(sessionId) ??
+      picksInUse(picksRef.current.get(sessionId) ?? NO_CHOICES, acp.info[sessionId]);
     const hidden = message.context ?? takeUnsentContext(sessionId);
     const wasTerminated = session.status === 'terminated';
     const { acpSessionId } = session;
@@ -1183,8 +1194,7 @@ export function useAcpEngine({
       if (hidden) unsentContextRef.current.set(sessionId, hidden);
       return false;
     }
-    // A session refused at start was ended: it runs again, with the picks it was opened with.
-    const choices = refusedChoicesRef.current.get(sessionId) ?? NO_CHOICES;
+    // A session refused at start was ended: it runs again.
     if (wasTerminated) patchSession(sessionId, { status: 'running', endedAt: null, exitCode: null, archivedAt: null });
     if (!acpSessionId || startsAnew) return start(session, first, choices);
     // Reached only when the agent does not know the old session: the conversation goes with the message.
@@ -1385,6 +1395,7 @@ export function useAcpEngine({
     acp
       .setMode(sessionId, modeId)
       .then(() => {
+        notePick(sessionId, { modeId });
         // A request made before the switch stays right: the agent is still
         // waiting for its answer, and the card says why it did not go away.
         if (askedBefore.size > 0) updateNow(sessionId, (prev) => noteModeChange(prev, askedBefore));
@@ -1395,7 +1406,10 @@ export function useAcpEngine({
   /** Resolves to whether the agent took the model; a refusal is reported and leaves the model as it was. */
   const setModel = (sessionId: string, modelId: string) =>
     acp.setModel(sessionId, modelId).then(
-      () => true,
+      () => {
+        notePick(sessionId, { modelId });
+        return true;
+      },
       (error: unknown) => {
         reportFailure('Could not change the model')(error);
         return false;
@@ -1404,10 +1418,25 @@ export function useAcpEngine({
 
   /** Resolves with the options the agent reports after the change, or null when it failed (reported). */
   const setConfigOption = (sessionId: string, configId: string, value: string) =>
-    acp.setConfigOption(sessionId, configId, value).catch((error: unknown) => {
-      reportFailure('Could not change the setting')(error);
-      return null;
-    });
+    acp.setConfigOption(sessionId, configId, value).then(
+      (options) => {
+        notePick(sessionId, { config: { [configId]: value } });
+        return options;
+      },
+      (error: unknown) => {
+        reportFailure('Could not change the setting')(error);
+        return null;
+      },
+    );
+
+  const { forget } = queued;
+  const forgetQueued = useCallback(
+    (sessionId: string) => {
+      picksRef.current.delete(sessionId);
+      forget(sessionId);
+    },
+    [forget],
+  );
 
   const isBusy = (sessionId: string) =>
     starting.has(sessionId) || preparing.has(sessionId) || acp.isBusy(sessionId) || backgroundTurns.has(sessionId);
@@ -1483,8 +1512,8 @@ export function useAcpEngine({
     setModel,
     setConfigOption,
     stop,
-    /** Drops a removed session's queued transcript changes before its transcript is deleted. */
-    forgetQueued: queued.forget,
+    /** Drops a removed session's queued transcript changes before its transcript is deleted, and its picks. */
+    forgetQueued,
     /** Lands what the agent already sent, so a change made outside the engine goes after it. */
     flushQueued: queued.flush,
     isBusy,

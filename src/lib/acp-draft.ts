@@ -219,6 +219,22 @@ export function changesToApply(
   return changes;
 }
 
+/**
+ * The picks a session still runs on, by what its agent last reported. One the agent refused, or has
+ * moved on from since (it left Plan), is left out: applying it again would undo that.
+ */
+export function picksInUse(picks: AcpChoices, info: AcpOptions | undefined): AcpChoices {
+  if (!info) return picks;
+  const { modes, models, configOptions } = info;
+  const reported = new Map(configOptions.map((option) => [option.id, option.currentValue]));
+  const isHeld = (current: string | undefined, pick: string) => current === undefined || current === pick;
+  return {
+    ...(picks.modeId && isHeld(modes?.currentModeId, picks.modeId) ? { modeId: picks.modeId } : {}),
+    ...(picks.modelId && isHeld(models?.currentModelId, picks.modelId) ? { modelId: picks.modelId } : {}),
+    config: Object.fromEntries(Object.entries(picks.config).filter(([id, value]) => isHeld(reported.get(id), value))),
+  };
+}
+
 /** A rewound session's model and effort, and the lists they came from (an effort list follows its model). */
 export type RewoundOptions = Required<Pick<AgentOptions, 'configOptions' | 'preferredConfig'>> &
   Pick<AgentOptions, 'preferredModelId'>;

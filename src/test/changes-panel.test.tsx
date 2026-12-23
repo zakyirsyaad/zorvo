@@ -272,6 +272,53 @@ describe("ChangesPanel", () => {
     });
   });
 
+  describe("an unticked file", () => {
+    const changed = (...paths: string[]): FileChange[] => paths.map((path) => ({ path, oldPath: null, kind: "modified" }));
+    const box = (path: string) => screen.getByRole("checkbox", { name: `Include ${path} in the commit` }) as HTMLInputElement;
+    const panel = (changes: FileChange[] | null, drafts = new Map()) => (
+      <ChangesPanel rootPath="/w/api" rootName="api" changes={changes} version={1} onReload={vi.fn()} drafts={drafts} />
+    );
+
+    it("is ticked again once the list was read without it", () => {
+      const { rerender } = render(panel(changed("a.ts", "b.ts")));
+      fireEvent.click(box("a.ts"));
+      fireEvent.click(box("b.ts"));
+
+      rerender(panel(changed("b.ts")));
+      rerender(panel(changed("a.ts", "b.ts")));
+
+      expect(box("a.ts").checked).toBe(true);
+      expect(box("b.ts").checked).toBe(false);
+    });
+
+    it("stays unticked while the list is not read", () => {
+      const { rerender } = render(panel(changed("a.ts", "b.ts")));
+      fireEvent.click(box("a.ts"));
+
+      rerender(panel(null));
+      rerender(panel(changed("a.ts", "b.ts")));
+
+      expect(box("a.ts").checked).toBe(false);
+    });
+
+    it("stays unticked when a commit's hook hides it for a moment", async () => {
+      let resolve: ((hash: string) => void) | undefined;
+      vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd) =>
+        cmd === "commit_session_changes" ? new Promise((done) => (resolve = done)) : Promise.resolve(undefined),
+      );
+      const { rerender } = render(panel(changed("a.ts", "b.ts")));
+      fireEvent.click(box("a.ts"));
+      fireEvent.change(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "Fix" } });
+      fireEvent.click(screen.getByRole("button", { name: "Commit 1 file" }));
+
+      rerender(panel(changed("b.ts")));
+      await act(async () => resolve?.("abc1234"));
+      rerender(panel(changed("a.ts")));
+
+      expect(box("a.ts").checked).toBe(false);
+    });
+  });
+
   describe("with the list filtered", () => {
     const FOUR: FileChange[] = ["a.ts", "b.ts", "c.env", "d.ts"].map((path) => ({ path, oldPath: null, kind: "modified" }));
     const filterTo = (text: string) =>

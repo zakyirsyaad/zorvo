@@ -29,6 +29,17 @@ export interface FileChange {
   kind: ChangeKind;
 }
 
+/**
+ * The unticked paths that are still changed. One that was committed or discarded meanwhile is ticked
+ * when it changes again, like any new change. An unread list (null) says nothing about them.
+ */
+export function stillChanged(excluded: ReadonlySet<string>, changes: readonly FileChange[] | null): ReadonlySet<string> {
+  if (changes === null) return excluded;
+  const listed = new Set(changes.map((change) => change.path));
+  const kept = [...excluded].filter((path) => listed.has(path));
+  return kept.length === excluded.size ? excluded : new Set(kept);
+}
+
 export type UnifiedRowKind = 'added' | 'removed' | 'context' | 'hunk' | 'note';
 
 export interface UnifiedRow {

@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSessionChanges, type SessionChanges } from "./useSessionChanges";
 import { useDiffStats, useDiffTargets } from "./useDiffStats";
 import type { DiffTargets } from "../lib/diff-stats";
-import type { CommitDraft } from "../lib/git-changes";
+import { stillChanged, type CommitDraft } from "../lib/git-changes";
 import { useInspectorWidth } from "./useInspectorWidth";
 import { isCrowded, shownInspectorWidth, type InspectorTab } from "../lib/inspector";
 import type { FileStat } from "../lib/diff-stats";
@@ -121,6 +121,13 @@ export function useInspector(
   const changes = useSessionChanges(folderPath, isRepository, turnsEnded, onError);
   // One map for the app's life and written to in place: typing a commit message must not redraw the window.
   const [commitDrafts] = useState(() => new Map<string, CommitDraft>());
+  const changedFiles = changes.changes;
+  // The Changes tab does this itself while it shows; lists are also read while it does not.
+  useEffect(() => {
+    const draft = folderPath ? commitDrafts.get(folderPath) : undefined;
+    if (!folderPath || !draft || draft.commit.status === "committing") return;
+    commitDrafts.set(folderPath, { ...draft, excluded: stillChanged(draft.excluded, changedFiles) });
+  }, [commitDrafts, folderPath, changedFiles]);
   const { stats: headStats, hasFailed: headStatsFailed } = useDiffStats(folderPath, isRepository, "head", changes.version, onError);
   const { targets, hasFailed: targetsFailed } = useDiffTargets(folderPath, isRepository, changes.version, onError);
   const filesPrefix = targets.prefix ?? "";

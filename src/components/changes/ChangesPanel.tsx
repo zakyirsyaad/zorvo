@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight, Maximize2, RefreshCw, Undo2 } from "lucide-react";
 import { formatLineCount, type DiffTargets, type FileStat } from "../../lib/diff-stats";
-import { CHANGES_NOT_READ, NO_COMMIT, commitPathsOf, type ChangeKind, type CommitDraft, type CommitEnd, type CommitState, type FileChange } from "../../lib/git-changes";
+import { CHANGES_NOT_READ, NO_COMMIT, commitPathsOf, stillChanged, type ChangeKind, type CommitDraft, type CommitEnd, type CommitState, type FileChange } from "../../lib/git-changes";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { FileDiff } from "./FileDiff";
@@ -221,6 +221,12 @@ export function ChangesPanel({
   const [openPath, setOpenPath] = useState<string | null>(null);
   const [message, setMessage] = useState(() => drafts?.get(rootPath)?.message ?? "");
   const [commit, setCommit] = useState<CommitState>(() => drafts?.get(rootPath)?.commit ?? NO_COMMIT);
+  const [lastChanges, setLastChanges] = useState<FileChange[] | null>(null);
+  if (lastChanges !== changes) {
+    setLastChanges(changes);
+    // A commit hook can put the files it leaves out aside for a moment: a list read meanwhile does not count.
+    if (commit.status !== "committing") setExcluded(stillChanged(excluded, changes));
+  }
   useEffect(() => {
     // How a commit ended is said once: a panel opened later starts without it.
     drafts?.set(rootPath, { message, excluded, commit: commit.status === "committing" ? commit : NO_COMMIT });

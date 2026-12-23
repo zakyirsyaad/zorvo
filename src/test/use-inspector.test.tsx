@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useInspector } from "../hooks/useInspector";
+import { NO_COMMIT, type CommitEnd, type CommitState } from "../lib/git-changes";
 import type { InspectorTab } from "../lib/inspector";
+import { fakeTauriInvoke } from "./setup";
 
 const originalWidth = window.innerWidth;
 const ALL = ["changes", "activity", "files", "terminal"] as const;
@@ -236,5 +238,24 @@ describe("useInspector", () => {
     expect(result.current.width).toBe(380);
     act(() => result.current.setWidth(1000));
     expect(result.current.width).toBe(720);
+  });
+
+  it("forgets a kept unticked file once a list comes without it, but not while a commit runs", async () => {
+    const FOLDER = "/Users/test/zorvo";
+    const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: typeof fakeTauriInvoke } }).__TAURI_INTERNALS__;
+    const spy = vi.spyOn(internals, "invoke").mockImplementation((cmd, args) =>
+      cmd === "session_changes" ? Promise.resolve([{ path: "b.ts", oldPath: null, kind: "modified" }]) : fakeTauriInvoke(cmd, args),
+    );
+    const { result } = renderInspector(true);
+    const unticked = async (commit: CommitState) => {
+      result.current.commitDrafts.set(FOLDER, { message: "Fix", excluded: new Set(["a.ts", "b.ts"]), commit });
+      await act(async () => result.current.changes.reload());
+      return [...(result.current.commitDrafts.get(FOLDER)?.excluded ?? [])];
+    };
+
+    // A commit hook can put the files it leaves out aside while it runs.
+    expect(await unticked({ status: "committing", ended: new Promise<CommitEnd>(() => {}) })).toEqual(["a.ts", "b.ts"]);
+    expect(await unticked(NO_COMMIT)).toEqual(["b.ts"]);
+    spy.mockRestore();
   });
 });

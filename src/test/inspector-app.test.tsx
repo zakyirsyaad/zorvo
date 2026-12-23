@@ -79,6 +79,34 @@ describe("The inspector in the app", () => {
     expect(screen.getByRole("checkbox", { name: "Include src/app.ts in the commit" })).not.toBeChecked();
   });
 
+  it("ticks an unticked file again when it was committed while another tab showed", async () => {
+    const spy = seedWithChanges();
+    const seeded = spy.getMockImplementation()!;
+    let paths = ["src/app.ts", "src/main.ts"];
+    spy.mockImplementation((cmd, args) =>
+      cmd === "session_changes" ? Promise.resolve(paths.map((path) => ({ path, oldPath: null, kind: "modified" }))) : seeded(cmd, args),
+    );
+    /** The window's focus reads the list again, whichever tab shows. */
+    const readAgainWith = async (next: string[]) => {
+      paths = next;
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+    };
+    await renderApp();
+    await openInspectorTab("Changes");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Include src/app.ts in the commit" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Include src/main.ts in the commit" }));
+
+    await openInspectorTab("Files");
+    await readAgainWith(["src/main.ts"]);
+    await readAgainWith(["src/app.ts", "src/main.ts"]);
+    await openInspectorTab("Changes");
+
+    expect(await screen.findByRole("checkbox", { name: "Include src/app.ts in the commit" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Include src/main.ts in the commit" })).not.toBeChecked();
+  });
+
   it("opens the full diff from the diff chip, leaving the inspector closed", async () => {
     seedWithChanges();
     await renderApp();

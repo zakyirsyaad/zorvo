@@ -25,8 +25,8 @@ function foldContext(lines: string[], isFirst: boolean, isLast: boolean): DiffRo
   ];
 }
 
-/** The most added and removed lines looked for, about 750 rewritten ones. */
-const MAX_CHANGED_LINES = 1_500;
+/** The most added and removed lines looked for: about 1,200 rewritten ones, so a source file rewritten whole keeps its rows. */
+const MAX_CHANGED_LINES = 2_400;
 
 /**
  * The search costs the changed lines times the lines of the shorter side (at most the changed lines),

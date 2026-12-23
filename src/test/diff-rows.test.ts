@@ -56,6 +56,6 @@ describe("diffDetail", () => {
   });
 
   it("keeps the rows of an ordinary rewrite", () => {
-    expect(diffDetail("/repo/a.ts", lines(600, "old"), lines(600, "new"))).toMatchObject({ kind: "diff" });
+    expect(diffDetail("/repo/a.ts", lines(1_000, "old"), lines(1_000, "new"))).toMatchObject({ kind: "diff" });
   });
 });

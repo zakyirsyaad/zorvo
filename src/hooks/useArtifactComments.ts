@@ -47,7 +47,7 @@ export interface ArtifactCommentsState {
   /** Comment mode is on for the page on screen. */
   isCommenting: boolean;
   setCommenting: (on: boolean) => void;
-  /** The session's candidate, whichever version it was picked on. */
+  /** The candidate of the page, canvas or design system on screen, whichever version it was picked on. */
   candidate: ArtifactCandidate | null;
   /** Kept outside React state: typing must not redraw `App`. */
   candidateBody: () => string;
@@ -87,6 +87,8 @@ export interface ShownDesignSystemRef {
 
 const systemKeyOf = (system: Pick<ShownDesignSystemRef, 'sessionId' | 'key'> | null) => (system === null ? null : `ds:${system.sessionId}/${system.key}`);
 const keyOf = (page: PageRef | null) => (page === null ? null : `${page.sessionId}/${page.artifactId}/${page.version}`);
+/** Whose a candidate is: one page, canvas or design system, so a half-written comment blocks no other. No version, since its text outlives a new one. */
+const ownerOf = ({ sessionId, artifactId }: Pick<PageRef, 'sessionId' | 'artifactId'>) => `${sessionId}/${artifactId}`;
 const canvasKeyOf = (canvas: Pick<ShownCanvasRef, "sessionId" | "key"> | null) => (canvas === null ? null : `canvas:${canvas.sessionId}/${canvas.key}`);
 /** A canvas has no versions: its comments' place is the canvas key with this version. */
 const CANVAS_VERSION = 0;
@@ -114,6 +116,7 @@ export function useArtifactComments({
   shownPage,
   shownCanvas = null,
   shownDesignSystem = null,
+  listedIds,
   forget,
   onError,
 }: {
@@ -126,6 +129,8 @@ export function useArtifactComments({
   shownCanvas?: ShownCanvasRef | null;
   /** Null unless the viewer shows a design system of the session on screen. */
   shownDesignSystem?: ShownDesignSystemRef | null;
+  /** The ids and keys of what the session lists; undefined while its list could not be read. */
+  listedIds?: ReadonlySet<string>;
   forget: (ids: readonly string[]) => void;
   onError: (message: string) => void;
 }): ArtifactCommentsState {
@@ -143,7 +148,9 @@ export function useArtifactComments({
 
   const [candidates, setCandidates] = useState<Readonly<Record<string, ArtifactCandidate>>>({});
   const bodies = useRef<Record<string, string>>({});
-  const candidate = candidates[session] ?? null;
+  const shownId = shownPage?.artifactId ?? shownCanvas?.key ?? shownDesignSystem?.key;
+  const shownOwner = shownId === undefined ? null : ownerOf({ sessionId: session, artifactId: shownId });
+  const candidate = shownOwner === null ? null : (candidates[shownOwner] ?? null);
 
   const marks = shownPage ? marksFor(list, shownPage.artifactId, shownPage.version) : [];
   const marksKey = shownPage ? `${shownKey}|${JSON.stringify(marks)}` : null;
@@ -161,6 +168,15 @@ export function useArtifactComments({
       return next;
     });
   };
+  const dropCandidateRef = useLatest(dropCandidate);
+
+  // What is gone can never show its box again to be finished or cancelled.
+  useEffect(() => {
+    if (!listedIds) return;
+    for (const { page } of Object.values(candidates)) {
+      if (page.sessionId === session && !listedIds.has(page.artifactId)) dropCandidateRef.current(ownerOf(page));
+    }
+  }, [candidates, listedIds, session, dropCandidateRef]);
 
   // A pick, a cancel or missing marks of the page or canvas on screen. `artboardId` is set for a canvas.
   const takeMessage = useLatest((page: PageRef, artboardId: string | undefined, message: PageMessage) => {
@@ -179,7 +195,7 @@ export function useArtifactComments({
       return;
     }
     if (!now.isCommenting) return;
-    const owner = page.sessionId;
+    const owner = ownerOf(page);
     // Whether text is typed is read when the update applies, not when the event arrived:
     // a keystroke in between must not be overwritten.
     const isBlank = () => (bodies.current[owner] ?? '').trim() === '';
@@ -237,7 +253,7 @@ export function useArtifactComments({
       if (cancel !== null) {
         // Escape in a preview: a candidate with nothing typed goes, as on a page.
         if (systemKeyOf(cancel) !== latest.current.shownKey || !latest.current.isCommenting) return;
-        const owner = cancel.sessionId;
+        const owner = ownerOf({ sessionId: cancel.sessionId, artifactId: cancel.key });
         setCandidates((prev) => {
           if (!(owner in prev) || (bodies.current[owner] ?? '').trim() !== '') return prev;
           delete bodies.current[owner];
@@ -253,8 +269,8 @@ export function useArtifactComments({
       const read = now.shownDesignSystem?.readNow() ?? null;
       const hash = read === null ? null : targetHash(pick.target, read);
       if (hash === null) return;
-      const owner = pick.sessionId;
-      const page = { sessionId: owner, artifactId: pick.key, version: CANVAS_VERSION };
+      const page = { sessionId: pick.sessionId, artifactId: pick.key, version: CANVAS_VERSION };
+      const owner = ownerOf(page);
       const isBlank = () => (bodies.current[owner] ?? '').trim() === '';
       offerCandidate(owner, { page, anchor: pick.anchor, designSystem: { key: pick.key, target: pick.target, hash }, isPickHeld: false }, isBlank);
     });
@@ -304,8 +320,8 @@ export function useArtifactComments({
 
   const startArtboardComment = (artboardId: string) => {
     if (shownCanvas === null) return;
-    const owner = shownCanvas.sessionId;
-    const page = { sessionId: owner, artifactId: shownCanvas.key, version: CANVAS_VERSION };
+    const page = { sessionId: shownCanvas.sessionId, artifactId: shownCanvas.key, version: CANVAS_VERSION };
+    const owner = ownerOf(page);
     const fileHash = hashNow(artboardId);
     if (fileHash === null) return;
     const isBlank = () => (bodies.current[owner] ?? '').trim() === '';
@@ -313,23 +329,23 @@ export function useArtifactComments({
   };
 
   const saveCandidate = (): SaveOutcome => {
-    const waiting = candidates[session];
-    const body = (bodies.current[session] ?? '').trim().slice(0, MAX_COMMENT_LENGTH);
-    if (!waiting || body === '') return 'empty';
+    if (shownOwner === null || candidate === null) return 'empty';
+    const body = (bodies.current[shownOwner] ?? '').trim().slice(0, MAX_COMMENT_LENGTH);
+    if (body === '') return 'empty';
     if (list.length >= MAX_ARTIFACT_COMMENTS) return 'full';
-    const { artboardId, fileHash, designSystem } = waiting;
+    const { page, artboardId, fileHash, designSystem } = candidate;
     const comment: ArtifactComment = {
       id: createId('ac'),
-      artifactId: waiting.page.artifactId,
-      version: waiting.page.version,
-      anchor: waiting.anchor,
+      artifactId: page.artifactId,
+      version: page.version,
+      anchor: candidate.anchor,
       body,
       createdAt: Date.now(),
-      ...(artboardId !== undefined && fileHash !== undefined ? { canvas: { key: waiting.page.artifactId, artboardId, fileHash } } : {}),
+      ...(artboardId !== undefined && fileHash !== undefined ? { canvas: { key: page.artifactId, artboardId, fileHash } } : {}),
       ...(designSystem ? { designSystem } : {}),
     };
     update(session, (prev) => [...prev, comment]);
-    dropCandidate(session);
+    dropCandidate(shownOwner);
     return 'saved';
   };
 
@@ -341,11 +357,13 @@ export function useArtifactComments({
     isCommenting,
     setCommenting,
     candidate,
-    candidateBody: () => bodies.current[session] ?? '',
+    candidateBody: () => (shownOwner === null ? '' : (bodies.current[shownOwner] ?? '')),
     setCandidateBody: (body) => {
-      bodies.current[session] = body;
+      if (shownOwner !== null) bodies.current[shownOwner] = body;
     },
-    cancelCandidate: () => dropCandidate(session),
+    cancelCandidate: () => {
+      if (shownOwner !== null) dropCandidate(shownOwner);
+    },
     saveCandidate,
     startArtboardComment,
     missing: missingNow,

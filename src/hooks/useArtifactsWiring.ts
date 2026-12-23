@@ -226,6 +226,7 @@ export function useArtifactsWiring({
     shownPage,
     shownCanvas,
     shownDesignSystem,
+    listedIds: activeSession && artifacts.readSessions.has(activeSession.id) ? artifactIds : undefined,
     forget: forgetInMessage,
     onError,
   });

@@ -191,15 +191,22 @@ interface RowProps {
   isMissing: boolean;
   canAdd: boolean;
   blockedReason: string | undefined;
+  /** An edit left unfinished in a strip that is gone. */
+  keptDraft: string | null;
+  onDraft: (body: string | null) => void;
   onAdd: () => void;
   onEdit: (body: string) => void;
   onDelete: () => void;
 }
 
 /** One saved comment: its number, where it is, its status, its text, and what can be done with it. */
-function CommentRow({ checked, summary, notFound, word, note, isMissing, canAdd, blockedReason, onAdd, onEdit, onDelete }: RowProps) {
+function CommentRow({ checked, summary, notFound, word, note, isMissing, canAdd, blockedReason, keptDraft, onDraft, onAdd, onEdit, onDelete }: RowProps) {
   const { comment, number } = checked;
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setShownDraft] = useState(keptDraft);
+  const setDraft = (body: string | null) => {
+    setShownDraft(body);
+    onDraft(body);
+  };
   const [isAsking, setIsAsking] = useState(false);
   const isOutdated = checked.status === "outdated";
   const addLabel = comment.sentAt !== undefined ? "Add again" : "Add to message";
@@ -315,6 +322,8 @@ export function ArtifactCommentStrip(props: ArtifactCommentStripProps) {
               isMissing={subject.isMissing(entry.comment, entry.number)}
               canAdd={!isInMessage}
               blockedReason={addReview.blockedReason}
+              keptDraft={comments.editDraftOf(entry.comment.id)}
+              onDraft={(body) => comments.setEditDraft(entry.comment.id, body)}
               onAdd={() => subject.add([entry])}
               onEdit={(body) => comments.editComment(entry.comment.id, body)}
               onDelete={() => comments.deleteComment(entry.comment.id)}

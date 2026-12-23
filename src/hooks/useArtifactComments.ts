@@ -63,6 +63,9 @@ export interface ArtifactCommentsState {
   /** An edited comment is plain again, and leaves the message. */
   editComment: (id: string, body: string) => void;
   deleteComment: (id: string) => void;
+  /** The unfinished edit of a saved comment, or null. Kept here because Expand and Shrink mount another strip. */
+  editDraftOf: (id: string) => string | null;
+  setEditDraft: (id: string, body: string | null) => void;
   /** Removes the artifact's sent comments. */
   clearSent: (artifactId: string) => void;
 }
@@ -148,6 +151,7 @@ export function useArtifactComments({
 
   const [candidates, setCandidates] = useState<Readonly<Record<string, ArtifactCandidate>>>({});
   const bodies = useRef<Record<string, string>>({});
+  const editDrafts = useRef(new Map<string, string>());
   const shownId = shownPage?.artifactId ?? shownCanvas?.key ?? shownDesignSystem?.key;
   const shownOwner = shownId === undefined ? null : ownerOf({ sessionId: session, artifactId: shownId });
   const candidate = shownOwner === null ? null : (candidates[shownOwner] ?? null);
@@ -349,6 +353,11 @@ export function useArtifactComments({
     return 'saved';
   };
 
+  const setEditDraft = (id: string, body: string | null) => {
+    if (body === null) editDrafts.current.delete(id);
+    else editDrafts.current.set(id, body);
+  };
+
   const missingNow = missing !== null && missing.key === marksKey ? missing.numbers : NO_NUMBERS;
 
   return {
@@ -374,7 +383,10 @@ export function useArtifactComments({
       forget([id]);
       update(session, (prev) => prev.map((comment) => (comment.id === id ? plain(comment, text) : comment)));
     },
+    editDraftOf: (id) => editDrafts.current.get(id) ?? null,
+    setEditDraft,
     deleteComment: (id) => {
+      setEditDraft(id, null);
       forget([id]);
       update(session, (prev) => prev.filter((comment) => comment.id !== id));
     },

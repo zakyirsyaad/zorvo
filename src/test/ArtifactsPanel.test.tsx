@@ -67,6 +67,8 @@ const commentsState = (overrides: Partial<import("../hooks/useArtifactComments")
   canvasMissing: new Map(),
   editComment: vi.fn(),
   deleteComment: vi.fn(),
+  editDraftOf: () => null,
+  setEditDraft: vi.fn(),
   clearSent: vi.fn(),
   ...overrides,
 });

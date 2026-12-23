@@ -205,6 +205,19 @@ describe('useArtifactComments', () => {
     expect(result.current.state.candidate).toBeNull();
   });
 
+  it('keeps an unfinished edit by comment, and drops it with the comment', () => {
+    const { result, rerender } = renderComments({ shownPage: PAGE, initial: [pageComment('c1'), pageComment('c2')] });
+    act(() => result.current.state.setEditDraft('c1', 'Rewritten'));
+
+    rerender({ shownPage: null });
+    rerender({ shownPage: PAGE });
+    expect(result.current.state.editDraftOf('c1')).toBe('Rewritten');
+    expect(result.current.state.editDraftOf('c2')).toBeNull();
+
+    act(() => result.current.state.deleteComment('c1'));
+    expect(result.current.state.editDraftOf('c1')).toBeNull();
+  });
+
   it('a comment being written on one page leaves another page free, and waits for its own', () => {
     const other = { ...PAGE, artifactId: A2 };
     const { result, rerender } = renderComments({ shownPage: PAGE });

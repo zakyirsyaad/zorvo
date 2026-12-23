@@ -121,6 +121,8 @@ interface LaunchOptions {
    * sign-in is tied to it.
    */
   onOpenError?: (error: unknown) => void;
+  /** The user stopped the session before its first message went out: no refusal of the agent's. */
+  onStopped?: () => void;
 }
 
 export interface AcpEngineDeps extends EngineDeps {
@@ -764,6 +766,7 @@ export function useAcpEngine({
     message: ChatMessage,
     context?: string,
     pendingCheckpoint?: Promise<string | null>,
+    onStopped?: () => void,
   ): Promise<boolean> => {
     if (backgroundTurnsRef.current.has(sessionId)) {
       dropBackgroundTurn(sessionId);
@@ -804,6 +807,7 @@ export function useAcpEngine({
         takeBack(sessionId, message, isSuperseded && !isStopped(sessionId) ? undefined : context);
         // Last, since a queued message can go out from here. An ended session sends nothing.
         if (!isSuperseded && !isStopped(sessionId)) onPromptUnsent?.(sessionId, 'cancelled');
+        onStopped?.();
         return false;
       }
       if (checkpoint) {
@@ -945,12 +949,14 @@ export function useAcpEngine({
     const isPrivate = privateModelIdOf(session) !== undefined;
     const message = options.first ? { ...userMessage(options.first.text, options.first.attachments), ...options.first.marks } : null;
     if (message) updateNow(session.id, (prev) => [...prev, message]);
-    // The user stopped the session before its message went out: false gives it back to the composer. A deleted
-    // session has none, and a worker's further task is not the user's draft: refusing it would start another worker.
-    const endStopped = (): boolean => {
+    // Stopped before its message went out: false gives it back to the composer. A deleted session has none,
+    // and in one the user continued meanwhile the newer launch goes on.
+    const endUnsent = (): boolean => {
       if (!message) return true;
-      takeBack(session.id, message, options.first?.context);
-      return !isListed(session.id) || message.delegationTask !== undefined;
+      const isSuperseded = !isStopped(session.id);
+      takeBack(session.id, message, isSuperseded ? undefined : options.first?.context);
+      options.onStopped?.();
+      return isSuperseded || !isListed(session.id);
     };
     // Busy until the first prompt is out: a message sent meanwhile would race it.
     markStarting(session.id, true);
@@ -962,13 +968,8 @@ export function useAcpEngine({
       try {
         info = await open();
       } catch (error) {
-        if (isStopped(session.id)) return endStopped();
-        // A newer launch owns the session now: this failure is not its failure.
-        if (!isCurrentLaunch(session.id, gen)) {
-          // The message this launch showed was never prompted: take it back.
-          if (message) updateNow(session.id, (prev) => withoutMessage(prev, message.id));
-          return true;
-        }
+        // Stopped, or a newer launch owns the session now: this failure is not its failure.
+        if (isStopped(session.id) || !isCurrentLaunch(session.id, gen)) return endUnsent();
         clearV2Runtime(session.id);
         unsettledTurn.current.delete(session.id);
         if (protocolRef.current.get(session.id) === 'v2') updateNow(session.id, settlePermissionCards);
@@ -1010,13 +1011,9 @@ export function useAcpEngine({
       if (isStopped(session.id)) {
         // Stopped while starting: the backend could not end an agent it did not know yet.
         acp.stop(session.id).catch(reportFailure('Failed to stop the agent'));
-        return endStopped();
+        return endUnsent();
       }
-      if (!isCurrentLaunch(session.id, gen)) {
-        // A newer launch owns the session: the message this one showed was never prompted.
-        if (message) updateNow(session.id, (prev) => withoutMessage(prev, message.id));
-        return true;
-      }
+      if (!isCurrentLaunch(session.id, gen)) return endUnsent();
       protocolRef.current.set(session.id, info.protocol === 'v2' ? 'v2' : 'v1');
       noteToolsPath(session, info);
       // A reopened session may not repeat the models: what is remembered stays then. A private session's
@@ -1042,12 +1039,7 @@ export function useAcpEngine({
       }
       const settled = await applyChanges(session.id, info, options, isPrivate);
       // Stopped or superseded while the picks were applied: a newer launch owns the session.
-      if (!isCurrentLaunch(session.id, gen)) {
-        if (isStopped(session.id)) return endStopped();
-        // The message this launch showed was never prompted: take it back.
-        if (message) queued.update(session.id, (prev) => withoutMessage(prev, message.id));
-        return true;
-      }
+      if (!isCurrentLaunch(session.id, gen)) return endUnsent();
       // What the agent offers now, after the picks: an effort list follows its model,
       // and the next draft should offer what this session ended up with.
       if (!isPrivate && settled.configOptions !== info.configOptions) {
@@ -1056,7 +1048,7 @@ export function useAcpEngine({
       if (message && isCurrentLaunch(session.id, gen) && !isStopped(session.id)) {
         // A launch's own context (a rewind's) is newer than one a refused prompt left behind.
         const leftOver = takeUnsentContext(session.id);
-        return await prompt(session.id, message, options.first?.context ?? leftOver, pendingCheckpoint);
+        return await prompt(session.id, message, options.first?.context ?? leftOver, pendingCheckpoint, options.onStopped);
       }
       return true;
     } finally {
@@ -1075,12 +1067,13 @@ export function useAcpEngine({
     });
 
   /** Continues an ended session in a fresh agent process through the agent's own session/resume or session/load. */
-  const resume = (session: Session, acpSessionId: string, first?: FirstMessage, choices: AcpChoices = NO_CHOICES) =>
+  const resume = (session: Session, acpSessionId: string, first?: FirstMessage, choices: AcpChoices = NO_CHOICES, onStopped?: () => void) =>
     launch(session, () => acp.reopen(session.id, session.cwd, session.profileId, acpSessionId, session.privateMode ? null : toolsRoleOf(session, sessions), privateModelIdOf(session), privateOwnKeyOf(session), privateSessionCapOf(session)), {
       first,
       choices,
       applySafeMode: true,
       action: 'resume',
+      onStopped,
     });
 
   /**

@@ -63,8 +63,8 @@ export interface DelegationDeps {
   canResume: (sessionId: string) => boolean;
   /** An auto-close stop still in flight for a session, if any. */
   pendingStop: (sessionId: string) => Promise<unknown> | undefined;
-  /** Reopens a worker whose agent was closed and gives it the task; resolves to whether the agent took it. */
-  resume: (sessionId: string, message: FirstMessage) => Promise<boolean>;
+  /** Reopens a worker whose agent was closed and gives it the task; `stopped` when the user stopped it before the task went out. */
+  resume: (sessionId: string, message: FirstMessage) => Promise<'taken' | 'refused' | 'stopped'>;
   /** `options.choices` are the dialog's picks; `changesToApply` applies them before the first prompt. */
   startSession: (spec: SessionSpec, first?: FirstMessage, options?: StartSessionOptions) => void;
   selectSession: (sessionId: string) => void;
@@ -599,10 +599,17 @@ export function useDelegation(deps: DelegationDeps): {
         isClosed = true;
       }
       // A worker whose agent was closed is reopened by the task, with the message marked the same way.
-      isTaken =
-        isClosed
-          ? await current.resume(delegate.id, { text: task, attachments: options.attachments ?? [], marks })
-          : await current.send(delegate.id, task, options.attachments ?? [], marks);
+      if (isClosed) {
+        const outcome = await current.resume(delegate.id, { text: task, attachments: options.attachments ?? [], marks });
+        // The user's own Stop, not a worker that is gone: its link stays, and no other worker takes the task.
+        if (outcome === 'stopped') {
+          stopSending(delegate.id);
+          return { ok: false, reason: `${delegateName} was stopped before it got the task.` };
+        }
+        isTaken = outcome === 'taken';
+      } else {
+        isTaken = await current.send(delegate.id, task, options.attachments ?? [], marks);
+      }
     } catch (error) {
       stopSending(delegate.id);
       // A failed reopen is Zorvo's, not the agent's: the user's notice gets the error, the agent a plain sentence.

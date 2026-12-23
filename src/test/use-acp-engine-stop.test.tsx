@@ -385,18 +385,58 @@ describe("useAcpEngine when Stop is pressed while the agent opens", () => {
     expect(engine.messages()).toBe(before);
   });
 
-  it("does not say a worker's further task was refused, which would start another worker", async () => {
-    const { answers } = holdOpen("acp_reopen_session");
+  const TASK = {
+    text: "check it again",
+    marks: { delegationTask: { agentName: "Claude Code", agentId: "claude-acp" } },
+  };
+
+  it.each([
+    ["the agent reopens", "acp_reopen_session"],
+    ["the picks are applied", "acp_set_mode"],
+    ["the checkpoint is taken", "create_turn_checkpoint"],
+  ])("tells the caller a worker's further task was stopped while %s", async (_when, command) => {
+    const { spy, answers } = holdOpen(command);
     const engine = renderEngine();
+    const onStopped = vi.fn();
     let taken: boolean | undefined;
     await act(async () => {
-      const marks = { delegationTask: { agentName: "Claude Code", agentId: "claude-acp" } };
-      void engine.result.current.resume(SESSION, "acp-1", { text: "check it again", marks }).then((value) => (taken = value));
+      void engine.result.current.resume(SESSION, "acp-1", TASK, undefined, onStopped).then((value) => (taken = value));
     });
+    await waitFor(() => expect(answers).toHaveLength(1));
     await act(async () => engine.result.current.interrupt("s-1", []));
     await act(async () => answers[0].refuse());
 
-    await waitFor(() => expect(taken).toBe(true));
+    await waitFor(() => expect(taken).toBe(false));
+    expect(onStopped).toHaveBeenCalledTimes(1);
+    expect(promptsIn(spy)).toEqual([]);
     expect(engine.messages().some((message) => message.content === "check it again")).toBe(false);
+  });
+
+  it("tells the caller a worker's further task was stopped when the user continued the worker meanwhile", async () => {
+    const { spy, answers } = holdOpen("acp_reopen_session");
+    const engine = renderEngine();
+    const onStopped = vi.fn();
+    await act(async () => void engine.result.current.resume(SESSION, "acp-1", TASK, undefined, onStopped));
+    await act(async () => engine.result.current.interrupt("s-1", []));
+    await act(async () => void engine.result.current.resume(SESSION, "acp-1", { text: "do this instead" }));
+    await act(async () => answers[0].refuse());
+    await act(async () => answers[1].succeed());
+
+    await waitFor(() => expect(promptsIn(spy)).toEqual(["do this instead"]));
+    expect(onStopped).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not call a reopen the agent refused by itself a stop", async () => {
+    const { answers } = holdOpen("acp_reopen_session");
+    const engine = renderEngine();
+    const onStopped = vi.fn();
+    let taken: boolean | undefined;
+    await act(async () => {
+      void engine.result.current.resume(SESSION, "acp-1", TASK, undefined, onStopped).then((value) => (taken = value));
+    });
+    await act(async () => answers[0].refuse());
+
+    await waitFor(() => expect(taken).toBe(false));
+    expect(onStopped).not.toHaveBeenCalled();
   });
 });

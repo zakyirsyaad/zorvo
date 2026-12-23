@@ -793,6 +793,70 @@ describe("delegating from the app", () => {
     expect(fakeStore().transcripts["s-b"]).toHaveLength(3);
   });
 
+  it("a task whose closed worker is stopped while it reopens comes back to the composer it was typed in", async () => {
+    seedSourceSession();
+    fakeStore().state.sessions = [
+      { ...(fakeStore().state.sessions[0] as Record<string, unknown>), createdAt: 9 },
+      {
+        id: "s-b",
+        name: "Codex: Implement step 2",
+        profileId: "codex-acp",
+        cwd: "/Users/test/developer/ai-perpetual-trading",
+        status: "terminated",
+        createdAt: 3,
+        endedAt: 5,
+        transport: "acp",
+        acpSessionId: "acp-b",
+        delegatedFrom: {
+          sessionId: "s-a",
+          task: "Implement step 2",
+          startedAt: 3,
+          handle: "worker-1",
+          lastTurn: { endedAt: 4, how: "finished" },
+          reportedAt: 5,
+        },
+      },
+    ];
+    fakeStore().transcripts["s-b"] = [
+      { id: "m-b1", role: "user", content: "Implement step 2", timestamp: 3 },
+      { id: "m-b2", role: "agent", content: "Done.", timestamp: 4, isComplete: true },
+    ];
+    const spy = await renderApp();
+    const passThrough = spy.getMockImplementation();
+    let refuseReopen: () => void = () => {};
+    spy.mockImplementation((cmd, args) =>
+      cmd === "acp_reopen_session"
+        ? new Promise((_resolve, reject) => {
+            refuseReopen = () => reject("The session was stopped while it opened.");
+          })
+        : passThrough!(cmd, args),
+    );
+    await screen.findByText("Refactor the parser");
+    await type("@Codex now fix the failing tests");
+    await act(async () => {
+      fireEvent.keyDown(prompt(), { key: "Enter" });
+    });
+    await waitFor(() => expect(callsTo(spy, "acp_reopen_session")).toHaveLength(1));
+    expect(prompt().value).toBe("");
+
+    const sidebar = within(screen.getByRole("complementary"));
+    await act(async () => {
+      fireEvent.click(sidebar.getByText("Codex: Implement step 2"));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Stop agent" }));
+    });
+    await act(async () => refuseReopen());
+    await act(async () => {
+      fireEvent.click(sidebar.getByText("Fix login bug"));
+    });
+
+    await waitFor(() => expect(prompt().value).toBe("@Codex now fix the failing tests"));
+    expect(screen.getByText(/Codex was stopped before it got the task\./)).toBeInTheDocument();
+    expect(callsTo(spy, "acp_start_session")).toHaveLength(0);
+    expect(callsTo(spy, "acp_prompt")).toHaveLength(0);
+  });
+
   it("Change carries the composer's attachments to the delegated task", async () => {
     seedSourceSession();
     realInvoke = tauriInternals().invoke;

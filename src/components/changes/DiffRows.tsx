@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { MessageSquare, MessageSquarePlus } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
+import { useLatest } from "../../hooks/useLatest";
 import { MINUS } from "../../lib/diff-stats";
 import type { UnifiedRow, UnifiedRowKind } from "../../lib/git-changes";
 import { quoteOf } from "../../lib/review-comments";
@@ -205,13 +206,15 @@ export function DiffRows({ rows, label, review, density = "review" }: {
     onMouseLeave: handleMouseLeave,
   };
   const takeFocusBack = useCallback(() => grid.current?.focus(), []);
+  // `review` is a new object on every render of the window: as a dependency here it would redraw every row.
+  const latestReview = useLatest(review);
   const handleGutterClick = useCallback(
     (index: number) => {
-      if (!review?.canComment(rows[index])) return;
+      if (!latestReview.current?.canComment(rows[index])) return;
       setActiveKey(keys[index]);
-      review.openBox(rows[index]);
+      latestReview.current.openBox(rows[index]);
     },
-    [review, rows, keys],
+    [latestReview, rows, keys],
   );
 
   return (

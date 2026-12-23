@@ -114,6 +114,11 @@ export function DesignSystemViewer({
     ...(readError ? [`The design system could not be read: ${readError}`] : []),
   ];
   const changed = source?.state === "changed" ? source : null;
+  // A new view starts with comment mode off; the button must say so too.
+  const reloadSystem = () => {
+    if (comments?.isCommenting) comments.setCommenting(false);
+    setReload((count) => count + 1);
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -124,7 +129,7 @@ export function DesignSystemViewer({
         isExpanded={isExpanded}
         onToggleExpanded={onToggleExpanded}
         onReveal={isFolderGone ? undefined : reveal}
-        onReload={shown !== null && !isFolderGone ? () => setReload((count) => count + 1) : undefined}
+        onReload={shown !== null && !isFolderGone ? reloadSystem : undefined}
         notes={headerNotes}
       >
         {changed && onInsertText && (

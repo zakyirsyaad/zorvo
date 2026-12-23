@@ -269,4 +269,13 @@ describe("comment mode in the design system viewer", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Comment" }));
     expect(setCommenting).toHaveBeenCalledWith(true);
   });
+
+  it("turns comment mode off on Reload, since the new view starts without it", async () => {
+    const comments = commentsState({ isCommenting: true });
+    panel([ENTRY], { designSystemKey: KEY }, comments);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reload" }));
+
+    expect(comments.setCommenting).toHaveBeenCalledWith(false);
+  });
 });

@@ -20,14 +20,14 @@ import { PrivateSessionLimitMenu } from "./private/PrivateSessionLimitMenu";
 import type { PrivateDraft } from "../hooks/usePrivateDraft";
 import { appendAttachments, formatAttachmentPath, withAttachments } from "../lib/attachments";
 import { joinWorkspacePath } from "../lib/files";
-import { MentionMenu, isPickableAgent, type MentionAgent } from "./composer/MentionMenu";
+import { MentionMenu, agentListId, fileListId, isPickableAgent, type MentionAgent } from "./composer/MentionMenu";
 import { useMentionMenu, type MentionSource } from "./composer/useMentionMenu";
 import { delegationMentionOf } from "../lib/delegation";
 import { AttachmentChips } from "./composer/AttachmentChips";
 import { ContextMeter } from "./composer/ContextMeter";
 import { isRiskyMode, type ComposerControl, type ComposerControls } from "../lib/composer-controls";
 import { matchingCommands, pendingHint, slashQuery } from "../lib/slash-commands";
-import { SlashCommandMenu } from "./composer/SlashCommandMenu";
+import { SlashCommandMenu, commandListId, promptOptionId } from "./composer/SlashCommandMenu";
 import { useDismiss } from "../hooks/useDismiss";
 import { useLatest } from "../hooks/useLatest";
 import { usePasteImages } from "../hooks/usePasteImages";
@@ -80,6 +80,9 @@ interface ControlEntry {
   /** A visible heading over the open menu: the mode menu reads "Mode". */
   heading?: string;
 }
+
+/** "3 commands", or nothing for none. */
+const countWords = (count: number, one: string): string[] => (count === 0 ? [] : [`${count} ${one}${count === 1 ? "" : "s"}`]);
 
 /** A folder's own name, the last part of its path: "/w/agent-desktop/" gives "agent-desktop". */
 function folderNameOf(path: string): string {
@@ -446,6 +449,15 @@ export function ComposerDock({
       : menuCommands.length > 0
         ? { count: menuCommands.length, pick: (i: number) => pickCommand(menuCommands[i]), dismiss: () => setIsMenuDismissed(true) }
         : null;
+  // The row Return takes: a list that got shorter under the highlight has its last row.
+  const activeIndex = openMenu ? Math.max(0, Math.min(highlighted, openMenu.count - 1)) : 0;
+  const listId = useId();
+  const listIds = hasMentionList
+    ? [...(mentionMenu.agents.length > 0 ? [agentListId(listId)] : []), ...(mentionMenu.files.length > 0 ? [fileListId(listId)] : [])]
+    : [commandListId(listId)];
+  const listSize = hasMentionList
+    ? [...countWords(mentionMenu.agents.length, "agent"), ...countWords(mentionMenu.files.length, "file")].join(", ")
+    : countWords(menuCommands.length, "command").join("");
   const hint = pendingHint(commands, text);
   // The reason a blocked Send gives outranks a slash command's hint.
   const shownNote = sendDisabled && note ? note : (hint ?? note);
@@ -472,7 +484,7 @@ export function ComposerDock({
         e.preventDefault();
         return true;
       }
-      openMenu.pick(Math.min(highlighted, last));
+      openMenu.pick(activeIndex);
     } else if (e.key === "Escape") openMenu.dismiss();
     else return false;
     e.preventDefault();
@@ -707,7 +719,8 @@ export function ComposerDock({
           <MentionMenu
             files={mentionMenu.files}
             agents={mentionMenu.agents}
-            highlighted={highlighted}
+            highlighted={activeIndex}
+            listId={listId}
             onPick={pickFile}
             onPickAgent={pickAgent}
             folderName={folderNameOf(mentions?.root ?? "")}
@@ -718,13 +731,18 @@ export function ComposerDock({
           menuCommands.length > 0 && (
             <SlashCommandMenu
               commands={menuCommands}
-              highlighted={highlighted}
+              highlighted={activeIndex}
+              listId={listId}
               onPick={pickCommand}
               agentName={agentName}
               side={menuSide}
             />
           )
         )}
+        {/* Focus stays in the prompt while a list is open, so its size is said here. Always mounted, to be read out. */}
+        <span aria-live="polite" aria-atomic="true" className="sr-only">
+          {listSize}
+        </span>
         <textarea
           ref={textareaRef}
           rows={2}
@@ -739,6 +757,9 @@ export function ComposerDock({
           disabled={disabled}
           placeholder={placeholder ?? replyPlaceholder(agentName)}
           aria-label="Prompt"
+          aria-autocomplete={openMenu ? "list" : undefined}
+          aria-controls={openMenu ? listIds.join(" ") : undefined}
+          aria-activedescendant={openMenu && openMenu.count > 0 ? promptOptionId(listId, activeIndex) : undefined}
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck={false}

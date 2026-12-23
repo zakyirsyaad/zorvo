@@ -1,6 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { render, renderHook, screen, fireEvent, act, within } from "@testing-library/react";
 import { ComposerDock } from "../components/ComposerDock";
+import { useMentionMenu } from "../components/composer/useMentionMenu";
+import { useShellActions } from "../hooks/useShellActions";
 
 const FILES = ["README.md", "src/App.tsx", "src/app-info.ts", "src/my file.ts"];
 
@@ -149,5 +152,155 @@ describe("Composer @-mentions", () => {
     });
 
     expect(prompt().value).toBe("open /w/api/src/App.tsx now");
+  });
+});
+
+const offered = () =>
+  within(screen.getByRole("listbox", { name: "Files to mention" }))
+    .getAllByRole("option")
+    .map((row) => row.getAttribute("data-file"));
+
+describe("the files behind the @ list", () => {
+  function renderWith(loadFiles: () => Promise<string[]>) {
+    render(<ComposerDock onSendMessage={() => {}} mentions={{ root: "/w/api", loadFiles }} />);
+  }
+
+  it("are read again each time the list opens, with the last ones shown meanwhile", async () => {
+    let finish: (files: string[]) => void = () => {};
+    const loadFiles = vi
+      .fn<() => Promise<string[]>>()
+      .mockResolvedValueOnce(["src/old.ts"])
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    renderWith(loadFiles);
+    await type("@");
+    await type("");
+
+    await type("see @");
+    expect(loadFiles).toHaveBeenCalledTimes(2);
+    expect(offered()).toEqual(["src/old.ts"]);
+
+    await act(async () => finish(["src/new.ts", "src/old.ts"]));
+    expect(offered()).toEqual(["src/new.ts", "src/old.ts"]);
+  });
+
+  it("stay as they were when a read fails, and are asked for again on the next opening", async () => {
+    const loadFiles = vi
+      .fn<() => Promise<string[]>>()
+      .mockRejectedValueOnce(new Error("busy"))
+      .mockResolvedValueOnce(["src/a.ts"])
+      .mockRejectedValueOnce(new Error("busy"));
+    renderWith(loadFiles);
+    await type("@");
+    expect(screen.queryByRole("listbox", { name: "Files to mention" })).toBeNull();
+
+    await type("");
+    await type("@");
+    expect(offered()).toEqual(["src/a.ts"]);
+
+    await type("");
+    await type("@");
+    expect(loadFiles).toHaveBeenCalledTimes(3);
+    expect(offered()).toEqual(["src/a.ts"]);
+  });
+
+  it("are not replaced by an older answer that arrives late", async () => {
+    let finishFirst: (files: string[]) => void = () => {};
+    const loadFiles = vi
+      .fn<() => Promise<string[]>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
+      .mockResolvedValueOnce(["src/new.ts"]);
+    renderWith(loadFiles);
+    await type("@");
+    await type("");
+    await type("@");
+
+    await act(async () => finishFirst(["src/old.ts"]));
+
+    expect(offered()).toEqual(["src/new.ts"]);
+  });
+
+  it("fail with a notice, and not as an empty folder", async () => {
+    const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: () => Promise<unknown> } }).__TAURI_INTERNALS__;
+    vi.spyOn(internals, "invoke").mockRejectedValue("git is busy");
+    const onNotice = vi.fn();
+    const { result } = renderHook(() => useShellActions(onNotice));
+
+    await expect(result.current.loadWorkspaceFiles("/w/api")).rejects.toBe("git is busy");
+    expect(onNotice).toHaveBeenCalledWith("Could not list the files to mention: git is busy");
+    vi.restoreAllMocks();
+  });
+
+  it("are matched once for a query, not on every render", async () => {
+    const source = { root: "/w/api", loadFiles: () => Promise.resolve(FILES) };
+    const { result, rerender } = renderHook(() => useMentionMenu(source));
+    await act(async () => result.current.update("@app", 4));
+    const matched = result.current.files;
+    expect(matched).toEqual(["src/App.tsx", "src/app-info.ts"]);
+
+    rerender();
+
+    expect(result.current.files).toBe(matched);
+  });
+});
+
+describe("the @ list for the keyboard and a screen reader", () => {
+  const AGENTS = [
+    { id: "codex", name: "Codex", status: "ready" },
+    { id: "kimi-cli", name: "Kimi CLI", status: "not-installed" },
+  ] as const;
+  const active = () => document.getElementById(prompt().getAttribute("aria-activedescendant") ?? "");
+
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it("scrolls the highlighted agent or file into view", async () => {
+    const scrolled: (string | null)[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute("data-agent") ?? this.getAttribute("data-file"));
+    };
+    render(
+      <ComposerDock
+        onSendMessage={() => {}}
+        delegationAgents={AGENTS}
+        mentions={{ root: "/w/api", loadFiles: () => Promise.resolve(FILES) }}
+      />,
+    );
+    await type("@");
+    fireEvent.keyDown(prompt(), { key: "ArrowDown" });
+    fireEvent.keyDown(prompt(), { key: "ArrowDown" });
+    fireEvent.keyDown(prompt(), { key: "ArrowUp" });
+    fireEvent.keyDown(prompt(), { key: "ArrowUp" });
+
+    expect(scrolled.slice(-4)).toEqual(["README.md", "src/App.tsx", "README.md", "codex"]);
+  });
+
+  it("names the row Enter takes and says how many there are", async () => {
+    render(
+      <ComposerDock
+        onSendMessage={() => {}}
+        delegationAgents={AGENTS}
+        mentions={{ root: "/w/api", loadFiles: () => Promise.resolve(FILES) }}
+      />,
+    );
+    await type("@");
+
+    const lists = [screen.getByRole("listbox", { name: "Agents to delegate to" }), screen.getByRole("listbox", { name: "Files to mention" })];
+    expect(prompt().getAttribute("aria-controls")?.split(" ").map((id) => document.getElementById(id))).toEqual(lists);
+    expect(active()).toHaveAttribute("data-agent", "codex");
+    expect(screen.getByText("2 agents, 4 files")).toHaveAttribute("aria-live", "polite");
+
+    fireEvent.keyDown(prompt(), { key: "ArrowDown" });
+    expect(active()).toHaveAttribute("data-file", "README.md");
+    expect(active()).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("names no row when no listed agent can be picked", async () => {
+    render(<ComposerDock onSendMessage={() => {}} delegationAgents={[AGENTS[1]]} />);
+    await type("@");
+
+    expect(screen.getByText("1 agent")).toBeInTheDocument();
+    expect(prompt()).toHaveAttribute("aria-controls");
+    expect(prompt()).not.toHaveAttribute("aria-activedescendant");
   });
 });

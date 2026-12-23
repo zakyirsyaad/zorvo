@@ -1,8 +1,10 @@
 import "@testing-library/jest-dom/vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, act, waitFor, within } from "@testing-library/react";
 import { FilesPanel, type FilesPanelProps } from "../components/FilesPanel";
-import type { DirEntryInfo } from "../lib/files";
+import { MAX_FOLDER_ENTRIES, type DirEntryInfo } from "../lib/files";
 
 const ROOT = "/Users/test/proj";
 
@@ -236,6 +238,23 @@ describe("FilesPanel — tree", () => {
         { root: ROOT, relative: "src" },
       ])
     );
+  });
+});
+
+describe("FilesPanel — a folder with too many entries", () => {
+  it("says that the list may stop short", async () => {
+    tree = { ...TREE, src: Array.from({ length: MAX_FOLDER_ENTRIES }, (_, i) => file(`src/${i}.log`)) };
+    await renderPanel();
+    expect(screen.queryByText(/entries of a folder/)).toBeNull();
+
+    await clickRow("src");
+
+    expect(screen.getByText("Zorvo lists at most 2,000 entries of a folder.")).toBeInTheDocument();
+  });
+
+  it("knows the backend's limit", () => {
+    const rust = readFileSync(join(__dirname, "../../src-tauri/src/files.rs"), "utf8");
+    expect(rust).toContain(`pub const MAX_ENTRIES: usize = ${MAX_FOLDER_ENTRIES};`);
   });
 });
 

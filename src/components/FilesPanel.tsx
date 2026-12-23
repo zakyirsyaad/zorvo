@@ -6,6 +6,7 @@ import {
   errorMessage,
   filterVisiblePaths,
   joinWorkspacePath,
+  MAX_FOLDER_ENTRIES,
   openWorkspacePath,
   ROOT_FOLDER,
   type DirEntryInfo,
@@ -201,6 +202,11 @@ function FolderChildren({ folder, depth, view }: { folder: string; depth: number
         ) : (
           <FileRow key={entry.relativePath} entry={entry} depth={depth} view={view} />
         )
+      )}
+      {entries.length >= MAX_FOLDER_ENTRIES && (
+        <li role="none" style={indent(depth + 1)} className={`${NOTE} text-fg-subtle`}>
+          {`Zorvo lists at most ${MAX_FOLDER_ENTRIES.toLocaleString("en-US")} entries of a folder.`}
+        </li>
       )}
     </>
   );

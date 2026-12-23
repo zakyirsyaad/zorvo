@@ -186,6 +186,29 @@ describe("useAgentProbe", () => {
     expect(probeCalls(spy)).toHaveLength(2);
   });
 
+  it("asks once more when a new check was asked for while one ran, whose answer may be from before the sign-in", async () => {
+    const answers: Array<{ resolve: (value: unknown) => void; reject: (reason: unknown) => void }> = [];
+    const spy = vi
+      .spyOn(tauriInternals(), "invoke")
+      .mockImplementation(() => new Promise((resolve, reject) => answers.push({ resolve, reject })));
+    const props = deps();
+    const { result } = renderHook(() => useAgentProbe(props));
+    await waitFor(() => expect(answers).toHaveLength(1));
+
+    await act(async () => {
+      result.current.reprobe("qwen-code");
+      result.current.reprobe("qwen-code");
+    });
+    expect(probeCalls(spy)).toHaveLength(1);
+    await act(async () => answers[0].reject(`ACP_AUTH_REQUIRED:${JSON.stringify([{ id: "b", name: "Browser" }])}`));
+
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1].resolve(structuredClone(PROBED)));
+    expect(props.onProbed).toHaveBeenCalledTimes(1);
+    expect(probeCalls(spy)).toHaveLength(2);
+    expect(result.current.isProbing("qwen-code")).toBe(false);
+  });
+
   it("keeps saying an agent is being asked while another agent's answer comes first", async () => {
     const answers = new Map<string, (value: unknown) => void>();
     vi.spyOn(tauriInternals(), "invoke").mockImplementation(

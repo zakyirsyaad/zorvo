@@ -7,7 +7,7 @@ import { isInUse, type EnabledSettings } from "../lib/enabled-agents";
 import type { AgentProfile, Session, Workspace } from "../types";
 import type { PullRequestStatus } from "../hooks/usePullRequest";
 import { FolderGroup } from "./sidebar/FolderGroup";
-import { RemoveProjectDialog, type PendingProjectRemoval } from "./sidebar/RemoveProjectDialog";
+import { RemoveProjectDialog } from "./sidebar/RemoveProjectDialog";
 import { SessionTree, type SessionListContext } from "./sidebar/SessionList";
 import { SidebarFilter } from "./sidebar/SidebarFilter";
 import { SidebarSearch } from "./sidebar/SidebarSearch";
@@ -135,6 +135,16 @@ const EMPTY_FILTER_TEXT: Record<Exclude<FilterId, "all">, string> = {
   working: "No sessions are working.",
 };
 
+const REMOVE_BLOCKED = "A session in this project is working. Stop it or wait until it finishes.";
+
+/** What the Remove project dialog says it will delete. */
+function removalCounts(sessions: readonly Session[]) {
+  const archivedCount = sessions.filter(isArchived).length;
+  const pinnedCount = sessions.filter((s) => !isArchived(s) && isShownPinned(s)).length;
+  const activeCount = sessions.length - archivedCount - pinnedCount;
+  return { activeCount, pinnedCount, archivedCount, totalCount: sessions.length };
+}
+
 export function Sidebar({
   workspaces,
   activeWorkspacePath,
@@ -175,7 +185,7 @@ export function Sidebar({
   const [filter, setFilter] = useState<FilterId>("all");
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [collapsedPaths, setCollapsedPaths] = useState<ReadonlySet<string>>(() => new Set());
-  const [pendingRemove, setPendingRemove] = useState<PendingProjectRemoval | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<{ path: string; name: string } | null>(null);
   const query = searchQuery.trim().toLowerCase();
 
   const sessionsByWorkspace = useMemo(() => {
@@ -188,6 +198,7 @@ export function Sidebar({
     }
     return map;
   }, [sessions]);
+  const pendingSessions = pendingRemove ? (sessionsByWorkspace.get(pendingRemove.path) ?? []) : [];
 
   // Pinned sessions sit on top and archived ones at the bottom, out of their workspace.
   // A pinned session of a run stays in the run's group instead, so it is not listed twice.
@@ -329,17 +340,7 @@ export function Sidebar({
                     onRemoveFolder(path);
                     return;
                   }
-                  const archivedCount = folderSessions.filter(isArchived).length;
-                  const pinnedCount = folderSessions.filter((s) => !isArchived(s) && isShownPinned(s)).length;
-                  const activeCount = folderSessions.length - archivedCount - pinnedCount;
-                  setPendingRemove({
-                    path,
-                    name: group.name,
-                    activeCount,
-                    pinnedCount,
-                    archivedCount,
-                    totalCount: folderSessions.length,
-                  });
+                  setPendingRemove({ path, name: group.name });
                 }
               : undefined;
             return (
@@ -401,7 +402,9 @@ export function Sidebar({
       {footer}
       {pendingRemove && onRemoveFolder && (
         <RemoveProjectDialog
-          project={pendingRemove}
+          project={{ ...pendingRemove, ...removalCounts(pendingSessions) }}
+          // Confirming deletes the folder's sessions as they are then, so a turn that started meanwhile blocks it.
+          blockedReason={pendingSessions.some((s) => isSessionBusy(s.id)) ? REMOVE_BLOCKED : null}
           onCancel={() => setPendingRemove(null)}
           onConfirm={() => {
             const path = pendingRemove.path;

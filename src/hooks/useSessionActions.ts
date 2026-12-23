@@ -200,13 +200,18 @@ export function useSessionActions(deps: SessionActionsDeps): SessionActions {
       () => undefined,
     );
 
-    for (const { session, stopped } of stoppedByWorktree.values()) {
+    const removals = [...stoppedByWorktree.values()].map(({ session, stopped }) => {
       const allStopped = Promise.all(stopped).then((results) => results.every(Boolean));
-      void removeSessionWorktree(session, [session, ...remaining], allStopped, (path) => {
+      return removeSessionWorktree(session, [session, ...remaining], allStopped, (path) => {
         deps.closeTerminals?.(path);
         if (session.cwd !== path) deps.closeTerminals?.(session.cwd);
-      }).then((kept) => kept && onNotice(kept));
-    }
+      });
+    });
+    // One notice for all: a second one would take the first one's place.
+    void Promise.all(removals).then((results) => {
+      const kept = results.filter((message) => message !== null);
+      if (kept.length > 0) onNotice(kept.join('\n'));
+    });
 
     setActiveSessionId((current) =>
       targetIds.has(current)

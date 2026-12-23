@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, renderHook, screen, fireEvent, act } from "@testing-library/react";
 import { FolderMenu } from "../components/sidebar/FolderMenu";
@@ -216,10 +217,46 @@ describe("Sidebar folder right-click menu", () => {
     expect(screen.getByText("1 pinned")).toBeTruthy();
     expect(screen.getByText("1 archived")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete 3 sessions" })).toBeTruthy();
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(/A worktree with uncommitted changes is kept\./);
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(onRemoveFolder).not.toHaveBeenCalled();
+  });
+
+  it("counts the sessions as they are now, and deletes none while one of them works", () => {
+    const onRemoveFolder = vi.fn();
+    const sidebar = (sessions: Session[], busyId?: string) => (
+      <Sidebar
+        workspaces={[{ name: "agent-desktop", path: "/tmp/agent-desktop" }]}
+        sessions={sessions}
+        agents={[claudeProfile]}
+        isSessionBusy={(id) => id === busyId}
+        onNewSession={vi.fn()}
+        onSelectSession={vi.fn()}
+        onRemoveFolder={onRemoveFolder}
+      />
+    );
+    const two = [makeSession({ id: "s-1" }), makeSession({ id: "s-2" })];
+    const { rerender } = render(sidebar(two));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "agent-desktop" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove project" }));
+    expect(screen.getByRole("button", { name: "Delete 2 sessions" })).toBeEnabled();
+
+    // While the dialog is open a session starts to work and an agent opens another one.
+    const three = [...two, makeSession({ id: "s-3" })];
+    rerender(sidebar(three, "s-1"));
+    const blocked = screen.getByRole("button", { name: "Delete 3 sessions" });
+    expect(blocked).toBeDisabled();
+    expect(blocked).toHaveAccessibleDescription(
+      "A session in this project is working. Stop it or wait until it finishes.",
+    );
+    fireEvent.click(blocked);
+    expect(onRemoveFolder).not.toHaveBeenCalled();
+
+    rerender(sidebar(three));
+    fireEvent.click(screen.getByRole("button", { name: "Delete 3 sessions" }));
+    expect(onRemoveFolder).toHaveBeenCalledWith("/tmp/agent-desktop");
   });
 
   it("hides Remove project and Archive all sessions while a session in the folder is busy", () => {
@@ -288,6 +325,56 @@ describe("useSessionActions workspace helpers", () => {
     expect(removeTranscript).toHaveBeenCalledTimes(3);
     expect(navRemove).toHaveBeenCalledTimes(3);
     expect(activeId).toBe("s-other");
+  });
+
+  it("deleteWorkspaceSessions names every worktree it kept, with its folder, in one notice", async () => {
+    const inWorktree = (id: string, name: string, status: Session["status"] = "idle") =>
+      makeSession({
+        id,
+        name,
+        status,
+        cwd: `/data/worktrees/${id}`,
+        worktree: { repoPath: "/tmp/proj-a", path: `/data/worktrees/${id}`, branch: `agent/${id}` },
+      });
+    const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } })
+      .__TAURI_INTERNALS__;
+    const invokeSpy = vi.spyOn(internals, "invoke").mockImplementation((cmd, args) => {
+      if (cmd !== "remove_session_worktree") return Promise.resolve(undefined);
+      const { path } = args as { path: string };
+      return path.endsWith("s-clean")
+        ? Promise.resolve(undefined)
+        : Promise.reject(`${path} has uncommitted changes, so it was kept`);
+    });
+    const onNotice = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionActions({
+        sessions: [
+          inWorktree("s-1", "Fix login"),
+          inWorktree("s-clean", "Update docs"),
+          inWorktree("s-2", "Add search"),
+          inWorktree("s-stuck", "Stuck one", "running"),
+        ],
+        setActiveSessionId: vi.fn(),
+        patchSession: vi.fn(),
+        updateState: vi.fn(),
+        saveNow: vi.fn().mockResolvedValue(undefined),
+        updateMessages: vi.fn(),
+        removeTranscript: vi.fn(),
+        navigation: { remove: vi.fn() },
+        acp: { stop: (sessionId: string) => Promise.resolve(sessionId !== "s-stuck") },
+        onNotice,
+      }),
+    );
+
+    await act(async () => result.current.deleteWorkspaceSessions("/tmp/proj-a"));
+    invokeSpy.mockRestore();
+
+    expect(onNotice).toHaveBeenCalledTimes(1);
+    const notice = onNotice.mock.calls[0][0] as string;
+    expect(notice).toContain('"Fix login": /data/worktrees/s-1 has uncommitted changes');
+    expect(notice).toContain('"Add search": /data/worktrees/s-2 has uncommitted changes');
+    expect(notice).toContain('"Stuck one" at /data/worktrees/s-stuck: its agent could not be stopped');
+    expect(notice).not.toContain("Update docs");
   });
 
   it("archiveWorkspaceSessions archives idle unarchived sessions and skips busy or already archived ones", async () => {

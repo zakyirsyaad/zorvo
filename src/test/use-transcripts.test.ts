@@ -101,6 +101,27 @@ describe("useTranscripts", () => {
     }
   });
 
+  it("does not save over the history in the moment between reading the file and showing it", async () => {
+    fakeStore().transcripts["s-1"] = [saved];
+    const { result } = renderHook(() => useTranscripts(() => {}));
+    act(() => {
+      result.current.updateMessages("s-1", (prev) => [...prev, live]);
+      result.current.ensureLoaded("s-1");
+    });
+
+    // Nothing renders before act returns, as on a busy main thread: the file has been read by now.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await result.current.flush().catch(() => undefined);
+    });
+    expect((fakeStore().transcripts["s-1"] as ChatMessage[]).map((m) => m.id)).toEqual(["m-old"]);
+
+    await act(async () => {
+      await result.current.flush();
+    });
+    expect((fakeStore().transcripts["s-1"] as ChatMessage[]).map((m) => m.id)).toEqual(["m-old", "m-new"]);
+  });
+
   /** Holds back load_transcript, so a test answers it with the file as it was when the read began. */
   function holdLoad() {
     const real = tauriInternals().invoke;

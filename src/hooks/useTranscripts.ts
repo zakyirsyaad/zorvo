@@ -89,8 +89,13 @@ export function useTranscripts(onError: (message: string) => void): TranscriptsH
     removedRef.current.delete(sessionId);
     return false;
   }, []);
-  // Sessions whose file is being read: saving now would overwrite their history.
+  // Sessions whose file is being read, or was read and is not in `transcriptsRef` yet: saving now
+  // would overwrite their history. Cleared after the render that took the file in, not when the
+  // read ends, since on a busy main thread a save timer can fire in between.
   const loadingRef = useRef(new Set<string>());
+  useEffect(() => {
+    Object.keys(transcriptStatus).forEach((sessionId) => loadingRef.current.delete(sessionId));
+  }, [transcriptStatus]);
   // Sessions whose file could not be read: it may still be recoverable, so
   // this run never writes over it.
   const unreadableRef = useRef(new Set<string>());
@@ -261,8 +266,7 @@ export function useTranscripts(onError: (message: string) => void): TranscriptsH
           onErrorRef.current(
             `Failed to load the conversation; new messages will not be saved over it: ${String(error)}`,
           );
-        })
-        .finally(() => loadingRef.current.delete(sessionId));
+        });
     },
     [onErrorRef, isRemoved],
   );

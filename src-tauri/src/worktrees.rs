@@ -21,8 +21,45 @@ use crate::store::AppStore;
 const BRANCH_PREFIX: &str = "agent/";
 /// The longest a branch name's title part gets, in characters.
 const MAX_SLUG_LEN: usize = 40;
-/// How many numbered names to try before giving up on a free one.
-const MAX_NAME_ATTEMPTS: usize = 100;
+/// How many numbered names to try (`fix-login`, `fix-login-2`, …) before random ones. Titles in a
+/// script without Latin letters all share one name, and branches outlive their sessions.
+const NUMBERED_NAMES: usize = 9;
+/// How many names with a random ending to try after those.
+const RANDOM_NAMES: usize = 20;
+/// Folders and files git ignores that a tool makes again: dependencies, build output and caches.
+/// Any other ignored file in a worktree may be the user's only copy.
+const REMADE_NAMES: [&str; 27] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    "vendor",
+    "venv",
+    ".venv",
+    ".tox",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".svelte-kit",
+    ".turbo",
+    ".vite",
+    ".parcel-cache",
+    ".cache",
+    ".gradle",
+    "DerivedData",
+    "Pods",
+    ".DS_Store",
+    ".eslintcache",
+];
+const REMADE_ENDINGS: [&str; 2] = [".tsbuildinfo", ".pyc"];
+/// How many ignored files a refusal names.
+const MAX_NAMED_FILES: usize = 3;
 
 /// A session's worktree: its root, the folder the agent runs in, and its branch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -99,6 +136,13 @@ pub(crate) fn branch_exists(git: &Path, repo: &Path, branch: &str) -> bool {
     .is_ok()
 }
 
+/// Six hex digits, for a name whose numbered forms are taken.
+fn random_ending() -> Option<String> {
+    let mut bytes = [0u8; 3];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 /// Makes a worktree of the repository `workspace` is in, on a new branch
 /// named after `title`, under `root`.
 pub fn create_worktree(
@@ -159,14 +203,17 @@ pub fn create_worktree_from(
     }
 
     let slug = branch_slug(title);
-    let (branch, path) = (1..=MAX_NAME_ATTEMPTS)
-        .map(|n| {
-            if n == 1 {
-                slug.clone()
-            } else {
-                format!("{slug}-{n}")
-            }
-        })
+    let numbered = (1..=NUMBERED_NAMES).map(|n| {
+        if n == 1 {
+            slug.clone()
+        } else {
+            format!("{slug}-{n}")
+        }
+    });
+    let random =
+        (0..RANDOM_NAMES).filter_map(|_| random_ending().map(|end| format!("{slug}-{end}")));
+    let (branch, path) = numbered
+        .chain(random)
         .map(|name| {
             (
                 format!("{BRANCH_PREFIX}{name}"),
@@ -222,8 +269,58 @@ pub fn create_worktree_from(
     }
 }
 
-/// Removes a session worktree that has no uncommitted changes; its branch,
-/// with any commits on it, stays in the repository.
+/// True for an ignored file or folder a tool makes again, such as `packages/web/node_modules/`.
+fn is_remade(path: &str) -> bool {
+    path.split('/').any(|part| REMADE_NAMES.contains(&part))
+        || REMADE_ENDINGS.iter().any(|ending| path.ends_with(ending))
+}
+
+/// What in the worktree at `path` would be lost with it: an error that says so, or `Ok` when
+/// everything there is committed or can be made again.
+fn ensure_nothing_is_lost(git: &Path, path: &Path) -> Result<(), String> {
+    // The flags win over the user's own `status.showUntrackedFiles`. `matching` lists an ignored
+    // folder as one entry, so `node_modules` costs one line.
+    let listed = run_git(
+        git,
+        path,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignored=matching",
+        ],
+    )?;
+    let entries: Vec<&str> = listed.split('\0').filter(|e| !e.is_empty()).collect();
+    if entries.iter().any(|entry| !entry.starts_with("!! ")) {
+        return Err(format!(
+            "{} has uncommitted changes, so it was kept",
+            path.display()
+        ));
+    }
+    let ignored: Vec<&str> = entries
+        .iter()
+        .filter_map(|entry| entry.strip_prefix("!! "))
+        .filter(|file| !is_remade(file))
+        .collect();
+    if ignored.is_empty() {
+        return Ok(());
+    }
+    let named = ignored[..ignored.len().min(MAX_NAMED_FILES)].join(", ");
+    let more = ignored.len().saturating_sub(MAX_NAMED_FILES);
+    let rest = if more > 0 {
+        format!(" and {more} more")
+    } else {
+        String::new()
+    };
+    Err(format!(
+        "{} holds files git ignores ({named}{rest}), so it was kept",
+        path.display()
+    ))
+}
+
+/// Removes a session worktree that holds nothing uncommitted and no ignored file but dependencies
+/// and build output; its branch, with any commits on it, stays in the repository.
 ///
 /// `path` must lie inside one of `roots`, the folders session worktrees are made in.
 pub fn remove_worktree(
@@ -243,13 +340,7 @@ pub fn remove_worktree(
     if !inside_a_root {
         return Err(format!("{} is not a session worktree", path.display()));
     }
-    let changes = run_git(git, &canonical, &["status", "--porcelain"])?;
-    if !changes.is_empty() {
-        return Err(format!(
-            "{} has uncommitted changes, so it was kept",
-            canonical.display()
-        ));
-    }
+    ensure_nothing_is_lost(git, &canonical)?;
     let path_arg = canonical.to_string_lossy().to_string();
     change_git(git, repo, &["worktree", "remove", &path_arg]).map(|_| ())
 }
@@ -297,7 +388,7 @@ fn discard_worktree(git: &Path, repo: &Path, worktree: &SessionWorktree) -> Resu
     change_git(git, repo, &["branch", "-D", &worktree.branch]).map(|_| ())
 }
 
-/// Removes a deleted session's worktree, unless it has uncommitted changes.
+/// Removes a deleted session's worktree, unless something in it would be lost.
 #[tauri::command(async)]
 pub fn remove_session_worktree(
     store: State<'_, AppStore>,

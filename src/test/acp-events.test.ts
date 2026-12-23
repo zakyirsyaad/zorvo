@@ -15,6 +15,7 @@ import {
   type AcpReducerContext,
 } from "../lib/acp-events";
 import { applyAcpV2Update } from "../lib/acp-v2-events";
+import { withNextStep } from "../lib/next-step-part";
 import type { ChatMessage, ToolExecution } from "../types";
 
 function ctx(): AcpReducerContext {
@@ -661,6 +662,85 @@ describe("closeTurn", () => {
     expect(closed[1].actionCard?.status).toBe("rejected");
     expect(closed[1].isComplete).toBe(true);
     expect(messages[0].tools?.map((t) => t.status)).toEqual(["completed", "running"]);
+  });
+});
+
+describe("closeTurn after one of Zorvo's own rows", () => {
+  const user: ChatMessage = { id: "u", role: "user", content: "Fix it", timestamp: 1 };
+  const v1Note = {
+    sessionUpdate: "agent_message_chunk",
+    content: { type: "text", text: "" },
+    _meta: { source: "stop_hook_notice", stopReason: "no progress" },
+  };
+  const rows: Array<[string, (messages: ChatMessage[], c: AcpReducerContext) => ChatMessage[]]> = [
+    ["a stop-hook note", (messages, c) => applyAcpUpdate(messages, v1Note, c)],
+    [
+      "a compaction divider",
+      (messages, c) =>
+        applyAcpUpdate(messages, { sessionUpdate: "compaction_update", compactionId: "k", status: "completed" }, c),
+    ],
+    [
+      "a v2 terminal",
+      (messages, c) => applyAcpV2Update(messages, { sessionUpdate: "terminal_update", terminalId: "t", command: "ls" }, c),
+    ],
+    [
+      "a v2 session message",
+      (messages) => [
+        ...messages,
+        { id: "sm", role: "agent", content: "hi", timestamp: 3, isComplete: true, sessionMessage: { messageId: "sm" } },
+      ],
+    ],
+  ];
+
+  it.each(rows)("ends the reply before %s", (_name, addRow) => {
+    const c = ctx();
+    const messages = addRow(applyAcpUpdate([user], text("All fixed."), c), c);
+    expect(messages).toHaveLength(3);
+
+    const closed = closeTurn(messages, 9_000, "end_turn");
+
+    expect(closed[1]).toMatchObject({ content: "All fixed.", isComplete: true, endedNormally: true, completedAt: 9_000 });
+    expect(closed[2].endedNormally).toBeUndefined();
+  });
+
+  it("leaves an earlier turn's reply alone when this turn has none", () => {
+    const c = ctx();
+    const stopped = closeTurn(applyAcpUpdate([user], text("Half done."), c), 5_000, "cancelled");
+    const next = applyAcpUpdate([...stopped, { ...user, id: "u2", content: "/compact" }], v1Note, c);
+
+    expect(closeTurn(next, 9_000, "end_turn")[1].endedNormally).toBeUndefined();
+  });
+
+  it("moves the wrap-up an earlier message of the turn holds onto the reply that ends it", () => {
+    const c = ctx();
+    const chunk = (messageId: string, t: string) => ({
+      sessionUpdate: "agent_message_chunk",
+      messageId,
+      content: { type: "text", text: t },
+    });
+    const wrapped = withNextStep(applyAcpV2Update([user], chunk("m1", "Fixed the parser."), c), { recap: "Fixed." }, c);
+    const messages = applyAcpV2Update(wrapped, chunk("m2", "Done."), c);
+    expect(messages).toHaveLength(3);
+
+    const closed = closeTurn(messages, 9_000, "end_turn");
+
+    expect(closed[1]).not.toHaveProperty("nextStep");
+    expect(closed[2]).toMatchObject({ content: "Done.", endedNormally: true, nextStep: { recap: "Fixed." } });
+  });
+
+  it("moves no wrap-up out of a turn that already ended", () => {
+    const c = ctx();
+    const first = closeTurn(
+      withNextStep(applyAcpUpdate([user], text("One."), c), { recap: "First." }, c),
+      5_000,
+      "end_turn",
+    );
+    const second = applyAcpUpdate([...first, { ...user, id: "u2" }], text("Two."), c);
+    // A turn the agent runs on its own follows with no user message between.
+    const background = applyAcpUpdate(first, text("More."), c);
+
+    expect(closeTurn(second, 9_000, "end_turn")[1].nextStep).toEqual({ recap: "First." });
+    expect(closeTurn(background, 9_000, "end_turn")[1].nextStep).toEqual({ recap: "First." });
   });
 });
 

@@ -1336,6 +1336,24 @@ describe("useDelegation reports", () => {
     expect(env.sends[0].text).not.toContain("Still wri");
   });
 
+  it("quotes the answer when a note follows it", async () => {
+    const note: ChatMessage = {
+      id: "m-b3",
+      role: "agent",
+      content: "",
+      timestamp: 201,
+      isComplete: true,
+      note: { key: "stop-hook", text: "Turn stopped by a hook." },
+    };
+    const env = setup({
+      sessions: [sourceSession(), delegateSession()],
+      transcripts: { "s-a": A_MESSAGES, "s-b": [...bMessages(), note] },
+    });
+    await settle(env, "s-b");
+    await waitFor(() => expect(env.sends).toHaveLength(1));
+    expect(env.sends[0].text).toContain("Its last answer:\n> Done. Tests pass.");
+  });
+
   it("puts the report in A's composer with a notice when A cannot take a prompt", async () => {
     const env = setup({
       sessions: [sourceSession(), delegateSession()],

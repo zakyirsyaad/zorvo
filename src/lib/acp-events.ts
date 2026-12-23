@@ -364,6 +364,19 @@ function filedInTurn(
   return undefined;
 }
 
+/** A compaction divider, note, terminal or session-directed message: a row in the chat that is not a reply. */
+const isRowBesideReplies = (message: ChatMessage) =>
+  Boolean(message.compaction || message.note || message.terminal || message.sessionMessage);
+
+/** The last reply since the user's last message, past the rows that are not replies; -1 when there is none. */
+export function lastReplyIndex(messages: readonly ChatMessage[]): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (isRowBesideReplies(messages[index])) continue;
+    return messages[index].role === 'agent' ? index : -1;
+  }
+  return -1;
+}
+
 /**
  * The replies of the turn that runs now, newest first. The turn began with the user's message,
  * and a finished reply belongs to an earlier one: `closeTurn` marks the turn's last reply complete.
@@ -372,8 +385,7 @@ export function runningTurnReplyIndexes(messages: readonly ChatMessage[]): numbe
   const indexes: number[] = [];
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
-    // A compaction divider, note, terminal or session-directed message is not a reply: the turn's replies go on before it.
-    if (message.compaction || message.note || message.terminal || message.sessionMessage) continue;
+    if (isRowBesideReplies(message)) continue;
     if (message.role !== 'agent' || message.isComplete) break;
     indexes.push(index);
   }
@@ -989,6 +1001,21 @@ function settleTools(tools: ToolExecution[] | undefined): ToolExecution[] | unde
 }
 
 /**
+ * An ACP v2 agent may write under a new message id after `wrap_up`. The next-step box belongs under the
+ * turn's last reply, so a step an earlier reply of the running turn holds moves there.
+ */
+function withStepOnLastReply(messages: ChatMessage[], lastIndex: number): ChatMessage[] {
+  if (messages[lastIndex]?.nextStep) return messages;
+  const from = runningTurnReplyIndexes(messages).find((index) => messages[index].nextStep);
+  if (from === undefined) return messages;
+  const { nextStep, ...rest } = messages[from];
+  return messages.map((message, index) => {
+    if (index === from) return rest;
+    return index === lastIndex ? { ...message, nextStep } : message;
+  });
+}
+
+/**
  * Ends the agent's turn. A v2 foreground idle does not settle pending
  * permission requests. Only their own cancellation, answer or exit does.
  *
@@ -1002,18 +1029,12 @@ export function closeTurn(
   stopReason?: string,
   preservePendingPermissions = false,
 ): ChatMessage[] {
-  const lastIndex = messages.length - 1;
-  return messages.map((message, index) => {
+  const lastIndex = lastReplyIndex(messages);
+  return withStepOnLastReply(messages, lastIndex).map((message, index) => {
     const card = !preservePendingPermissions && isPendingRequest(message.actionCard)
       ? { ...message.actionCard, status: 'rejected' as const }
       : message.actionCard;
-    const isLastReply =
-      index === lastIndex &&
-      message.role === 'agent' &&
-      !message.compaction &&
-      !message.note &&
-      !message.terminal &&
-      !message.sessionMessage;
+    const isLastReply = index === lastIndex;
     if (card === message.actionCard && !isLastReply) return message;
     // The turn's end, once: a turn closed again (Stop, then its turn end) keeps the first time, and a
     // replayed reply, whose times are not known, gets none.

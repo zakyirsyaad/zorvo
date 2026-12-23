@@ -313,8 +313,8 @@ export function useAcpEngine({
   // Sessions with a turn running that no turn end or exit has settled yet. A ref, not state: both
   // events can reach the page before React renders, and `acp.isBusy` would still read the old render.
   const unsettledTurn = useRef(new Set<string>());
-  /** Sessions whose prompt waits for its pre-turn checkpoint, and those of them the user stopped meanwhile. */
-  const awaitingCheckpoint = useRef(new Set<string>());
+  /** The message of each session that waits for its pre-turn checkpoint, and those the user stopped meanwhile. */
+  const awaitingCheckpoint = useRef(new Map<string, string>());
   const stoppedBeforeSend = useRef(new Set<string>());
   // Sessions whose turn an exit settled first: the turn end that follows settles nothing again.
   const settledByExit = useRef(new Set<string>());
@@ -739,6 +739,16 @@ export function useAcpEngine({
     return link?.task !== message.content;
   };
 
+  const isListed = (sessionId: string) => sessionsRef.current.some((session) => session.id === sessionId);
+
+  /** Takes a message its agent never got out of the chat; its hidden context goes with the next one. */
+  const takeBack = (sessionId: string, message: ChatMessage, context?: string) => {
+    // Nothing is written back for a deleted session: its transcript is gone.
+    if (!isListed(sessionId)) return;
+    if (context) unsentContextRef.current.set(sessionId, context);
+    updateNow(sessionId, (prev) => withoutMessage(prev, message.id));
+  };
+
   /** Prompts the agent with a message already shown in the chat; removes it if the prompt is refused. */
   const prompt = async (
     sessionId: string,
@@ -766,27 +776,23 @@ export function useAcpEngine({
     failedPromptRef.current.delete(sessionId);
     onTurnFailed?.(sessionId, null);
     if (cwd && !promptMessage.checkpoint) {
-      awaitingCheckpoint.current.add(sessionId);
+      const gen = launchGenRef.current.get(sessionId);
+      awaitingCheckpoint.current.set(sessionId, message.id);
       markPreparing(sessionId, true);
-      stoppedBeforeSend.current.delete(sessionId);
       const checkpoint = await (pendingCheckpoint ?? createTurnCheckpoint(cwd));
-      awaitingCheckpoint.current.delete(sessionId);
-      // Stop pressed while the checkpoint was taken: the message never goes out, and comes back
-      // to the composer like any message the agent did not take.
-      if (stoppedBeforeSend.current.delete(sessionId)) {
-        markPreparing(sessionId, false);
-        unsettledTurn.current.delete(sessionId);
-        if (lastPromptRef.current.get(sessionId)?.message.id === promptMessage.id) lastPromptRef.current.delete(sessionId);
-        if (context) unsentContextRef.current.set(sessionId, context);
-        updateNow(sessionId, (prev) => withoutMessage(prev, message.id));
-        return false;
-      }
-      if (isStopped(sessionId)) {
-        markPreparing(sessionId, false);
-        unsettledTurn.current.delete(sessionId);
-        if (lastPromptRef.current.get(sessionId)?.message.id === promptMessage.id) {
+      if (awaitingCheckpoint.current.get(sessionId) === message.id) awaitingCheckpoint.current.delete(sessionId);
+      const isSuperseded = launchGenRef.current.get(sessionId) !== gen;
+      // Stop pressed, or the session ended, while the checkpoint was taken: the message never goes
+      // out, and comes back to the composer like any message the agent did not take.
+      if (stoppedBeforeSend.current.delete(message.id) || isStopped(sessionId) || isSuperseded) {
+        // The session may be continued already: then these belong to its newer message.
+        const latestPrompt = lastPromptRef.current.get(sessionId)?.message.id;
+        if (latestPrompt === undefined || latestPrompt === message.id) {
+          markPreparing(sessionId, false);
+          unsettledTurn.current.delete(sessionId);
           lastPromptRef.current.delete(sessionId);
         }
+        takeBack(sessionId, message, isSuperseded && !isStopped(sessionId) ? undefined : context);
         return false;
       }
       if (checkpoint) {
@@ -926,6 +932,13 @@ export function useAcpEngine({
     const isPrivate = privateModelIdOf(session) !== undefined;
     const message = options.first ? { ...userMessage(options.first.text, options.first.attachments), ...options.first.marks } : null;
     if (message) updateNow(session.id, (prev) => [...prev, message]);
+    // The user stopped the session before its message went out: false gives it back to the composer. A deleted
+    // session has none, and a worker's further task is not the user's draft: refusing it would start another worker.
+    const endStopped = (): boolean => {
+      if (!message) return true;
+      takeBack(session.id, message, options.first?.context);
+      return !isListed(session.id) || message.delegationTask !== undefined;
+    };
     // Busy until the first prompt is out: a message sent meanwhile would race it.
     markStarting(session.id, true);
     // Start the pre-turn git checkpoint concurrently with agent boot so it adds no sequential wait.
@@ -936,13 +949,13 @@ export function useAcpEngine({
       try {
         info = await open();
       } catch (error) {
+        if (isStopped(session.id)) return endStopped();
         // A newer launch owns the session now: this failure is not its failure.
         if (!isCurrentLaunch(session.id, gen)) {
           // The message this launch showed was never prompted: take it back.
           if (message) updateNow(session.id, (prev) => withoutMessage(prev, message.id));
           return true;
         }
-        if (isStopped(session.id)) return true;
         clearV2Runtime(session.id);
         unsettledTurn.current.delete(session.id);
         if (protocolRef.current.get(session.id) === 'v2') updateNow(session.id, settlePermissionCards);
@@ -984,7 +997,7 @@ export function useAcpEngine({
       if (isStopped(session.id)) {
         // Stopped while starting: the backend could not end an agent it did not know yet.
         acp.stop(session.id).catch(reportFailure('Failed to stop the agent'));
-        return true;
+        return endStopped();
       }
       if (!isCurrentLaunch(session.id, gen)) {
         // A newer launch owns the session: the message this one showed was never prompted.
@@ -1015,8 +1028,9 @@ export function useAcpEngine({
         }
       }
       const settled = await applyChanges(session.id, info, options, isPrivate);
-      // Superseded while the picks were applied: a newer launch owns the session.
+      // Stopped or superseded while the picks were applied: a newer launch owns the session.
       if (!isCurrentLaunch(session.id, gen)) {
+        if (isStopped(session.id)) return endStopped();
         // The message this launch showed was never prompted: take it back.
         if (message) queued.update(session.id, (prev) => withoutMessage(prev, message.id));
         return true;
@@ -1269,6 +1283,7 @@ export function useAcpEngine({
     // Stopped while opening: it is no longer starting, so its row can be deleted before the open settles.
     markStarting(sessionId, false);
     lastPromptRef.current.delete(sessionId);
+    awaitingCheckpoint.current.delete(sessionId);
     failedPromptRef.current.delete(sessionId);
     onTurnFailed?.(sessionId, null);
     unsentContextRef.current.delete(sessionId);
@@ -1288,8 +1303,9 @@ export function useAcpEngine({
    */
   const interrupt = (sessionId: string, messages: ChatMessage[] | undefined) => {
     // The prompt has not gone out yet (its checkpoint is still being taken): it never will.
-    if (awaitingCheckpoint.current.has(sessionId)) {
-      stoppedBeforeSend.current.add(sessionId);
+    const waiting = awaitingCheckpoint.current.get(sessionId);
+    if (waiting !== undefined) {
+      stoppedBeforeSend.current.add(waiting);
       return;
     }
     if (starting.has(sessionId)) {

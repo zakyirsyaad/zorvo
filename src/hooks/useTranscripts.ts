@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatMessage } from '../types';
+import { savedThenLive } from '../lib/agent-tools';
 import { errorMessage } from '../lib/files';
 import { deleteTranscript, loadTranscript, saveTranscript } from '../lib/persistence';
 import { useLatest } from './useLatest';
@@ -249,12 +250,9 @@ export function useTranscripts(onError: (message: string) => void): TranscriptsH
       loadingRef.current.add(sessionId);
       loadTranscript(sessionId)
         .then((loaded) =>
-          // Messages that arrived while loading come after the saved history.
-          setTranscripts((prev) => {
-            const live = prev[sessionId] ?? [];
-            const savedIds = new Set(loaded.map((m) => m.id));
-            return { ...prev, [sessionId]: [...loaded, ...live.filter((m) => !savedIds.has(m.id))] };
-          }),
+          // A session that ran in the background has live messages the file only holds an older
+          // copy of, whose open requests `loadTranscript` has settled: the live copy stays.
+          setTranscripts((prev) => ({ ...prev, [sessionId]: savedThenLive(loaded, prev[sessionId] ?? []) })),
         )
         .then(() => setTranscriptStatus((prev) => ({ ...prev, [sessionId]: 'ready' })))
         .catch((error) => {

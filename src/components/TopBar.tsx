@@ -58,6 +58,13 @@ function SessionTitle({ name, isRenaming, onRename, onStartRename, onEndRename }
   );
 }
 
+/** One open delegation the menu can end: `id` is the delegate's session, since two labels can be the same. */
+export interface DelegationEnd {
+  id: string;
+  label: string;
+  run: () => void;
+}
+
 /** The session's menu: Open in new window, Open in Finder, Rename, Delegate, End delegation, Archive, each only when it applies. */
 function MoreOptionsMenu({
   onPopout,
@@ -83,7 +90,7 @@ function MoreOptionsMenu({
   delegateBlockedReason?: string | null;
   onEndDelegation?: () => void;
   /** One item per open delegation when the session has several; takes the place of `onEndDelegation`. */
-  delegationEnds?: readonly { label: string; run: () => void }[];
+  delegationEnds?: readonly DelegationEnd[];
   /** Takes back the session's leave to give other agents tasks without asking; shown only while it has it. */
   onStopAllowingDelegation?: () => void;
   onStopAllowingBrowser?: () => void;
@@ -104,8 +111,8 @@ function MoreOptionsMenu({
     ...(canShowDelegate
       ? [{ label: "Delegate to another agent…", run: onDelegate, Icon: Split, description: delegateReason }]
       : []),
-    ...(delegationEnds ?? (onEndDelegation !== undefined ? [{ label: "End delegation", run: onEndDelegation }] : [])).map(
-      (end) => ({ label: end.label, run: end.run, Icon: Unlink }),
+    ...(delegationEnds ?? (onEndDelegation !== undefined ? [{ id: "end", label: "End delegation", run: onEndDelegation }] : [])).map(
+      (end) => ({ id: end.id, label: end.label, run: end.run, Icon: Unlink }),
     ),
     ...(onStopAllowingDelegation !== undefined
       ? [{ label: "Stop allowing delegation", run: onStopAllowingDelegation, Icon: ShieldOff }]
@@ -120,7 +127,7 @@ function MoreOptionsMenu({
   ].filter(
     (
       item,
-    ): item is { label: string; run: () => void; Icon: typeof Archive; description?: string } =>
+    ): item is { id?: string; label: string; run: () => void; Icon: typeof Archive; description?: string } =>
       Boolean(item.run),
   );
   if (items.length === 0) return null;
@@ -144,8 +151,8 @@ function MoreOptionsMenu({
         </IconButton>
       }
     >
-      {items.map(({ label, run, Icon, description }, index) => (
-        <Fragment key={label}>
+      {items.map(({ id, label, run, Icon, description }, index) => (
+        <Fragment key={id ?? label}>
           {/* Archive ends the session's work, so a rule sets it apart from the rest. */}
           {label === "Archive" && index > 0 && <div role="separator" className="my-1 h-px bg-border" />}
           <PopoverOption
@@ -218,7 +225,7 @@ export interface TopBarProps {
   /** Ends the session's open delegation (A's task, or B's link), from the menu. */
   onEndDelegation?: () => void;
   /** One item per open delegation when the session has several; takes the place of `onEndDelegation`. */
-  delegationEnds?: readonly { label: string; run: () => void }[];
+  delegationEnds?: readonly DelegationEnd[];
   /** Takes back the session's leave to give other agents tasks without asking; shown only while it has it. */
   onStopAllowingDelegation?: () => void;
   onStopAllowingBrowser?: () => void;

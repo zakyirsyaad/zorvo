@@ -13,6 +13,7 @@ import {
   startSummary,
   type MentionAgentStatus,
 } from '../lib/delegation';
+import { agentNameIn } from '../lib/delegation-helpers';
 import { delegatedStartOf } from '../lib/delegation-start';
 import type { SessionSpec, StartSessionOptions } from '../lib/session-start';
 import type { StartPlaces } from '../lib/start-places';
@@ -219,6 +220,17 @@ export function delegationStatusFor(
   return signIn === 'needed' ? 'needs-sign-in' : signIn === 'ready' ? 'ready' : 'not-checked';
 }
 
+/** The ⋯ menu's item that ends one delegation: named by its agent, and by its session too when that agent has several. */
+function endLabelOf(delegate: Session, all: readonly Session[], agents: readonly AgentProfile[]): string {
+  if (all.length === 1) return 'End delegation';
+  const agentName = agentNameIn(agents, delegate.profileId);
+  const isAgentRepeated = all.some((other) => other.id !== delegate.id && other.profileId === delegate.profileId);
+  if (!isAgentRepeated) return `End delegation to ${agentName}`;
+  // A worker's session starts out named after its agent.
+  const sessionName = delegate.name.startsWith(agentName) ? delegate.name : `${agentName}: ${delegate.name}`;
+  return `End delegation to ${sessionName}`;
+}
+
 /**
  * Derives delegation UI state for the composer mention bar, delegate dialog,
  * session menu actions, and active delegation status banners.
@@ -328,14 +340,12 @@ export function useDelegationUi(deps: DelegationUiDeps) {
   const delegationEnds =
     openDelegates.length > 0
       ? openDelegates.map((delegate) => ({
-          label:
-            openDelegates.length === 1
-              ? 'End delegation'
-              : `End delegation to ${agents.find((agent) => agent.id === delegate.profileId)?.name ?? delegate.profileId}`,
+          id: delegate.id,
+          label: endLabelOf(delegate, openDelegates, agents),
           run: () => delegation.end(delegate.id),
         }))
       : sessionOfItsOwn !== undefined && isOpenLink(sessionOfItsOwn.delegatedFrom)
-        ? [{ label: 'End delegation', run: () => delegation.end(sessionOfItsOwn.id) }]
+        ? [{ id: sessionOfItsOwn.id, label: 'End delegation', run: () => delegation.end(sessionOfItsOwn.id) }]
         : undefined;
 
   const onDelegate =

@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 
 /** The most nodes drawn: a big JSON stays responsive, and the rest says so. */
 const MAX_NODES = 2_000;
@@ -105,11 +105,14 @@ function ValueNode({
   );
 }
 
-/** A parsed JSON or YAML value as a foldable tree: the first level open, the rest a click away. */
-export function JsonTree({ value }: { value: unknown }) {
+/**
+ * A parsed JSON or YAML value as a foldable tree: the first level open, the rest a click away. Memoized like
+ * `FileLines`: the window re-renders on every streamed frame.
+ */
+export const JsonTree = memo(function JsonTree({ value }: { value: unknown }) {
   return (
     <div className="px-4 py-3 font-mono text-ui-sm text-fg-secondary select-text">
       <ValueNode value={value} depth={0} budget={{ left: MAX_NODES - 1 }} />
     </div>
   );
-}
+});

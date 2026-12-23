@@ -1,11 +1,14 @@
+import { memo } from "react";
+
 /** The most body rows drawn; a long export still says how many it has. */
 export const ROW_LIMIT = 500;
 
 /**
  * CSV/TSV rows as a table: the first row is the header, and a big file stops at ROW_LIMIT. It is as wide as its
- * widest drawn row, since an export may start with a title line above the real header.
+ * widest drawn row, since an export may start with a title line above the real header. Memoized like `FileLines`:
+ * the window re-renders on every streamed frame.
  */
-export function DelimitedTable({ rows }: { rows: readonly string[][] }) {
+export const DelimitedTable = memo(function DelimitedTable({ rows }: { rows: readonly string[][] }) {
   if (rows.length === 0) {
     return <p className="px-4 py-3 text-ui-sm text-fg-muted">This file is empty.</p>;
   }
@@ -46,4 +49,4 @@ export function DelimitedTable({ rows }: { rows: readonly string[][] }) {
       )}
     </div>
   );
-}
+});

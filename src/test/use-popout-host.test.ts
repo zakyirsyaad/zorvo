@@ -61,6 +61,46 @@ describe("usePopoutHost", () => {
     expect(snapshotsFor("s-1")).toHaveLength(before + sent.length);
   });
 
+  it("sends only the messages that changed, with the order of all of them, until a popout asks again", async () => {
+    const history = Array.from({ length: 400 }, (_, index) => message(`m-${index}`));
+    const props = {
+      sessions: [session("s-1")],
+      transcripts: { "s-1": history } as Record<string, ChatMessage[]>,
+      ensureLoaded: () => {},
+      onAction: () => {},
+    };
+    const { rerender } = renderHook((p: typeof props) => usePopoutHost(p), { initialProps: props });
+    await act(async () => {});
+    const ask = () => act(() => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    const last = () => snapshotsFor("s-1").at(-1)?.payload as { messages: ChatMessage[]; messageIds?: string[] };
+
+    ask();
+    expect(last().messages).toHaveLength(400);
+    expect(last().messageIds).toBeUndefined();
+
+    const grown = { ...history[399], content: "one more word" };
+    rerender({ ...props, transcripts: { "s-1": [...history.slice(0, 399), grown] } });
+    expect(last().messages).toEqual([grown]);
+    expect(last().messageIds).toEqual(history.map((m) => m.id));
+
+    ask();
+    expect(last().messages).toHaveLength(400);
+    expect(last().messageIds).toBeUndefined();
+  });
+
+  it("sends a message that holds half an emoji, which the event bridge would refuse", async () => {
+    const props = {
+      sessions: [session("s-1")],
+      transcripts: { "s-1": [{ ...message("a"), content: "cut \ud83d" }] } as Record<string, ChatMessage[]>,
+      ensureLoaded: () => {},
+      onAction: () => {},
+    };
+    renderHook(() => usePopoutHost(props));
+    await act(async () => {});
+    act(() => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    expect((snapshotsFor("s-1").at(-1)?.payload as { messages: ChatMessage[] }).messages[0].content).toBe("cut \ufffd");
+  });
+
   it("re-sends a popout's snapshot only when its own session changes, and stops once it closes", async () => {
     const sessions = [session("s-1"), session("s-2")];
     const props = {

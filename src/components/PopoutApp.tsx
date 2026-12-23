@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ChatMessage, Session } from "../types";
 import {
@@ -10,6 +10,7 @@ import {
   type SessionLiveStatus,
   type SessionSnapshotPayload,
   IDLE_STATUS,
+  messagesAfter,
 } from "../lib/popout-bridge";
 import { folderNameOf, workspacePathOf } from "../lib/session-helpers";
 import { currentPlan } from "../lib/plan";
@@ -35,6 +36,8 @@ export interface PopoutAppProps {
 export function PopoutApp({ sessionId }: PopoutAppProps) {
   const [session, setSession] = useState<Session | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // What the snapshots so far add up to: two can arrive before React draws the first.
+  const messagesRef = useRef<ChatMessage[]>([]);
   const [status, setStatus] = useState<SessionLiveStatus>(IDLE_STATUS);
   const [removedAgentName, setRemovedAgentName] = useState<string | null>(null);
   const { agents } = useAgentProfiles(() => {});
@@ -42,10 +45,17 @@ export function PopoutApp({ sessionId }: PopoutAppProps) {
   useEffect(() => {
     let isCancelled = false;
     let unlisten: UnlistenFn | null = null;
+    const askForSession = () => emitTo(MAIN_WINDOW_LABEL, POPOUT_READY_EVENT, { sessionId });
     listen<SessionSnapshotPayload>(SESSION_SNAPSHOT_EVENT, ({ payload }) => {
       if (payload.sessionId !== sessionId) return;
+      const next = messagesAfter(messagesRef.current, payload);
+      if (!next) {
+        askForSession().catch(() => {});
+        return;
+      }
+      messagesRef.current = next;
       setSession(payload.session);
-      setMessages(payload.messages);
+      setMessages(next);
       setStatus(payload.status ?? IDLE_STATUS);
       setRemovedAgentName(payload.removedAgentName ?? null);
     })
@@ -53,7 +63,7 @@ export function PopoutApp({ sessionId }: PopoutAppProps) {
         if (isCancelled) stop();
         else unlisten = stop;
         // Ask for the first snapshot only once we are listening for it.
-        return emitTo(MAIN_WINDOW_LABEL, POPOUT_READY_EVENT, { sessionId });
+        return askForSession();
       })
       .catch(() => {});
     return () => {

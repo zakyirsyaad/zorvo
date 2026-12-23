@@ -134,6 +134,49 @@ describe("Popout windows", () => {
     });
   });
 
+  it("applies a snapshot that holds only the changed messages to the ones it has", async () => {
+    await act(async () => {
+      render(<PopoutApp sessionId="s-1" />);
+    });
+    const text = (id: string, content: string) => ({ id, role: "agent", content, timestamp: 1 });
+    await deliver("session-snapshot", {
+      sessionId: "s-1",
+      session: runningSession,
+      messages: [text("m-1", "First reply"), text("m-2", "Second"), text("m-3", "Dropped by a rewind")],
+    });
+    await deliver("session-snapshot", {
+      sessionId: "s-1",
+      session: runningSession,
+      messages: [text("m-2", "Second reply")],
+      messageIds: ["m-1", "m-2"],
+    });
+
+    expect(screen.getByText("First reply")).toBeDefined();
+    expect(screen.getByText("Second reply")).toBeDefined();
+    expect(screen.queryByText("Dropped by a rewind")).toBeNull();
+    expect(emitted.filter((e) => e.event === "popout-ready")).toHaveLength(1);
+  });
+
+  it("asks for the whole session again when an update names a message it never got", async () => {
+    await act(async () => {
+      render(<PopoutApp sessionId="s-1" />);
+    });
+    await deliver("session-snapshot", {
+      sessionId: "s-1",
+      session: runningSession,
+      messages: [{ id: "m-1", role: "agent", content: "First reply", timestamp: 1 }],
+    });
+    await deliver("session-snapshot", {
+      sessionId: "s-1",
+      session: runningSession,
+      messages: [],
+      messageIds: ["m-1", "m-missed"],
+    });
+
+    expect(screen.getByText("First reply")).toBeDefined();
+    expect(emitted.filter((e) => e.event === "popout-ready")).toHaveLength(2);
+  });
+
   it("shows an agent's top-up ask and forwards the choice to the main window", async () => {
     await act(async () => {
       render(<PopoutApp sessionId="s-1" />);

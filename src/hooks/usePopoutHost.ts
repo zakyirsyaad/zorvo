@@ -13,7 +13,9 @@ import {
   type SessionLiveStatus,
   IDLE_STATUS,
   buildSessionSnapshot,
+  changedSince,
 } from '../lib/popout-bridge';
+import { wellFormed } from '../lib/well-formed';
 import { useLatest } from './useLatest';
 
 export interface PopoutHostOptions {
@@ -34,10 +36,7 @@ export interface PopoutHostOptions {
   };
 }
 
-/**
- * How often a popout hears of a session that keeps changing: a streaming agent changes it every
- * frame, and each snapshot is written, read and drawn again as a whole.
- */
+/** How often a popout hears of a session that keeps changing: a streaming agent changes it every frame. */
 const SNAPSHOT_INTERVAL_MS = 100;
 
 interface SentSnapshot {
@@ -94,12 +93,12 @@ export function usePopoutHost({
     [latest],
   );
 
-  /** Answers a popout that asked. It does not count for the interval, so the next change goes out at once. */
+  /** Answers a popout that asked, with the whole conversation. The next change need not wait for the interval. */
   const answer = useCallback(
     (sessionId: string) => {
       const { payload, state } = snapshotNow(sessionId);
       poppedOutRef.current.set(sessionId, { ...state, sentAt: -Infinity });
-      emit(SESSION_SNAPSHOT_EVENT, payload).catch(() => {});
+      emit(SESSION_SNAPSHOT_EVENT, wellFormed(payload)).catch(() => {});
     },
     [snapshotNow],
   );
@@ -117,7 +116,7 @@ export function usePopoutHost({
         const wait = last.sentAt + SNAPSHOT_INTERVAL_MS - now;
         if (wait <= 0) {
           poppedOutRef.current.set(sessionId, { ...state, sentAt: now });
-          emit(SESSION_SNAPSHOT_EVENT, payload).catch(() => {});
+          emit(SESSION_SNAPSHOT_EVENT, wellFormed(changedSince(payload, last.messages ?? []))).catch(() => {});
         } else if (!timers.has(sessionId)) {
           const runLater = () => {
             timers.delete(sessionId);

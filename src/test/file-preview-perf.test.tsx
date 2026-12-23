@@ -26,7 +26,7 @@ describe("A file preview while an agent streams", () => {
     const { rerender } = await act(async () => render(viewer("data.json")));
     expect(screen.getByText('"three"')).toBeDefined();
     // Each string leaf is written out with JSON.stringify when it is drawn.
-    const leaves = () => created.mock.calls.filter(([value]) => ["one", "two", "three"].includes(value as string)).length;
+    const leaves = () => created.mock.calls.filter((call: unknown[]) => ["one", "two", "three"].includes(call[0] as string)).length;
     expect(leaves()).toBeGreaterThan(0);
     created.mockClear();
 

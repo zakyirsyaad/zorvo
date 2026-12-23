@@ -304,16 +304,22 @@ export function editsOf(content: unknown): ActionCard['edits'] {
   return edits.length > 0 ? edits : undefined;
 }
 
-/** The longest command kept, in the transcript and on screen. */
+/** The longest command a tool call keeps, in the transcript and on screen. */
 export const MAX_COMMAND_LENGTH = 2000;
 
 const quotedArg = (arg: string) => (/\s/.test(arg) ? `"${arg}"` : arg);
 
-/** The command in a tool's input, as a string or an argument list, under the names agents use. */
-export function commandOf(rawInput: unknown): string | undefined {
+/** The whole command in a tool's input, as a string or an argument list, under the names agents use. */
+function wholeCommandOf(rawInput: unknown): string | undefined {
   if (!isObject(rawInput)) return undefined;
   const raw = rawInput.command ?? rawInput.cmd;
   const command = Array.isArray(raw) && raw.every((arg) => typeof arg === 'string') ? raw.map(quotedArg).join(' ') : str(raw);
+  return command || undefined;
+}
+
+/** The command in a tool's input, cut to the length a tool call keeps. */
+export function commandOf(rawInput: unknown): string | undefined {
+  const command = wholeCommandOf(rawInput);
   if (!command) return undefined;
   return command.length > MAX_COMMAND_LENGTH ? `${command.slice(0, MAX_COMMAND_LENGTH - 1)}…` : command;
 }
@@ -881,7 +887,8 @@ export function applyPermissionRequest(
     sessionId: ctx.sessionId,
     title: 'Permission requested',
     prompt,
-    commandSnippet: str(rawInput.command),
+    // Never cut: the user allows the whole command, so its tail must be in sight.
+    commandSnippet: wholeCommandOf(rawInput),
     toolName: str(toolCall.kind),
     status: 'pending',
     timestamp: ctx.now,

@@ -457,6 +457,22 @@ describe("permission requests", () => {
     expect(result[0].actionCard?.commandSnippet).toBe("cargo test");
   });
 
+  it("shows a command sent as an argument list or as cmd, whole", () => {
+    const snippet = (rawInput: unknown) =>
+      applyPermissionRequest(
+        [],
+        { ...request, toolCall: { toolCallId: "t-1", title: "Shell", kind: "execute", rawInput } },
+        ctx(),
+      )[0].actionCard?.commandSnippet;
+    const long = `echo ${"a".repeat(3_000)} && pnpm deploy`;
+
+    expect(snippet({ command: ["bash", "-lc", "pnpm deploy"] })).toBe('bash -lc "pnpm deploy"');
+    expect(snippet({ cmd: "pnpm deploy" })).toBe("pnpm deploy");
+    expect(snippet({ command: long })).toBe(long);
+    expect(snippet({ command: ["bash", "-lc", long] })).toBe(`bash -lc "${long}"`);
+    expect(snippet({ path: "a.ts" })).toBeUndefined();
+  });
+
   it("records the chosen option and whether it allowed or rejected", () => {
     const withCard = applyPermissionRequest([], request, ctx());
     const cardId = withCard[0].actionCard!.id;

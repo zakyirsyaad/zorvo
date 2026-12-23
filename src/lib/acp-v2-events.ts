@@ -4,6 +4,7 @@ import { patchMeta } from './acp-meta';
 import { deferPromptEcho } from './acp-v2-prompts';
 import { appendTerminalData, terminalSnapshot } from './terminal-output';
 import {
+  appendDetails,
   appendText,
   appendTool,
   applyAcpUpdate,
@@ -474,7 +475,7 @@ function appendToolContent(messages: ChatMessage[], update: Json, ctx: AcpReduce
     return {
       ...message,
       tools: (message.tools ?? []).map((tool) =>
-        tool.id === id ? { ...tool, details: [...(tool.details ?? []), ...details] } : tool,
+        tool.id === id ? { ...tool, details: appendDetails(tool.details ?? [], details) } : tool,
       ),
     };
   });

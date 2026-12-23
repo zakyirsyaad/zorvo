@@ -278,6 +278,16 @@ export function toDetails(content: unknown): ToolDetail[] | undefined {
   });
 }
 
+/** Adds streamed content to a tool's details; a text that follows a text continues it, within the same bound. */
+export function appendDetails(details: readonly ToolDetail[], added: readonly ToolDetail[]): ToolDetail[] {
+  return added.reduce<ToolDetail[]>((all, detail) => {
+    const last = all[all.length - 1];
+    return last?.kind === 'text' && detail.kind === 'text'
+      ? [...all.slice(0, -1), { kind: 'text', text: boundedText(last.text + detail.text) }]
+      : [...all, detail];
+  }, [...details]);
+}
+
 /**
  * The files a permission request's diffs would change, with the lines each adds and removes,
  * read through the same `toDetails` as a tool call's content. A diff too large to keep is still

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { keptConfigOf, type AcpChoices, type RewoundOptions } from '../lib/acp-draft';
-import { changedFilesOf, restoreTurnCheckpoint } from '../lib/turn-checkpoints';
+import { changedFilesOf, restoredNotice, restoreTurnCheckpoint } from '../lib/turn-checkpoints';
 import type { AcpEngine, FirstMessage } from './session-engine/useAcpEngine';
 import type { NoticeTone } from './useNotice';
 import { writeConversationHandoff } from '../lib/session-handoff';
@@ -130,14 +130,9 @@ export function useSessionRewind(deps: SessionRewindDeps): SessionRewind {
           return;
         }
         try {
-          const changed = await restoreTurnCheckpoint(session.cwd, checkpoint, changedFiles);
+          const restored = await restoreTurnCheckpoint(session.cwd, checkpoint, changedFiles);
           onFilesRestored?.();
-          onNotice(
-            changed === 0
-              ? 'Rewound chat. No file changes needed restoring.'
-              : `Rewound chat and restored ${changed} ${changed === 1 ? 'file' : 'files'}.`,
-            'info',
-          );
+          onNotice(restoredNotice(restored), restored.kept.length > 0 ? 'warning' : 'info');
         } catch (error) {
           // A partial restore still changed files: the Changes panel shows them as they are now.
           onFilesRestored?.();

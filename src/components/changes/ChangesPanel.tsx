@@ -234,6 +234,7 @@ export function ChangesPanel({
   const [discardNotice, setDiscardNotice] = useState<DiscardNotice | null>(null);
 
   const messageId = useId();
+  const hiddenNoteId = useId();
   const statOf = useMemo(() => new Map((stats ?? []).map((stat) => [stat.path, stat])), [stats]);
   const panel = useRef<HTMLElement>(null);
   const focusPanel = () => panel.current?.focus({ preventScroll: true });
@@ -252,6 +253,11 @@ export function ChangesPanel({
   const onHead = useMemo(() => checked.filter(({ comment }) => comment.target === TARGET), [checked]);
   const list = changes ?? [];
   const chosen = list.filter((change) => !excluded.has(change.path));
+  const query = fileFilter.trim().toLowerCase();
+  const shown = list.filter((change) => change.path.toLowerCase().includes(query));
+  const shownChosenCount = shown.filter((change) => !excluded.has(change.path)).length;
+  const isEveryShownChosen = shown.length > 0 && shownChosenCount === shown.length;
+  const hiddenChosenCount = chosen.length - shownChosenCount;
   const isBusy = commit.status === "committing" || discardingPath !== null;
   const canCommit = chosen.length > 0 && message.trim() !== "" && !isBusy;
 
@@ -260,6 +266,17 @@ export function ChangesPanel({
       const next = new Set(prev);
       if (isIncluded) next.delete(path);
       else next.add(path);
+      return next;
+    });
+
+  /** Ticks or unticks the files the filter shows; the ones it hides stay as they are. */
+  const setShownIncluded = (isIncluded: boolean) =>
+    setExcluded((prev) => {
+      const next = new Set(prev);
+      for (const { path } of shown) {
+        if (isIncluded) next.delete(path);
+        else next.add(path);
+      }
       return next;
     });
 
@@ -370,20 +387,19 @@ export function ChangesPanel({
             <RefreshCw size={14} />
           </IconButton>
         </div>
-        {list.length > 1 && (
+        {(list.length > 1 || fileFilter !== "") && (
           <div className="flex items-center justify-between gap-2">
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-caption text-fg-muted hover:text-fg">
               <input
                 type="checkbox"
-                checked={chosen.length === list.length}
-                onChange={() =>
-                  setExcluded(chosen.length === list.length ? new Set(list.map((c) => c.path)) : new Set())
-                }
+                checked={isEveryShownChosen}
+                disabled={shown.length === 0}
+                onChange={() => setShownIncluded(!isEveryShownChosen)}
                 className="focus-ring accent-fg"
               />
-              <span>{chosen.length === list.length ? "Deselect all" : "Select all"}</span>
+              <span>{isEveryShownChosen ? "Deselect all" : "Select all"}</span>
             </label>
-            {list.length > 3 && (
+            {(list.length > 3 || fileFilter !== "") && (
               <input
                 type="search"
                 value={fileFilter}
@@ -402,9 +418,7 @@ export function ChangesPanel({
           </div>
         )}
         <ul aria-label={`Changes in ${rootName}`} className="flex flex-col gap-2.5">
-          {list
-            .filter((change) => !fileFilter.trim() || change.path.toLowerCase().includes(fileFilter.trim().toLowerCase()))
-            .map((change) => {
+          {shown.map((change) => {
             const fileReview = fileReviewFor(change.path);
             return (
             <ChangeCard
@@ -469,10 +483,16 @@ export function ChangesPanel({
             placeholder="Commit message"
             className="w-full resize-none rounded-lg border border-border-strong bg-ground px-2.5 py-2 text-ui text-fg placeholder-fg-subtle focus-ring"
           />
+          {hiddenChosenCount > 0 && (
+            <p id={hiddenNoteId} className="text-caption text-fg-muted">
+              {`Includes ${hiddenChosenCount} ${hiddenChosenCount === 1 ? "file" : "files"} hidden by the filter.`}
+            </p>
+          )}
           <Button
             variant="primary"
             onClick={() => void handleCommit()}
             disabled={!canCommit}
+            aria-describedby={hiddenChosenCount > 0 ? hiddenNoteId : undefined}
             className="w-full"
           >
             {commit.status === "committing"

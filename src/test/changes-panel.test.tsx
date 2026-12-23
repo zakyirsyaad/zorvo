@@ -228,6 +228,54 @@ describe("ChangesPanel", () => {
     });
   });
 
+  describe("with the list filtered", () => {
+    const FOUR: FileChange[] = ["a.ts", "b.ts", "c.env", "d.ts"].map((path) => ({ path, oldPath: null, kind: "modified" }));
+    const filterTo = (text: string) =>
+      fireEvent.change(screen.getByRole("searchbox", { name: "Filter changed files" }), { target: { value: text } });
+    const box = (path: string) => screen.getByRole("checkbox", { name: `Include ${path} in the commit` }) as HTMLInputElement;
+
+    it("Select all and Deselect all leave the hidden files as they are", () => {
+      renderPanel({ changes: FOUR });
+      fireEvent.click(box("c.env"));
+      fireEvent.click(box("a.ts"));
+      filterTo("a.ts");
+
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+      expect(box("a.ts").checked).toBe(true);
+      filterTo("");
+      expect(box("c.env").checked).toBe(false);
+
+      filterTo("a.ts");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Deselect all" }));
+      filterTo("");
+      expect(FOUR.map(({ path }) => box(path).checked)).toEqual([false, true, false, true]);
+    });
+
+    it("says how many files it commits that the filter hides", () => {
+      renderPanel({ changes: FOUR });
+      expect(screen.queryByText(/hidden by the filter/)).toBeNull();
+
+      filterTo("a.ts");
+      expect(screen.getByText("Includes 3 files hidden by the filter.")).toBeDefined();
+      filterTo(".ts");
+      expect(screen.getByText("Includes 1 file hidden by the filter.")).toBeDefined();
+    });
+
+    it("keeps its field while a filter is on, however short the list gets", () => {
+      const panel = (changes: FileChange[]) => (
+        <ChangesPanel rootPath="/w/api" rootName="api" changes={changes} version={1} onReload={vi.fn()} />
+      );
+      const { rerender } = render(panel(FOUR));
+      filterTo("a.ts");
+
+      rerender(panel(FOUR.slice(3)));
+
+      expect(screen.queryByRole("checkbox", { name: "Include d.ts in the commit" })).toBeNull();
+      filterTo("");
+      expect(box("d.ts")).toBeDefined();
+    });
+  });
+
   it("says when the changes could not be read, and reads them again", () => {
     const props = renderPanel({ changes: null, changesFailed: true });
 

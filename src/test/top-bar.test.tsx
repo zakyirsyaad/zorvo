@@ -520,6 +520,40 @@ describe("TopBar", () => {
       expect(screen.queryByRole("textbox", { name: "Rename Alpha" })).toBeNull();
     });
 
+    it("puts focus on the title when a rename ends from the keyboard, not after a click elsewhere", () => {
+      renderTopBar({ sessionId: "s1", sessionName: "Alpha", onRename: vi.fn() });
+      fireEvent.doubleClick(screen.getByText("Alpha"));
+      fireEvent.blur(screen.getByRole("textbox", { name: "Rename Alpha" }));
+      expect(screen.getByText("Alpha")).not.toHaveFocus();
+
+      fireEvent.doubleClick(screen.getByText("Alpha"));
+      typeAndPress("Alpha", "Enter");
+      expect(screen.getByText("Alpha")).toHaveFocus();
+    });
+
+    it("keeps the field on the Return that accepts an input method's suggestion", () => {
+      const onRename = vi.fn();
+      renderTopBar({ sessionId: "s1", sessionName: "Alpha", onRename });
+      fireEvent.doubleClick(screen.getByText("Alpha"));
+      const field = screen.getByRole("textbox", { name: "Rename Alpha" });
+      fireEvent.change(field, { target: { value: "にほ" } });
+      fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+      // WebKit ends the composition first, and marks the Return only by its code.
+      fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+      expect(onRename).not.toHaveBeenCalled();
+
+      fireEvent.change(field, { target: { value: "日本" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onRename).toHaveBeenCalledWith("日本");
+    });
+
+    it("tells a title that is cut in full, then how to rename it", () => {
+      const { rerender } = renderTopBar({ sessionId: "s1", sessionName: "Alpha", onRename: vi.fn() });
+      expect(screen.getByText("Alpha")).toHaveAttribute("title", "Alpha\nDouble-click to rename");
+      rerender(<TopBar sessionId="s1" sessionName="Alpha" />);
+      expect(screen.getByText("Alpha")).toHaveAttribute("title", "Alpha");
+    });
+
     it("keeps the name on Escape, a blank name or the same name", () => {
       const onRename = vi.fn();
       renderTopBar({ sessionId: "s1", sessionName: "Alpha", onRename });

@@ -6,6 +6,7 @@ import { Popover, PopoverOption } from "./ui/Popover";
 import { RenameField } from "./ui/RenameField";
 import { DiffStatChip } from "./changes/DiffStatChip";
 import { PlanMenu } from "./topbar/PlanMenu";
+import { useRenameFocus } from "../hooks/useRenameFocus";
 import { pillRunning } from "../lib/session-overview";
 import type { PlanEntry } from "../types";
 
@@ -32,13 +33,15 @@ function SessionTitle({ name, isRenaming, onRename, onStartRename, onEndRename }
   onStartRename: () => void;
   onEndRename: () => void;
 }) {
+  const { targetRef, noteEnd } = useRenameFocus<HTMLSpanElement>(isRenaming);
   if (isRenaming && onRename) {
     return (
       <RenameField
         value={name}
         label={`Rename ${name}`}
         className="max-w-64"
-        onDone={(next) => {
+        onDone={(next, isByKey) => {
+          noteEnd(isByKey);
           onEndRename();
           const trimmed = next?.trim();
           if (trimmed && trimmed !== name) onRename(trimmed);
@@ -48,10 +51,12 @@ function SessionTitle({ name, isRenaming, onRename, onStartRename, onEndRename }
   }
   return (
     <span
+      ref={targetRef}
+      tabIndex={onRename ? -1 : undefined}
       data-tauri-drag-region={onRename ? undefined : true}
-      title={onRename ? "Double-click to rename" : undefined}
+      title={onRename ? `${name}\nDouble-click to rename` : name}
       onDoubleClick={onRename ? onStartRename : undefined}
-      className={`min-w-12 truncate text-ui font-semibold text-fg ${onRename ? "rounded-md px-1.5 py-0.5 -mx-1.5 transition-colors hover:bg-surface-hover" : ""}`}
+      className={`min-w-12 truncate text-ui font-semibold text-fg ${onRename ? "focus-ring rounded-md px-1.5 py-0.5 -mx-1.5 transition-colors hover:bg-surface-hover" : ""}`}
     >
       {name}
     </span>

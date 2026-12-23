@@ -5,8 +5,8 @@ export interface RenameFieldProps {
   value: string;
   /** The field's accessible name ("Rename Alpha"). */
   label: string;
-  /** Called once: with the text on Return or blur, with null on Escape. */
-  onDone: (name: string | null) => void;
+  /** Called once: with the text on Return or blur, with null on Escape. A key leaves the focus for the caller to place. */
+  onDone: (name: string | null, isByKey: boolean) => void;
   className?: string;
 }
 
@@ -15,10 +15,10 @@ export function RenameField({ value, label, onDone, className }: RenameFieldProp
   const [name, setName] = useState(value);
   // Enter, Escape and the blur that follows them finish once.
   const isDoneRef = useRef(false);
-  const finish = (result: string | null) => {
+  const finish = (result: string | null, isByKey: boolean) => {
     if (isDoneRef.current) return;
     isDoneRef.current = true;
-    onDone(result);
+    onDone(result, isByKey);
   };
   return (
     <input
@@ -27,10 +27,12 @@ export function RenameField({ value, label, onDone, className }: RenameFieldProp
       value={name}
       onChange={(e) => setName(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key === "Enter") finish(name);
-        if (e.key === "Escape") finish(null);
+        // The Return that accepts an input method's suggestion is not a save; WebKit marks it only by its code.
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        if (e.key === "Enter") finish(name, true);
+        if (e.key === "Escape") finish(null, true);
       }}
-      onBlur={() => finish(name)}
+      onBlur={() => finish(name, false)}
       aria-label={label}
       className={[
         // 26px, radius 6, a 1px fg edge on the bg fill, as the canvas draws a name being edited.

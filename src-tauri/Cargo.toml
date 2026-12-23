@@ -94,6 +94,10 @@ objc2-core-video = { version = "=0.3.2", default-features = false, features = ["
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFDictionary", "CFString", "CFNumber"] }
 
+# The symbol table was 18 MB of the 65 MB universal binary, and nothing in Zorvo reads it.
+[profile.release]
+strip = true
+
 # Line numbers for our own code, no debug info for dependencies: keeps
 # target/ small in every checkout and on CI. Leave `incremental` to each
 # machine's ~/.cargo/config.toml.

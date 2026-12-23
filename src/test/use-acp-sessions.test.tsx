@@ -514,6 +514,23 @@ describe("useAcpSessions", () => {
     });
   });
 
+  it("keeps the context a v1 agent reports before its session opens", async () => {
+    const sessionId = "s-1";
+    stubInvoke({
+      acp_reopen_session: async () => {
+        listeners.get("acp-event")?.({
+          payload: { sessionId, kind: "update", update: { sessionUpdate: "usage_update", used: 1_000, size: 10_000 } },
+        });
+        return { ...STARTED, protocol: "v1", reopenedWith: "load" };
+      },
+    });
+    const { result } = renderHook(() => useAcpSessions(handlers()));
+
+    await act(async () => { await result.current.reopen(sessionId, "/w", "agent", "acp-1", null); });
+
+    expect(result.current.info[sessionId].usage).toEqual({ used: 1_000, size: 10_000 });
+  });
+
   it("keeps how the backend reopened a session", async () => {
     stubInvoke({
       acp_reopen_session: () =>

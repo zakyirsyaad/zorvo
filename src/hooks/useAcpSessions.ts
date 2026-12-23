@@ -479,7 +479,8 @@ export function useAcpSessions(handlers: AcpHandlers) {
     const started = {
       ...info,
       commands: pending.commands ?? info.commands,
-      ...(info.protocol === 'v2' ? { isBusy, usage, usageMeta, meta, turnsEnded, turnUsage } : {}),
+      ...(usage ? { usage } : {}),
+      ...(info.protocol === 'v2' ? { isBusy, usageMeta, meta, turnsEnded, turnUsage } : {}),
     };
     setInfo((prev) => ({ ...prev, [sessionId]: started }));
     return started;

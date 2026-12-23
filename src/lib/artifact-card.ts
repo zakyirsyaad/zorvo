@@ -1,6 +1,6 @@
 import type { ArtifactCard, ChatMessage } from '../types';
-import { openReplyIndex, withOpenReply, type AcpReducerContext } from './acp-events';
-import type { ShownArtifact } from './artifacts';
+import { openReplyIndex, runningTurnReplyIndexes, withOpenReply, type AcpReducerContext } from './acp-events';
+import { cardIdOf, type ShownArtifact } from './artifacts';
 import { artboardCount, type CanvasRead } from './canvas';
 import type { MotionRead, VideoEntry } from './motion';
 import type { DesignSystemRead } from './design-system-read';
@@ -37,7 +37,26 @@ export function withDesignSystemCard(messages: ChatMessage[], read: DesignSystem
   return withCard(messages, { kind: 'design-system', designSystemKey: key, title, tokens, components }, ctx);
 }
 
-function withCard(messages: ChatMessage[], card: ArtifactCard, ctx: AcpReducerContext): ChatMessage[] {
+/**
+ * Takes off the card this turn already has for the same canvas, motion, video or design system: an agent
+ * shows a canvas after every artboard, and the newest card says it all. A page keeps a row per version.
+ */
+function withoutEarlierCard(messages: ChatMessage[], card: ArtifactCard): ChatMessage[] {
+  if (card.kind === undefined) return messages;
+  const earlier = runningTurnReplyIndexes(messages).find((index) => {
+    const shown = messages[index].artifactCard;
+    return shown !== undefined && cardIdOf(shown) === cardIdOf(card);
+  });
+  if (earlier === undefined) return messages;
+  return messages.map((message, index) => {
+    if (index !== earlier) return message;
+    const { artifactCard: _earlier, ...rest } = message;
+    return rest;
+  });
+}
+
+function withCard(shownBefore: ChatMessage[], card: ArtifactCard, ctx: AcpReducerContext): ChatMessage[] {
+  const messages = withoutEarlierCard(shownBefore, card);
   const open = messages[openReplyIndex(messages)];
   if (open?.artifactCard) {
     return [...messages, { id: ctx.createId('msg'), role: 'agent', content: '', timestamp: ctx.now, artifactCard: card }];

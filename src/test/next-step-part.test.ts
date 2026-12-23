@@ -25,6 +25,13 @@ describe('withNextStep', () => {
     expect(withNextStep(first, { recap: 'Second.' }, ctx)[1].nextStep).toEqual({ recap: 'Second.' });
   });
 
+  it('sets it on the reply when one of Zorvo\'s own rows follows it', () => {
+    const note: ChatMessage = { id: 'n1', role: 'agent', content: '', timestamp: 3, isComplete: true, note: { key: 'k', text: 'Goal: ship it' } };
+    const [, reply, row] = withNextStep([user, open, note], { recap: 'Done.' }, ctx);
+    expect(reply.nextStep).toEqual({ recap: 'Done.' });
+    expect(row).not.toHaveProperty('nextStep');
+  });
+
   it('leaves the messages alone when the user spoke last', () => {
     const messages = [open, user];
     expect(withNextStep(messages, { recap: 'Done.' }, ctx)).toBe(messages);

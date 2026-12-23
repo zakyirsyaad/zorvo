@@ -550,6 +550,92 @@ describe("useAcpEngine retryAfterSignIn", () => {
     expect(changes).toEqual([{ sessionId: "s-1", configId: "model", value: "smart" }]);
   });
 
+  describe("with the picks the session ran on", () => {
+    const select = (id: string, category: string, values: string[], currentValue = values[0]) => ({
+      id,
+      name: id,
+      category,
+      type: "select",
+      currentValue,
+      options: values.map((value) => ({ value, name: value })),
+    });
+    const opened = {
+      acpSessionId: "acp-1",
+      agentCapabilities: { loadSession: true },
+      modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }, { id: "plan", name: "Plan" }] },
+      configOptions: [select("model", "model", ["fast", "smart", "best"])],
+    };
+    const settingsSent = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls
+        .filter(([cmd]) => cmd === "acp_set_config_option" || cmd === "acp_set_mode")
+        .map(([, args]) => {
+          const { value, modeId } = args as { value?: string; modeId?: string };
+          return value ?? modeId;
+        });
+
+    async function startOnPicks() {
+      const spy = spyWith({
+        acp_start_session: () => Promise.resolve(structuredClone(opened)),
+        acp_reopen_session: () => Promise.resolve({ ...structuredClone(opened), reopenedWith: "load" }),
+        acp_set_config_option: (args) =>
+          Promise.resolve([select("model", "model", ["fast", "smart", "best"], String(args?.value))]),
+      });
+      const engine = renderEngine({ ...SESSION, acpSessionId: "acp-1" });
+      await act(async () => {
+        await engine.result.current.start(SESSION, { text: "hello" }, { modeId: "plan", config: { model: "smart" } });
+      });
+      expect(settingsSent(spy)).toEqual(["plan", "smart"]);
+      return { spy, ...engine };
+    }
+
+    it("sends a message refused at the prompt on the model and mode it was sent with", async () => {
+      const { spy, result } = await startOnPicks();
+      await refuseAtPrompt();
+      spy.mockClear();
+
+      await act(async () => {
+        await result.current.retryAfterSignIn("s-1", { text: "hello" });
+      });
+
+      expect(settingsSent(spy)).toEqual(["plan", "smart"]);
+      expect(promptsSent(spy)).toEqual(["hello"]);
+    });
+
+    it("sends it on what the user changed since, not on what the session was started with", async () => {
+      const { spy, result } = await startOnPicks();
+      await act(async () => {
+        await result.current.setConfigOption("s-1", "model", "best");
+      });
+      await act(async () => result.current.setMode("s-1", "default"));
+      await refuseAtPrompt();
+      spy.mockClear();
+
+      await act(async () => {
+        await result.current.retryAfterSignIn("s-1", { text: "hello" });
+      });
+
+      // The agent opens in its default mode already.
+      expect(settingsSent(spy)).toEqual(["best"]);
+    });
+
+    it("does not put a session back in a mode its agent has left", async () => {
+      const { spy, result } = await startOnPicks();
+      await act(async () => {
+        listeners.get("acp-event")?.({
+          payload: { sessionId: "s-1", kind: "update", update: { sessionUpdate: "current_mode_update", currentModeId: "default" } },
+        });
+      });
+      await refuseAtPrompt();
+      spy.mockClear();
+
+      await act(async () => {
+        await result.current.retryAfterSignIn("s-1", { text: "hello" });
+      });
+
+      expect(settingsSent(spy)).toEqual(["smart"]);
+    });
+  });
+
   it("is refused while the pair is busy", async () => {
     const spy = spyWith({});
     const errors: string[] = [];

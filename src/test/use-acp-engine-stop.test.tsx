@@ -55,7 +55,15 @@ function renderEngine({ reportError = vi.fn(), onTurnSettled = vi.fn() }: { repo
       onTurnSettled,
     }),
   );
-  return { ...hook, session: () => sessions[0], messages: () => messages };
+  return {
+    ...hook,
+    session: () => sessions[0],
+    messages: () => messages,
+    remove: () => {
+      sessions = [];
+      hook.rerender();
+    },
+  };
 }
 
 async function startTurn(engine: ReturnType<typeof renderEngine>) {
@@ -255,5 +263,180 @@ describe("useAcpEngine when Stop is pressed before the prompt goes out", () => {
     await waitFor(() => expect(taken).toBe(false));
     expect(spy.mock.calls.filter(([cmd]) => cmd === "acp_prompt")).toEqual([]);
     expect(engine.messages().some((message) => message.content === "rename the files")).toBe(false);
+  });
+
+  it("sends only the new message when the session was ended and continued while the old one's checkpoint was taken", async () => {
+    const engine = renderEngine();
+    await startTurn(engine);
+    await emit({ kind: "turn-end", stopReason: "end_turn" });
+    const checkpoints: Array<(sha: string | null) => void> = [];
+    const original = tauriInternals().invoke.bind(tauriInternals());
+    const spy = vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd, args) => {
+      if (cmd === "create_turn_checkpoint") return new Promise((resolve) => checkpoints.push(resolve));
+      return original(cmd, args);
+    });
+
+    let isOldTaken: boolean | undefined;
+    let isNewTaken: boolean | undefined;
+    await act(async () => {
+      void engine.result.current.send("s-1", "OLD message").then((value) => (isOldTaken = value));
+    });
+    await waitFor(() => expect(checkpoints).toHaveLength(1));
+    act(() => engine.result.current.interrupt("s-1", []));
+    await act(async () => void (await engine.result.current.stop("s-1")));
+    await act(async () => {
+      void engine.result.current.resume(SESSION, "acp-1", { text: "NEW message" }).then((value) => (isNewTaken = value));
+    });
+    await waitFor(() => expect(checkpoints).toHaveLength(2));
+    await act(async () => checkpoints[0](null));
+    await act(async () => checkpoints[1](null));
+
+    await waitFor(() => expect(isNewTaken).toBe(true));
+    expect(isOldTaken).toBe(false);
+    expect(promptsIn(spy)).toEqual(["NEW message"]);
+    expect(engine.messages().some((message) => message.content === "OLD message")).toBe(false);
+    expect(engine.result.current.isTurnUnderWay("s-1")).toBe(true);
+  });
+});
+
+const promptsIn = (spy: { mock: { calls: unknown[][] } }) =>
+  spy.mock.calls.filter(([cmd]) => cmd === "acp_prompt").map(([, args]) => (args as { text: string }).text);
+
+describe("useAcpEngine when Stop is pressed while the agent opens", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Holds the open, so the test decides when and how the backend answers it. */
+  function holdOpen(command: string) {
+    const original = tauriInternals().invoke.bind(tauriInternals());
+    const answers: Array<{ succeed: () => void; refuse: () => void }> = [];
+    const spy = vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd, args) => {
+      if (cmd !== command) return original(cmd, args);
+      return new Promise((resolve, reject) =>
+        answers.push({
+          succeed: () => resolve(original(cmd, args)),
+          refuse: () => reject("The session was stopped while it opened."),
+        }),
+      );
+    });
+    return { spy, answers };
+  }
+
+  it.each([
+    ["start", "acp_start_session", "refuse"],
+    ["start", "acp_start_session", "succeed"],
+    ["resume", "acp_reopen_session", "refuse"],
+    ["resume", "acp_reopen_session", "succeed"],
+  ] as const)("hands the message back after a %s (%s, the backend's answer: %s)", async (action, command, answer) => {
+    const { spy, answers } = holdOpen(command);
+    const reportError = vi.fn();
+    const engine = renderEngine({ reportError });
+    const first = { text: "rename the files", context: "EARLIER CONVERSATION" };
+
+    let taken: boolean | undefined;
+    await act(async () => {
+      const { start, resume } = engine.result.current;
+      void (action === "start" ? start(SESSION, first) : resume(SESSION, "acp-1", first)).then((value) => (taken = value));
+    });
+    await act(async () => engine.result.current.interrupt("s-1", []));
+    await act(async () => answers[0][answer]());
+
+    await waitFor(() => expect(taken).toBe(false));
+    expect(engine.messages().some((message) => message.content === "rename the files")).toBe(false);
+    expect(promptsIn(spy)).toEqual([]);
+    expect(reportError).not.toHaveBeenCalled();
+    spy.mockRestore();
+
+    // What the agent was to be told with it goes with the message the user sends next.
+    const next = vi.spyOn(tauriInternals(), "invoke");
+    await act(async () => void (await engine.result.current.resume(SESSION, "acp-1", { text: "rename them now" })));
+    expect(promptsIn(next)).toEqual(["EARLIER CONVERSATION\n\nrename them now"]);
+  });
+
+  it("hands the message back when Stop lands while the picks are applied", async () => {
+    const { spy, answers } = holdOpen("acp_set_mode");
+    const engine = renderEngine();
+
+    let taken: boolean | undefined;
+    await act(async () => {
+      void engine.result.current.start(SESSION, { text: "rename the files" }).then((value) => (taken = value));
+    });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => engine.result.current.interrupt("s-1", []));
+    await act(async () => answers[0].refuse());
+
+    await waitFor(() => expect(taken).toBe(false));
+    expect(engine.messages().some((message) => message.content === "rename the files")).toBe(false);
+    expect(promptsIn(spy)).toEqual([]);
+  });
+
+  it("writes nothing and gives nothing back for a session deleted meanwhile", async () => {
+    const { answers } = holdOpen("acp_start_session");
+    const engine = renderEngine();
+    let taken: boolean | undefined;
+    await act(async () => {
+      void engine.result.current.start(SESSION, { text: "rename the files" }).then((value) => (taken = value));
+    });
+    act(() => engine.remove());
+    await act(async () => void engine.result.current.stop("s-1"));
+    const before = engine.messages();
+    await act(async () => answers[0].refuse());
+
+    await waitFor(() => expect(taken).toBe(true));
+    expect(engine.messages()).toBe(before);
+  });
+
+  const TASK = {
+    text: "check it again",
+    marks: { delegationTask: { agentName: "Claude Code", agentId: "claude-acp" } },
+  };
+
+  it.each([
+    ["the agent reopens", "acp_reopen_session"],
+    ["the picks are applied", "acp_set_mode"],
+    ["the checkpoint is taken", "create_turn_checkpoint"],
+  ])("tells the caller a worker's further task was stopped while %s", async (_when, command) => {
+    const { spy, answers } = holdOpen(command);
+    const engine = renderEngine();
+    const onStopped = vi.fn();
+    let taken: boolean | undefined;
+    await act(async () => {
+      void engine.result.current.resume(SESSION, "acp-1", TASK, undefined, onStopped).then((value) => (taken = value));
+    });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => engine.result.current.interrupt("s-1", []));
+    await act(async () => answers[0].refuse());
+
+    await waitFor(() => expect(taken).toBe(false));
+    expect(onStopped).toHaveBeenCalledTimes(1);
+    expect(promptsIn(spy)).toEqual([]);
+    expect(engine.messages().some((message) => message.content === "check it again")).toBe(false);
+  });
+
+  it("tells the caller a worker's further task was stopped when the user continued the worker meanwhile", async () => {
+    const { spy, answers } = holdOpen("acp_reopen_session");
+    const engine = renderEngine();
+    const onStopped = vi.fn();
+    await act(async () => void engine.result.current.resume(SESSION, "acp-1", TASK, undefined, onStopped));
+    await act(async () => engine.result.current.interrupt("s-1", []));
+    await act(async () => void engine.result.current.resume(SESSION, "acp-1", { text: "do this instead" }));
+    await act(async () => answers[0].refuse());
+    await act(async () => answers[1].succeed());
+
+    await waitFor(() => expect(promptsIn(spy)).toEqual(["do this instead"]));
+    expect(onStopped).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not call a reopen the agent refused by itself a stop", async () => {
+    const { answers } = holdOpen("acp_reopen_session");
+    const engine = renderEngine();
+    const onStopped = vi.fn();
+    let taken: boolean | undefined;
+    await act(async () => {
+      void engine.result.current.resume(SESSION, "acp-1", TASK, undefined, onStopped).then((value) => (taken = value));
+    });
+    await act(async () => answers[0].refuse());
+
+    await waitFor(() => expect(taken).toBe(false));
+    expect(onStopped).not.toHaveBeenCalled();
   });
 });

@@ -108,8 +108,8 @@ interface HarnessInput {
   waiting?: readonly string[];
   cannotPrompt?: readonly string[];
   sendResult?: boolean;
-  /** What the reopen answers: true, false, or a throw. */
-  resumeResult?: boolean | "throws";
+  /** What the reopen answers: taken (true), refused (false), stopped by the user, or a throw. */
+  resumeResult?: boolean | "stopped" | "throws";
   /** Where the stops of the worker stop go. */
   stops?: string[];
   /** Sessions the engine knows a turn is under way for, before React renders busy. */
@@ -172,7 +172,8 @@ function setup(input: HarnessInput) {
         resume: async (sessionId, message) => {
           resumes.push({ sessionId, message });
           if (input.resumeResult === "throws") throw new Error("/secret/resume");
-          return input.resumeResult ?? true;
+          if (input.resumeResult === "stopped") return "stopped";
+          return input.resumeResult === false ? "refused" : "taken";
         },
         startSession: (spec, first, options) => {
           starts.push({ spec, first, options });
@@ -1216,6 +1217,27 @@ describe("useDelegation workers", () => {
     expect(env.result.current.sessions.find((s) => s.id === "s-b")?.delegatedFrom?.endedAt).toEqual(expect.any(Number));
   });
 
+  it("a mention whose worker the user stops while it reopens is not delegated, and starts no other worker", async () => {
+    const stops: string[] = [];
+    const env = setup({ sessions: [sourceSession(), closedWorker()], transcripts: { "s-a": A_MESSAGES }, resumeResult: "stopped", stops });
+    // False is what puts the typed message back in the composer.
+    expect(await act(async () => env.result.current.delegation.start("s-a", "codex-acp", "Again"))).toBe(false);
+    expect(env.notices).toEqual(["Could not delegate. Codex was stopped before it got the task."]);
+    expect(env.starts).toHaveLength(0);
+    expect(stops).toEqual([]);
+    // The link is as it was: the worker takes the next task, and no report is awaited for this one.
+    expect(env.patches).toHaveLength(0);
+    expect(env.places.underWay("s-a")).toBe(0);
+    expect(env.result.current.delegation.isSendingTo("s-b")).toBe(false);
+  });
+
+  it("an agent hears that the user stopped its worker before the task reached it", async () => {
+    const env = setup({ sessions: [sourceSession(), closedWorker()], transcripts: { "s-a": A_MESSAGES }, resumeResult: "stopped" });
+    const r = await act(async () => env.result.current.delegation.sendToWorker("s-a", "s-b", "Again"));
+    expect(r).toEqual({ ok: false, reason: "Codex was stopped before it got the task." });
+    expect(env.patches).toHaveLength(0);
+  });
+
   it("a task for a worker the engine already prompts is refused as still working, with no reopen", async () => {
     const env = setup({ sessions: [sourceSession(), closedWorker()], transcripts: { "s-a": A_MESSAGES }, turnUnderWay: ["s-b"] });
     const r = await act(async () => env.result.current.delegation.sendToWorker("s-a", "s-b", "Again"));
@@ -1334,6 +1356,24 @@ describe("useDelegation reports", () => {
     expect(env.sends).toHaveLength(1);
     expect(env.sends[0].text).toContain("left no written answer.");
     expect(env.sends[0].text).not.toContain("Still wri");
+  });
+
+  it("quotes the answer when a note follows it", async () => {
+    const note: ChatMessage = {
+      id: "m-b3",
+      role: "agent",
+      content: "",
+      timestamp: 201,
+      isComplete: true,
+      note: { key: "stop-hook", text: "Turn stopped by a hook." },
+    };
+    const env = setup({
+      sessions: [sourceSession(), delegateSession()],
+      transcripts: { "s-a": A_MESSAGES, "s-b": [...bMessages(), note] },
+    });
+    await settle(env, "s-b");
+    await waitFor(() => expect(env.sends).toHaveLength(1));
+    expect(env.sends[0].text).toContain("Its last answer:\n> Done. Tests pass.");
   });
 
   it("puts the report in A's composer with a notice when A cannot take a prompt", async () => {

@@ -1,4 +1,4 @@
-import type { ChatMessage } from '../types';
+import type { ChatMessage, ToolDetail } from '../types';
 import { asSentence } from './sentence';
 import { escapeVisible } from './visible-text';
 
@@ -197,12 +197,30 @@ function stepKeyOf(steps: readonly NonNullable<ChatMessage['parts']>[number][] |
     .join('.');
 }
 
-/** Changes whenever the agent writes, thinks, updates a plan or a tool (including subagent steps); equal while nothing arrives. */
+/** Output is kept to a limit, where its length stops changing: its end tells new output apart. */
+const OUTPUT_TAIL_CHARS = 64;
+
+const outputKeyOf = (output: string) => `${output.length}~${output.slice(-OUTPUT_TAIL_CHARS)}`;
+
+function detailsKeyOf(details: readonly ToolDetail[] | undefined): string {
+  return details?.map((detail) => (detail.kind === 'text' ? outputKeyOf(detail.text) : detail.kind)).join('.') ?? '';
+}
+
+/** What the running turn's ACP v2 terminals printed: they are rows of their own, not part of the reply. */
+function terminalsKeyOf(messages: readonly ChatMessage[]): string {
+  const turnStart = messages.map((message) => message.role).lastIndexOf('user') + 1;
+  return messages
+    .slice(turnStart)
+    .flatMap(({ terminal }) => (terminal ? [outputKeyOf(terminal.output ?? '')] : []))
+    .join(',');
+}
+
+/** Changes whenever the agent writes, thinks, updates a plan or a tool (its output and subagent steps too); equal while nothing arrives. */
 export function activityKeyOf(messages: readonly ChatMessage[]): string {
   const reply = lastAgentMessage(messages);
   const tools =
     reply?.tools
-      ?.map((tool) => `${tool.id}:${tool.status}:${tool.details?.length ?? 0}:${tool.thinking?.length ?? 0}:${stepKeyOf(tool.steps)}`)
+      ?.map((tool) => `${tool.id}:${tool.status}:${detailsKeyOf(tool.details)}:${tool.thinking?.length ?? 0}:${stepKeyOf(tool.steps)}`)
       .join(',') ?? '';
   const plan = reply?.plan?.map((entry) => entry.status).join(',') ?? '';
   return [
@@ -213,21 +231,25 @@ export function activityKeyOf(messages: readonly ChatMessage[]): string {
     reply?.parts?.length ?? 0,
     tools,
     plan,
+    terminalsKeyOf(messages),
   ].join('|');
 }
 
-const NEWS_UPDATES = new Set(['tool_call', 'tool_call_update', 'plan']);
-const CHUNK_UPDATES = new Set(['agent_message_chunk', 'agent_thought_chunk']);
+const NEWS_UPDATES = new Set(['tool_call', 'tool_call_update', 'tool_call_content_chunk', 'plan', 'plan_update']);
+const TEXT_UPDATES = new Set(['agent_message_chunk', 'agent_thought_chunk', 'agent_message', 'agent_thought']);
 
 /**
  * True when an update shows the agent got through: text, reasoning, a tool or a
- * plan. Empty chunks (Qwen's lifecycle notes) are not news, as the chat ignores them too.
+ * plan. Empty chunks (Qwen's lifecycle notes) are not news, as the chat ignores them too. Nor is a
+ * terminal's output: it may run in the background while the agent's requests still fail.
  */
 export function isNewsUpdate(update: unknown): boolean {
   const record = recordOf(update);
   const kind = record?.sessionUpdate;
   if (typeof kind !== 'string') return false;
   if (NEWS_UPDATES.has(kind)) return true;
-  if (!CHUNK_UPDATES.has(kind)) return false;
-  return textOf(recordOf(record?.content)?.text) !== undefined;
+  if (!TEXT_UPDATES.has(kind)) return false;
+  // A chunk holds one content block, an ACP v2 message a list of them.
+  const blocks = Array.isArray(record?.content) ? record.content : [record?.content];
+  return blocks.some((block) => textOf(recordOf(block)?.text) !== undefined);
 }

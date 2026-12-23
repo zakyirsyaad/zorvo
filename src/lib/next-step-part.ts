@@ -1,4 +1,4 @@
-import type { AcpReducerContext } from './acp-events';
+import { lastReplyIndex, type AcpReducerContext } from './acp-events';
 import type { ChatMessage, NextStep } from '../types';
 
 /** What `wrap_up` answers the agent. */
@@ -10,9 +10,8 @@ export const WRAP_UP_SHOWN_TEXT = 'Shown at the end of your turn.';
  * turn to put it on, and the messages are returned unchanged.
  */
 export function withNextStep(messages: readonly ChatMessage[], step: NextStep, _ctx: AcpReducerContext): ChatMessage[] {
-  const lastIndex = messages.length - 1;
-  const last = messages[lastIndex];
-  if (last?.role !== 'agent') return messages as ChatMessage[];
+  const lastIndex = lastReplyIndex(messages);
+  if (lastIndex < 0) return messages as ChatMessage[];
   return messages.map((message, index) => (index === lastIndex ? { ...message, nextStep: step } : message));
 }
 

@@ -223,6 +223,7 @@ export default function App() {
   const delegationTurnEndedRef = useRef<(sessionId: string, reason: AttentionReason) => void>(() => {});
   const queueRewoundRef = useRef<(sessionId: string) => void>(() => {});
   const queuePromptStartedRef = useRef<(sessionId: string) => void>(() => {});
+  const queuePromptUnsentRef = useRef<(sessionId: string, how: "cancelled" | "refused") => void>(() => {});
   const queueAgentEndedRef = useRef<(sessionId: string) => void>(() => {});
   const queueTurnSettledRef = useRef<(sessionId: string, end: { how: WorkerTurnEnd }) => void>(() => {});
   const delegationTurnSettledRef = useRef<(sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void>(() => {});
@@ -644,6 +645,7 @@ export default function App() {
     },
     onAgentEnded: (id) => queueAgentEndedRef.current(id),
     onPromptStarted: (id) => queuePromptStartedRef.current(id),
+    onPromptUnsent: (id, how) => queuePromptUnsentRef.current(id, how),
     onTurnFailed: (sessionId, error) =>
       error ? setFailedTurns((prev) => ({ ...prev, [sessionId]: error })) : clearFailedTurn(sessionId),
     // Read when a retry runs, long after the render that built the engine: the latest hook decides.
@@ -1330,6 +1332,7 @@ export default function App() {
     queueTurnSettledRef,
     queueAgentEndedRef,
     queuePromptStartedRef,
+    queuePromptUnsentRef,
     queueRewoundRef,
     agentSwitch,
   });

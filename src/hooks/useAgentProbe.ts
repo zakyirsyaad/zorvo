@@ -77,6 +77,8 @@ export function useAgentProbe({ agent, cwd, isKnown, onProbed, onAuthRequired }:
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const probedRef = useRef(new Set<string>());
   const pendingRef = useRef(new Set<string>());
+  // Agents asked for again while a check of them ran: its answer may be from before the sign-in.
+  const askAgainRef = useRef(new Set<string>());
   // Bumped by `reprobe`, so the agent in view is asked again.
   const [round, setRound] = useState(0);
   const callbacksRef = useLatest({ isKnown, onProbed, onAuthRequired });
@@ -107,6 +109,9 @@ export function useAgentProbe({ agent, cwd, isKnown, onProbed, onAuthRequired }:
       .finally(() => {
         pendingRef.current.delete(agentId);
         setPending(new Set(pendingRef.current));
+        if (!askAgainRef.current.delete(agentId)) return;
+        probedRef.current.delete(agentId);
+        setRound((n) => n + 1);
       });
   }, [agentId, cwd, round, callbacksRef, currentRef]);
 
@@ -114,6 +119,10 @@ export function useAgentProbe({ agent, cwd, isKnown, onProbed, onAuthRequired }:
 
   /** Asks the agent again, e.g. after the user signed in to it. */
   const reprobe = useCallback((id: string) => {
+    if (pendingRef.current.has(id)) {
+      askAgainRef.current.add(id);
+      return;
+    }
     probedRef.current.delete(id);
     setRound((n) => n + 1);
   }, []);

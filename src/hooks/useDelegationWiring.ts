@@ -36,7 +36,13 @@ export interface DelegationRuntimeDeps {
   startPlaces: StartPlaces;
   send: DelegationDeps['send'];
   stopAgent: (sessionId: string) => Promise<boolean>;
-  resumeAgent: (session: Session, acpSessionId: string, message: FirstMessage, choices: AcpChoices) => Promise<boolean>;
+  resumeAgent: (
+    session: Session,
+    acpSessionId: string,
+    message: FirstMessage,
+    choices: AcpChoices,
+    onStopped: () => void,
+  ) => Promise<boolean>;
   canReopen: (sessionId: string) => boolean;
   isTurnUnderWay: (sessionId: string) => boolean;
   hasLiveTasks: (sessionId: string) => boolean;
@@ -109,16 +115,22 @@ export function useDelegationRuntime(deps: DelegationRuntimeDeps) {
   });
 
   /** Reopens a worker whose agent was closed after its turn; the session and its history stayed. */
-  const resumeWorker = async (sessionId: string, message: FirstMessage): Promise<boolean> => {
+  const resumeWorker: DelegationDeps['resume'] = async (sessionId, message) => {
     const session = sessionById(sessionId);
-    if (session === undefined || !session.acpSessionId) return false;
+    if (session === undefined || !session.acpSessionId) return 'refused';
     workerStops.forget(sessionId);
     // Its chat may not have been opened in this run: without the load registered first, the task
     // would be saved as the whole conversation, over the history on disk.
     ensureLoaded(sessionId);
     patchSession(sessionId, { status: 'running', endedAt: null, exitCode: null });
     // The model last picked for this agent is applied again, as for a user's resume; the draft's own picks are not this worker's.
-    return resumeAgent(session, session.acpSessionId, message, withPreferred(NO_CHOICES, agentOptions?.[session.profileId]));
+    const choices = withPreferred(NO_CHOICES, agentOptions?.[session.profileId]);
+    const end = { isStopped: false };
+    const isTaken = await resumeAgent(session, session.acpSessionId, message, choices, () => {
+      end.isStopped = true;
+    });
+    if (end.isStopped) return 'stopped';
+    return isTaken ? 'taken' : 'refused';
   };
 
   const delegation = useDelegation({

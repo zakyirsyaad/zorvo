@@ -254,6 +254,27 @@ describe("ActivityPanel", () => {
     expect(screen.queryByText("Changed")).toBeNull();
   });
 
+  it("claims only the newest turn's unfinished tool is running", async () => {
+    stubBackend();
+    const prompt = (id: string): ChatMessage => ({ id, role: "user", content: id, timestamp: 1 });
+    const stopped = reply([{ kind: "execute", command: "pnpm old", status: "running" }]);
+    const now = reply([{ kind: "execute", command: "pnpm new", status: "running" }], { id: "m-2" });
+    await show({ messages: [prompt("u-1"), stopped, prompt("u-2"), now], isBusy: true });
+    expect(within(screen.getByRole("group", { name: "Turn 1" })).getByText(/Did not finish/)).toBeDefined();
+    expect(within(screen.getByRole("group", { name: "Turn 2" })).getByText(/Running/)).toBeDefined();
+    cleanup();
+
+    // The newest turn did nothing yet: the only group on screen is an earlier turn's.
+    await show({ messages: [prompt("u-1"), stopped, prompt("u-2")], isBusy: true });
+    expect(screen.getByText(/Did not finish/)).toBeDefined();
+    expect(screen.queryByText(/^Running/)).toBeNull();
+    cleanup();
+
+    // A history with no prompt is one turn, and it runs.
+    await show({ messages: [stopped], isBusy: true });
+    expect(screen.getByText(/Running/)).toBeDefined();
+  });
+
   it("jumps to an entry's message", async () => {
     stubBackend();
     const { onJump } = await show({ messages: [reply([{ kind: "execute", command: "ls" }])] });

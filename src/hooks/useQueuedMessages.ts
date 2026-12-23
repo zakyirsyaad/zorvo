@@ -203,6 +203,23 @@ export function useQueuedMessages(deps: QueuedMessagesDeps) {
     [bump, forgetState],
   );
 
+  /** A prompt that became no turn: no turn end will come to send the queue, or to say why it waits. */
+  const onPromptUnsent = useCallback(
+    (sessionId: string, how: 'cancelled' | 'refused') => {
+      const isQueuesOwn = inFlight.current.has(sessionId);
+      if (how === 'cancelled') {
+        if (isQueuesOwn) missed.current.set(sessionId, { how });
+        else settleNow(sessionId, { how });
+        return;
+      }
+      // A refused message of the queue's own is handled where its send lands.
+      if (isQueuesOwn || queueOf(sessionId).length === 0) return;
+      holds.current.set(sessionId, 'refused');
+      bump();
+    },
+    [bump, queueOf, settleNow],
+  );
+
   /** The user ended the agent (End agent): the turn end that follows is not a chance to send. */
   const onAgentEnded = useCallback(
     (sessionId: string) => {
@@ -305,6 +322,7 @@ export function useQueuedMessages(deps: QueuedMessagesDeps) {
     sendNow,
     onTurnSettled,
     onPromptStarted,
+    onPromptUnsent,
     onAgentEnded,
     clearForRewind,
     announcementFor,

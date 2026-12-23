@@ -15,6 +15,7 @@ import {
   type AcpReducerContext,
 } from "../lib/acp-events";
 import { applyAcpV2Update } from "../lib/acp-v2-events";
+import { withNextStep } from "../lib/next-step-part";
 import type { ChatMessage, ToolExecution } from "../types";
 
 function ctx(): AcpReducerContext {
@@ -456,6 +457,22 @@ describe("permission requests", () => {
     expect(result[0].actionCard?.commandSnippet).toBe("cargo test");
   });
 
+  it("shows a command sent as an argument list or as cmd, whole", () => {
+    const snippet = (rawInput: unknown) =>
+      applyPermissionRequest(
+        [],
+        { ...request, toolCall: { toolCallId: "t-1", title: "Shell", kind: "execute", rawInput } },
+        ctx(),
+      )[0].actionCard?.commandSnippet;
+    const long = `echo ${"a".repeat(3_000)} && pnpm deploy`;
+
+    expect(snippet({ command: ["bash", "-lc", "pnpm deploy"] })).toBe('bash -lc "pnpm deploy"');
+    expect(snippet({ cmd: "pnpm deploy" })).toBe("pnpm deploy");
+    expect(snippet({ command: long })).toBe(long);
+    expect(snippet({ command: ["bash", "-lc", long] })).toBe(`bash -lc "${long}"`);
+    expect(snippet({ path: "a.ts" })).toBeUndefined();
+  });
+
   it("records the chosen option and whether it allowed or rejected", () => {
     const withCard = applyPermissionRequest([], request, ctx());
     const cardId = withCard[0].actionCard!.id;
@@ -661,6 +678,85 @@ describe("closeTurn", () => {
     expect(closed[1].actionCard?.status).toBe("rejected");
     expect(closed[1].isComplete).toBe(true);
     expect(messages[0].tools?.map((t) => t.status)).toEqual(["completed", "running"]);
+  });
+});
+
+describe("closeTurn after one of Zorvo's own rows", () => {
+  const user: ChatMessage = { id: "u", role: "user", content: "Fix it", timestamp: 1 };
+  const v1Note = {
+    sessionUpdate: "agent_message_chunk",
+    content: { type: "text", text: "" },
+    _meta: { source: "stop_hook_notice", stopReason: "no progress" },
+  };
+  const rows: Array<[string, (messages: ChatMessage[], c: AcpReducerContext) => ChatMessage[]]> = [
+    ["a stop-hook note", (messages, c) => applyAcpUpdate(messages, v1Note, c)],
+    [
+      "a compaction divider",
+      (messages, c) =>
+        applyAcpUpdate(messages, { sessionUpdate: "compaction_update", compactionId: "k", status: "completed" }, c),
+    ],
+    [
+      "a v2 terminal",
+      (messages, c) => applyAcpV2Update(messages, { sessionUpdate: "terminal_update", terminalId: "t", command: "ls" }, c),
+    ],
+    [
+      "a v2 session message",
+      (messages) => [
+        ...messages,
+        { id: "sm", role: "agent", content: "hi", timestamp: 3, isComplete: true, sessionMessage: { messageId: "sm" } },
+      ],
+    ],
+  ];
+
+  it.each(rows)("ends the reply before %s", (_name, addRow) => {
+    const c = ctx();
+    const messages = addRow(applyAcpUpdate([user], text("All fixed."), c), c);
+    expect(messages).toHaveLength(3);
+
+    const closed = closeTurn(messages, 9_000, "end_turn");
+
+    expect(closed[1]).toMatchObject({ content: "All fixed.", isComplete: true, endedNormally: true, completedAt: 9_000 });
+    expect(closed[2].endedNormally).toBeUndefined();
+  });
+
+  it("leaves an earlier turn's reply alone when this turn has none", () => {
+    const c = ctx();
+    const stopped = closeTurn(applyAcpUpdate([user], text("Half done."), c), 5_000, "cancelled");
+    const next = applyAcpUpdate([...stopped, { ...user, id: "u2", content: "/compact" }], v1Note, c);
+
+    expect(closeTurn(next, 9_000, "end_turn")[1].endedNormally).toBeUndefined();
+  });
+
+  it("moves the wrap-up an earlier message of the turn holds onto the reply that ends it", () => {
+    const c = ctx();
+    const chunk = (messageId: string, t: string) => ({
+      sessionUpdate: "agent_message_chunk",
+      messageId,
+      content: { type: "text", text: t },
+    });
+    const wrapped = withNextStep(applyAcpV2Update([user], chunk("m1", "Fixed the parser."), c), { recap: "Fixed." }, c);
+    const messages = applyAcpV2Update(wrapped, chunk("m2", "Done."), c);
+    expect(messages).toHaveLength(3);
+
+    const closed = closeTurn(messages, 9_000, "end_turn");
+
+    expect(closed[1]).not.toHaveProperty("nextStep");
+    expect(closed[2]).toMatchObject({ content: "Done.", endedNormally: true, nextStep: { recap: "Fixed." } });
+  });
+
+  it("moves no wrap-up out of a turn that already ended", () => {
+    const c = ctx();
+    const first = closeTurn(
+      withNextStep(applyAcpUpdate([user], text("One."), c), { recap: "First." }, c),
+      5_000,
+      "end_turn",
+    );
+    const second = applyAcpUpdate([...first, { ...user, id: "u2" }], text("Two."), c);
+    // A turn the agent runs on its own follows with no user message between.
+    const background = applyAcpUpdate(first, text("More."), c);
+
+    expect(closeTurn(second, 9_000, "end_turn")[1].nextStep).toEqual({ recap: "First." });
+    expect(closeTurn(background, 9_000, "end_turn")[1].nextStep).toEqual({ recap: "First." });
   });
 });
 
@@ -1004,6 +1100,50 @@ describe("the notes an agent sends in _meta", () => {
     const again = applyAcpUpdate(once, goal, c);
 
     expect(again).toHaveLength(1);
+  });
+
+  const say = (id: string): ChatMessage => ({ id, role: "user", content: "go on", timestamp: 1 });
+  const hook = {
+    sessionUpdate: "agent_message_chunk",
+    content: { type: "text", text: "" },
+    _meta: { source: "stop_hook_notice", stopReason: "no progress" },
+  };
+  const goal = (value: unknown) => ({ sessionUpdate: "session_info_update", _meta: { "opencode/goal": value } });
+  const notes = (messages: readonly ChatMessage[]) => messages.flatMap((m) => (m.note ? [m.note.text] : []));
+
+  it("says again that a hook ended a later turn, and once within a turn", () => {
+    const c = ctx();
+    const first = applyAcpUpdate(applyAcpUpdate([say("u1")], hook, c), hook, c);
+    expect(notes(first)).toHaveLength(1);
+
+    const second = applyAcpUpdate([...first, say("u2")], hook, c);
+
+    expect(second[second.length - 1].note?.text).toBe("Turn stopped by a hook: no progress");
+    expect(notes(second)).toHaveLength(2);
+  });
+
+  it("says a notice again in a later turn", () => {
+    const c = ctx();
+    const notice = { sessionUpdate: "notice", severity: "warning", title: "Usage at 90%" };
+    const first = applyAcpUpdate([say("u1")], notice, c);
+
+    expect(notes(applyAcpUpdate([...first, say("u2")], notice, c))).toEqual(["Usage at 90%", "Usage at 90%"]);
+  });
+
+  it("says a goal once however many turns repeat it, and each time it is cleared", () => {
+    const c = ctx();
+    const set = goal({ id: "g", objective: "ship it", status: "active", updatedAt: 5 });
+    const other = goal({ id: "h", objective: "test it", status: "active", updatedAt: 6 });
+    let messages = applyAcpUpdate([say("u1")], set, c);
+    messages = applyAcpUpdate([...messages, say("u2")], set, c);
+    expect(notes(messages)).toEqual(["Goal: ship it"]);
+
+    messages = applyAcpUpdate(messages, goal(null), c);
+    messages = applyAcpUpdate([...messages, say("u3")], goal(null), c);
+    expect(notes(messages)).toEqual(["Goal: ship it", "Goal cleared"]);
+
+    messages = applyAcpUpdate(applyAcpUpdate(messages, other, c), goal(null), c);
+    expect(notes(messages)).toEqual(["Goal: ship it", "Goal cleared", "Goal: test it", "Goal cleared"]);
   });
 });
 

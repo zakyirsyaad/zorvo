@@ -106,6 +106,24 @@ describe("the permission card, as drawn", () => {
     expect(screen.queryByText("Waiting for you")).toBeNull();
   });
 
+  it("spells out characters that hide or reorder what will run, in the title, the prompt and the command", () => {
+    const card = {
+      ...editCard,
+      edits: undefined,
+      prompt: "Run a\u202Eb",
+      commandSnippet: "echo one\n\tpnpm\u200B deploy \u202Etxt",
+    };
+    const { rerender } = render(<ActionCard card={card} agentName="Claude Code" onChoose={vi.fn()} />);
+
+    expect(screen.getByRole("heading").textContent).toBe("Claude Code wants to run a\\u202Eb");
+    expect(screen.getByTestId("action-card-c-1").querySelector("code")?.textContent).toBe(
+      "echo one\n\tpnpm\\u200B deploy \\u202Etxt",
+    );
+
+    rerender(<ActionCard card={{ ...card, prompt: "Shell\n\na\u202Eb" }} agentName="Claude Code" onChoose={vi.fn()} />);
+    expect(screen.getByText(/^Shell/).textContent).toBe("Shell\n\na\\u202Eb");
+  });
+
   it("lists no files when the request has none", () => {
     render(<ActionCard card={{ ...editCard, edits: undefined, prompt: "Run ls" }} agentName="Claude Code" onChoose={vi.fn()} />);
     expect(screen.queryByRole("list", { name: "Files to edit" })).toBeNull();

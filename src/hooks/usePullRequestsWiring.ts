@@ -6,6 +6,7 @@ import {
   pullRequestsOfWork,
   sessionPullRequestOf,
 } from '../lib/pull-request-look';
+import type { GithubState } from '../lib/github';
 import { isArchived, workspacePathOf } from '../lib/session-helpers';
 import type { Session } from '../types';
 import type { NoticeTone } from './useNotice';
@@ -17,7 +18,10 @@ export interface PullRequestsWiringDeps {
   sessions: readonly Session[];
   activeSession: Session | undefined;
   isSessionBusy: (sessionId: string) => boolean;
-  isGithubSignedIn: boolean;
+  /** Undefined until the first check answers. */
+  githubState: GithubState | undefined;
+  /** Whether the shown folder's repository has a remote on github.com. */
+  hasGithubRemote: boolean;
   isRepository: boolean;
   shownFolderPath: string | undefined;
   branch: string | null | undefined;
@@ -36,7 +40,8 @@ export function usePullRequestsWiring({
   sessions,
   activeSession,
   isSessionBusy,
-  isGithubSignedIn,
+  githubState,
+  hasGithubRemote,
   isRepository,
   shownFolderPath,
   branch,
@@ -55,7 +60,7 @@ export function usePullRequestsWiring({
   const liveRefreshKey = activeWork
     ? `${activeWork.pullRequestUrls.join(',')}|${activeWork.branches.join(',')}`
     : '';
-  const folderPullRequests = useWorkspacePullRequests(listedFolders, isGithubSignedIn, busyFolders, {
+  const folderPullRequests = useWorkspacePullRequests(listedFolders, githubState === 'signed-in', busyFolders, {
     liveFolder: activeSession ? workspacePathOf(activeSession) : undefined,
     liveSessionId: activeSession?.id,
     liveRefreshKey,
@@ -81,11 +86,17 @@ export function usePullRequestsWiring({
   );
   const listedPullRequest =
     workPullRequests[0] ?? (shownFolder ? pullRequestOnBranch(shownFolder, branch ?? null) : null);
+  // Signed out says something about github.com only: gh may be signed in to the host of another repository. An
+  // unknown state may be a gh too old to say, which still lists pull requests.
+  const canReadOwn =
+    githubState !== undefined &&
+    githubState !== 'not-installed' &&
+    !(githubState === 'signed-out' && hasGithubRemote);
   const ownPullRequest = usePullRequest(
     isRepository && !listedPullRequest ? shownFolderPath : undefined,
     branch ?? undefined,
     turnsEnded,
-    isGithubSignedIn,
+    canReadOwn,
   );
   const pullRequest = listedPullRequest ?? ownPullRequest;
   // The overview card lists every pull request the agent made; without any, the one the top bar shows.

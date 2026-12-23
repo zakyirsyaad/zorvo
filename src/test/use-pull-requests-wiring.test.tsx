@@ -36,7 +36,8 @@ function makeDeps(overrides: Partial<PullRequestsWiringDeps> = {}): PullRequests
     sessions: [s1],
     activeSession: s1,
     isSessionBusy: () => false,
-    isGithubSignedIn: true,
+    githubState: 'signed-in',
+    hasGithubRemote: true,
     isRepository: true,
     shownFolderPath: '/w/app',
     branch: 'main',
@@ -123,26 +124,48 @@ describe('usePullRequestsWiring', () => {
     expect(invoke).not.toHaveBeenCalledWith('session_pull_request', expect.anything());
   });
 
-  it('asks gh for nothing while it is signed out, and keeps the last pull request in sight', async () => {
+  it('asks gh for nothing while it is signed out of github.com, and keeps the last pull request in sight', async () => {
     const own = pr('feat/outside', 99);
     invoke.mockImplementation(async (cmd) => {
       if (cmd === 'workspace_pull_requests') return { branch: 'main', pullRequests: [] };
       return cmd === 'session_pull_request' ? own : null;
     });
     const { result, rerender } = renderHook((props: PullRequestsWiringDeps) => usePullRequestsWiring(props), {
-      initialProps: makeDeps({ branch: 'feat/outside', isGithubSignedIn: false }),
+      initialProps: makeDeps({ branch: 'feat/outside', githubState: 'signed-out' }),
     });
     await act(async () => undefined);
     expect(invoke).not.toHaveBeenCalledWith('session_pull_request', expect.anything());
 
-    rerender(makeDeps({ branch: 'feat/outside', isGithubSignedIn: true }));
+    rerender(makeDeps({ branch: 'feat/outside', githubState: 'signed-in' }));
     await waitFor(() => expect(result.current.pullRequest).toEqual(own));
 
     invoke.mockClear();
-    rerender(makeDeps({ branch: 'feat/outside', isGithubSignedIn: false, turnsEnded: 1 }));
+    rerender(makeDeps({ branch: 'feat/outside', githubState: 'signed-out', turnsEnded: 1 }));
     await act(async () => undefined);
     expect(invoke).not.toHaveBeenCalledWith('session_pull_request', expect.anything());
     expect(result.current.pullRequest).toEqual(own);
+  });
+
+  it.each([
+    ['gh is too old to say who is signed in', { githubState: 'unknown', hasGithubRemote: true }],
+    ['gh is signed in to an Enterprise host only', { githubState: 'signed-out', hasGithubRemote: false }],
+  ] as const)("still reads the branch's pull request when %s", async (_case, github) => {
+    const own = pr('feat/outside', 99);
+    invoke.mockImplementation(async (cmd) => (cmd === 'session_pull_request' ? own : null));
+
+    const { result } = renderHook(() => usePullRequestsWiring(makeDeps({ branch: 'feat/outside', ...github })));
+
+    await waitFor(() => expect(result.current.pullRequests).toEqual([own]));
+  });
+
+  it.each([
+    ['gh is not installed', { githubState: 'not-installed', hasGithubRemote: false }],
+    ['the first check has not answered', { githubState: undefined, hasGithubRemote: true }],
+  ] as const)('reads no pull request while %s', async (_case, github) => {
+    renderHook(() => usePullRequestsWiring(makeDeps({ branch: 'feat/outside', ...github })));
+    await act(async () => undefined);
+
+    expect(invoke).not.toHaveBeenCalledWith('session_pull_request', expect.anything());
   });
 
   it('suppresses repo_pull_requests errors when suppressRepoError is true and reports otherwise', async () => {

@@ -37,7 +37,7 @@ export function usePullRequest(
   /** The branch the top bar shows: a pull request is shown only beside its own branch. */
   branch: string | undefined,
   refreshKey: number,
-  /** False while gh is missing or signed out: nothing is read, and what was read stays. */
+  /** False while gh cannot answer (missing, or signed out of the repository's host): nothing is read, and what was read stays. */
   isEnabled = true,
 ): PullRequestStatus | null {
   const [state, setState] = useState<{ path: string; pullRequest: PullRequestStatus | null } | null>(null);

@@ -6,7 +6,7 @@ import { Chip } from "../ui/Chip";
 import { IconButton } from "../ui/IconButton";
 import { Popover, PopoverOption } from "../ui/Popover";
 import { RenameField } from "../ui/RenameField";
-import { hasVersion, newestVersion, versionLabel, type ViewedArtifact } from "../../lib/artifacts";
+import { commentCountOf, hasVersion, newestVersion, versionLabel, type ViewedArtifact } from "../../lib/artifacts";
 import { formatShortTime } from "../../lib/relative-time";
 import type { Artifact } from "../../types";
 import type { ArtifactCommentsState } from "../../hooks/useArtifactComments";
@@ -44,6 +44,7 @@ export function ArtifactViewer({ sessionId, artifact, version, onBack, onView, i
   const [reload, setReload] = useState(0);
   const [isRenaming, setIsRenaming] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const commentCount = commentCountOf(comments?.comments, artifact.id);
 
   const newest = newestVersion(artifact);
   const shown = version ?? newest;
@@ -226,7 +227,11 @@ export function ArtifactViewer({ sessionId, artifact, version, onBack, onView, i
       )}
       {isConfirmingDelete && (
         <div role="alertdialog" aria-label="Delete artifact" className="flex shrink-0 flex-col gap-2.5 border-t border-border bg-surface-2 px-3.5 pt-3 pb-3.5">
-          <span className="text-ui text-fg">Delete this artifact and its versions? This cannot be undone.</span>
+          <span className="text-ui text-fg">
+            {commentCount === 0
+              ? "Delete this artifact and its versions? This cannot be undone."
+              : `Delete this artifact, its versions and its ${commentCount === 1 ? "comment" : `${commentCount} comments`}? This cannot be undone.`}
+          </span>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setIsConfirmingDelete(false)}>
               Cancel

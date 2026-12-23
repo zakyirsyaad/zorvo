@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronRight, Clapperboard, FileText, LayoutGrid, Palette, PanelsTopLeft, X } from "lucide-react";
 import { FOLDER_NOT_FOUND, canvasCountLabel, type CanvasEntry } from "../../lib/canvas";
-import { newestVersion, shownArtifactOf, shownCanvasOf, type ViewedArtifact } from "../../lib/artifacts";
+import { commentCountOf, newestVersion, shownArtifactOf, shownCanvasOf, type ViewedArtifact } from "../../lib/artifacts";
 import { fileNameAndFolder, pathInFolder, type CreatedFile } from "../../lib/created-files";
 import { formatRelativeTime } from "../../lib/relative-time";
 import type { ArtifactCommentsState } from "../../hooks/useArtifactComments";
@@ -15,6 +16,8 @@ import { VideoViewer } from "./VideoViewer";
 import { motionDetail, type MotionEntry, type VideoEntry } from "../../lib/motion";
 import type { DesignSystemEntry } from "../../lib/design-systems";
 import { IconButton } from "../ui/IconButton";
+import { Popover } from "../ui/Popover";
+import { RemoveQuestion } from "./RemoveQuestion";
 import { DesignSystemViewer } from "./DesignSystemViewer";
 
 export interface ArtifactsPanelProps {
@@ -138,7 +141,7 @@ function CreatedFileRow({ file, root, onOpenFile }: { file: CreatedFile; root?: 
  * A canvas the agent showed: its title, artboard count and folder, and its menu. One whose folder is
  * gone opens nothing and says so, as in the artboard.
  */
-function CanvasRow({ sessionId, canvas, onOpen, onError }: { sessionId: string; canvas: CanvasEntry; onOpen: () => void; onError: (message: string) => void }) {
+function CanvasRow({ sessionId, canvas, commentCount, onOpen, onError }: { sessionId: string; canvas: CanvasEntry; commentCount: number; onOpen: () => void; onError: (message: string) => void }) {
   const isGone = canvas.folderGone === true;
   const detail = [isGone ? "Canvas" : canvasCountLabel(canvas.artboards), canvas.relative].filter(Boolean).join(" · ");
   const content = (
@@ -163,7 +166,7 @@ function CanvasRow({ sessionId, canvas, onOpen, onError }: { sessionId: string; 
           <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
         </button>
       )}
-      <CanvasMenu sessionId={sessionId} canvasKey={canvas.key} title={canvas.title} onError={onError} />
+      <CanvasMenu sessionId={sessionId} canvasKey={canvas.key} title={canvas.title} commentCount={commentCount} onError={onError} />
     </div>
   );
 }
@@ -175,9 +178,11 @@ export function designSystemDetail(system: Pick<DesignSystemEntry, "tokens" | "c
   return `${tokens} · ${components}`;
 }
 
-/** A design system the agent showed: a row that opens it, and Remove, which only forgets it. */
-function DesignSystemRow({ sessionId, system, onOpen, onError }: { sessionId: string; system: DesignSystemEntry; onOpen: () => void; onError: (message: string) => void }) {
+/** A design system the agent showed: a row that opens it, and Remove, which forgets it and asks first when comments go with it. */
+function DesignSystemRow({ sessionId, system, commentCount, onOpen, onError }: { sessionId: string; system: DesignSystemEntry; commentCount: number; onOpen: () => void; onError: (message: string) => void }) {
+  const [isAsking, setIsAsking] = useState(false);
   const remove = () => {
+    setIsAsking(false);
     invoke("ds_forget", { sessionId, key: system.key }).catch(() => onError("Zorvo could not remove that design system."));
   };
   return (
@@ -190,9 +195,27 @@ function DesignSystemRow({ sessionId, system, onOpen, onError }: { sessionId: st
         </span>
         <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-fg-muted" />
       </button>
-      <IconButton label={`Remove ${system.title} from Artifacts`} size="row" onClick={remove}>
-        <X size={14} />
-      </IconButton>
+      <Popover
+        isOpen={isAsking}
+        onClose={() => setIsAsking(false)}
+        role="dialog"
+        label={`Remove ${system.title}`}
+        align="end"
+        className="w-64"
+        trigger={
+          <IconButton
+            label={`Remove ${system.title} from Artifacts`}
+            size="row"
+            aria-haspopup={commentCount > 0 ? "dialog" : undefined}
+            aria-expanded={commentCount > 0 ? isAsking : undefined}
+            onClick={commentCount > 0 ? () => setIsAsking(!isAsking) : remove}
+          >
+            <X size={14} />
+          </IconButton>
+        }
+      >
+        <RemoveQuestion title={system.title} commentCount={commentCount} onCancel={() => setIsAsking(false)} onRemove={remove} />
+      </Popover>
     </div>
   );
 }
@@ -386,12 +409,12 @@ export function ArtifactsPanel({
       ))}
       {designSystems.map((system) => (
         <li key={system.key}>
-          <DesignSystemRow sessionId={sessionId} system={system} onOpen={() => onView({ designSystemKey: system.key })} onError={onError} />
+          <DesignSystemRow sessionId={sessionId} system={system} commentCount={commentCountOf(comments?.comments, system.key)} onOpen={() => onView({ designSystemKey: system.key })} onError={onError} />
         </li>
       ))}
       {canvases.map((canvas) => (
         <li key={canvas.key}>
-          <CanvasRow sessionId={sessionId} canvas={canvas} onOpen={() => onView({ canvasKey: canvas.key })} onError={onError} />
+          <CanvasRow sessionId={sessionId} canvas={canvas} commentCount={commentCountOf(comments?.comments, canvas.key)} onOpen={() => onView({ canvasKey: canvas.key })} onError={onError} />
         </li>
       ))}
       {files.map((file) => (

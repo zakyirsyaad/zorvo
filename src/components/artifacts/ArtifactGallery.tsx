@@ -130,7 +130,7 @@ export function ArtifactGallery({ rows, onOpen, onOpenCanvas, onOpenDesignSystem
                     </button>
                     {/* Pages keep the menu's place, so every row's columns line up. */}
                     {row.kind === "canvas" ? (
-                      <CanvasMenu sessionId={row.sessionId} canvasKey={row.canvas.key} title={row.canvas.title} onError={onError} />
+                      <CanvasMenu sessionId={row.sessionId} canvasKey={row.canvas.key} title={row.canvas.title} commentCount={row.commentCount} onError={onError} />
                     ) : (
                       <span aria-hidden="true" className="size-6.5 shrink-0" />
                     )}

@@ -67,7 +67,8 @@ export function Popover({
   // Before paint, so the panel never shows where it is cut off: the asked-for side when it fits there, else the
   // side with more room, capped to that room. `scrollHeight` is the content's height even while capped. It is
   // measured again while open when a box around it scrolls (the main column in a short window) or the window
-  // resizes, since the trigger then moves; a scroll inside the panel's own list moves nothing.
+  // resizes, since the trigger then moves; a scroll inside the panel's own list moves nothing. And when `role`
+  // changes: a menu that turns into a question has another height.
   useLayoutEffect(() => {
     if (!isOpen || panelClassName) return;
     const measure = () => {
@@ -91,7 +92,7 @@ export function Popover({
       document.removeEventListener("scroll", measureOnScroll, true);
       window.removeEventListener("resize", measure);
     };
-  }, [isOpen, panelClassName, side, align]);
+  }, [isOpen, panelClassName, side, align, role]);
 
   useEffect(() => {
     if (isOpen || !hasFocusInside.current) return;

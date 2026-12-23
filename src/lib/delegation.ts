@@ -6,7 +6,7 @@
  */
 import type { ChatMessage, DelegationLink, Session } from '../types';
 import { activityOf } from './activity';
-import { isArchived } from './session-helpers';
+import { firstChars, isArchived } from './session-helpers';
 
 /** Upper bound for the answer quoted in a report, in UTF-16 code units. */
 export const MAX_REPORT_CHARS = 20_000;
@@ -238,10 +238,8 @@ export function delegateSessionName(agentName: string, task: string): string {
     .split(ANY_LINE_BREAK_PATTERN)[0]
     .replace(/\s+/g, ' ')
     .trim();
-  const title =
-    firstLine.length > MAX_TASK_TITLE_CHARS
-      ? `${firstLine.slice(0, MAX_TASK_TITLE_CHARS)}…`
-      : firstLine;
+  const cut = firstChars(firstLine, MAX_TASK_TITLE_CHARS);
+  const title = cut === firstLine ? firstLine : `${cut}…`;
   return `${agentName}: ${title}`;
 }
 

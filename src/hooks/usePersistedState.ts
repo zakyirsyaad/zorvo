@@ -25,6 +25,12 @@ export interface PersistedStateHandle {
    * and rejects when the write failed, so a caller can say so where the user acted.
    */
   saveNow: () => Promise<void>;
+  /**
+   * What to tell the user when their saved state could not be read and was set aside. The backend says it once
+   * and it tells how to get the sessions back, so it stays here until it is dismissed, whatever else fails.
+   */
+  lostState: string | null;
+  dismissLostState: () => void;
 }
 
 /**
@@ -40,6 +46,7 @@ export interface PersistedStateHandle {
 export function usePersistedState(onError: (message: string) => void): PersistedStateHandle {
   const [state, setState] = useState<PersistedState>(emptyPersistedState);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [lostState, setLostState] = useState<string | null>(null);
   const canSaveRef = useRef(false);
   const lastSavedRef = useRef<PersistedState | null>(null);
   /** The newest state, written only by the load and by `updateState`: the one source of truth. */
@@ -68,7 +75,7 @@ export function usePersistedState(onError: (message: string) => void): Persisted
         // The first load ran before this window asked, so the backend kept what it moved aside.
         takeLostStateFile()
           .then((name) => {
-            if (name !== null) onErrorRef.current(lostStateNotice(name));
+            if (name !== null) setLostState(lostStateNotice(name));
           })
           .catch((error) => {
             onErrorRef.current(`Could not check whether your saved sessions were set aside: ${String(error)}`);
@@ -135,5 +142,7 @@ export function usePersistedState(onError: (message: string) => void): Persisted
 
   const getState = useCallback(() => latestStateRef.current, []);
 
-  return { state, isLoaded, updateState, getState, saveNow };
+  const dismissLostState = useCallback(() => setLostState(null), []);
+
+  return { state, isLoaded, updateState, getState, saveNow, lostState, dismissLostState };
 }

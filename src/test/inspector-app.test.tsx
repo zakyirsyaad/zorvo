@@ -248,6 +248,26 @@ describe("The inspector in the app", () => {
     expect(chat.classList.contains("hidden")).toBe(false);
   });
 
+  it("keeps the notice about saved sessions set aside when something else fails after it", async () => {
+    const seeded = seedWithChanges();
+    const real = seeded.getMockImplementation()!;
+    seeded.mockImplementation((cmd, args) =>
+      cmd === "take_lost_state_file" ? Promise.resolve("state.json.corrupt-7") : real(cmd, args),
+    );
+    await renderApp();
+    const kept = () => screen.queryByText(/Your old file is kept as state\.json\.corrupt-7/);
+    expect(kept()).toBeInTheDocument();
+
+    await click(screen.getByRole("button", { name: "Actions for zorvo" }));
+    await click(screen.getByRole("menuitem", { name: "Copy path" }));
+    expect(screen.getByText("Could not copy the folder path.")).toBeInTheDocument();
+    expect(kept()).toBeInTheDocument();
+
+    await click(within(kept()!.closest('[role="alert"]') as HTMLElement).getByRole("button", { name: "Dismiss notice" }));
+    expect(kept()).toBeNull();
+    expect(screen.getByText("Could not copy the folder path.")).toBeInTheDocument();
+  });
+
   describe("a notice while the chat is hidden", () => {
     /** Something that fails in the sidebar, which is on screen whatever covers the chat: this window has no clipboard. */
     async function failToCopyThePath() {

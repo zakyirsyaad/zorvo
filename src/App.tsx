@@ -234,7 +234,7 @@ export default function App() {
   const delegationBlockedRef = useRef<(sessionId: string) => string | null>(() => null);
 
   const reportError = useCallback((message: string) => setNotice(message), [setNotice]);
-  const { state, isLoaded, updateState, getState, saveNow } = usePersistedState(reportError);
+  const { state, isLoaded, updateState, getState, saveNow, lostState, dismissLostState } = usePersistedState(reportError);
   useAppearance(state.settings.appearance, isLoaded, reportError);
   const { transcripts, transcriptStatus, ensureLoaded, updateMessages, saveSoon, removeTranscript, flush: flushTranscripts } = useTranscripts(reportError);
   const {
@@ -1631,7 +1631,12 @@ export default function App() {
   });
 
   // Shown in the sessions' column, or on the Settings page while that hides the column; never both.
-  const noticeToast = notice && <Toast tone={notice.tone} message={notice.message} onDismiss={() => setNotice(null)} />;
+  const noticeToast = (lostState !== null || notice !== null) && (
+    <>
+      {lostState !== null && <Toast tone="error" message={lostState} onDismiss={dismissLostState} />}
+      {notice && <Toast tone={notice.tone} message={notice.message} onDismiss={() => setNotice(null)} />}
+    </>
+  );
   /** Something else has the chat's place, and the toasts over the composer are hidden with the chat. */
   const isChatColumnHidden = (isDiffOpen && inspector.isDiffExpanded) || isArtifactExpanded;
   const busyCount = sessions.filter((session) => isSessionBusy(session.id)).length;

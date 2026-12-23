@@ -93,6 +93,7 @@ function makeDeps(overrides: Partial<MessageDeliveryWiringDeps> = {}): MessageDe
     queueTurnSettledRef: { current: () => {} },
     queueAgentEndedRef: { current: () => {} },
     queuePromptStartedRef: { current: () => {} },
+    queuePromptUnsentRef: { current: () => {} },
     queueRewoundRef: { current: () => {} },
     agentSwitch: { pendingOf: () => undefined, send: vi.fn().mockResolvedValue(true) },
     ...overrides,

@@ -132,6 +132,8 @@ export interface AcpEngineDeps extends EngineDeps {
   onAgentEnded?: (sessionId: string) => void;
   /** A prompt is about to go out for the session, by any route: a send, a resume, a retry. */
   onPromptStarted?: (sessionId: string) => void;
+  /** That prompt became no turn, so no turn end follows: stopped before it went out, or refused by the agent. */
+  onPromptUnsent?: (sessionId: string, how: 'cancelled' | 'refused') => void;
   /** The agent refused to start, or to answer, until the user signs in: the ways it offers and the unsent message. */
   onAuthRequired: (session: Pick<Session, 'id' | 'profileId' | 'cwd'>, methods: AuthMethod[], unsent?: FirstMessage) => void;
   /** Called with what an agent offers when one of its sessions opens or its commands change. */
@@ -178,6 +180,7 @@ export function useAcpEngine({
   onTurnSettled,
   onAgentEnded,
   onPromptStarted,
+  onPromptUnsent,
   transcripts,
   onTurnFailed,
   saveSoon,
@@ -799,6 +802,8 @@ export function useAcpEngine({
           lastPromptRef.current.delete(sessionId);
         }
         takeBack(sessionId, message, isSuperseded && !isStopped(sessionId) ? undefined : context);
+        // Last, since a queued message can go out from here. An ended session sends nothing.
+        if (!isSuperseded && !isStopped(sessionId)) onPromptUnsent?.(sessionId, 'cancelled');
         return false;
       }
       if (checkpoint) {
@@ -830,6 +835,7 @@ export function useAcpEngine({
       // A private session's refusal (a `/model` or `/auth` it keeps out) has plain words of its own.
       const privateError = privateOpenError(error, isPrivateSession(sessionId));
       reportError(privateError?.text ?? `Failed to send the message: ${String(error)}`);
+      onPromptUnsent?.(sessionId, 'refused');
       return false;
     }
   };

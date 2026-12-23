@@ -7,6 +7,11 @@ export const MAX_AGENT_WORK_ITEMS = 10;
 /** A branch name git would take; `HEAD` and option-like words are not branches. */
 const BRANCH = /^(?!-)(?!HEAD$)[A-Za-z0-9._/-]{1,200}$/;
 
+/** The usual default branches. An agent that pushes to one did not make it, and strangers' forks have one of the same name. */
+const DEFAULT_BRANCHES = new Set(['main', 'master']);
+
+const isOwnBranch = (branch: string) => BRANCH.test(branch) && !DEFAULT_BRANCHES.has(branch);
+
 /** A pull request's address on github.com, as `gh pr create` prints it. */
 const PULL_REQUEST_URL = /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+/g;
 
@@ -106,7 +111,7 @@ function workOfTool(tool: ToolExecution): AgentWork {
   const commands = commandsIn(command);
   const branches = commands.flatMap((words) => {
     const branch = branchOf(words);
-    return branch && BRANCH.test(branch) ? [branch] : [];
+    return branch && isOwnBranch(branch) ? [branch] : [];
   });
   const createsPullRequest = commands.some((words) => words[0] === 'gh' && words[1] === 'pr' && words[2] === 'create');
   const pullRequestUrls = createsPullRequest ? [...outputOf(tool).matchAll(PULL_REQUEST_URL)].map((match) => match[0]) : [];
@@ -173,7 +178,7 @@ export function validAgentWork(value: unknown): AgentWork | undefined {
   const record = value as Record<string, unknown>;
   const strings = (list: unknown, valid: (text: string) => boolean) =>
     Array.isArray(list) ? newestUnique(list.filter((item): item is string => typeof item === 'string' && valid(item))) : [];
-  const branches = strings(record.branches, (text) => BRANCH.test(text));
+  const branches = strings(record.branches, isOwnBranch);
   const pullRequestUrls = strings(record.pullRequestUrls, (text) => new RegExp(`^${PULL_REQUEST_URL.source}$`).test(text));
   return branches.length > 0 || pullRequestUrls.length > 0 ? { branches, pullRequestUrls } : undefined;
 }

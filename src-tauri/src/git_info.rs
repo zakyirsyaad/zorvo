@@ -3,6 +3,7 @@
 //! The branch is read from the repository's `HEAD` file rather than by
 //! running git, so showing it costs one small file read and needs no git.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -38,7 +39,7 @@ pub struct WorkspaceDetails {
 
 /// The `.git` directory of the repository `dir` is in, following the `.git`
 /// file a worktree or submodule has in place of a directory.
-fn git_dir_of(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn git_dir_of(dir: &Path) -> Option<PathBuf> {
     dir.ancestors().find_map(|folder| {
         let dot_git = folder.join(".git");
         if dot_git.is_dir() {
@@ -77,24 +78,112 @@ fn remote_host(url: &str) -> &str {
     host_and_port.split(':').next().unwrap_or("")
 }
 
+/// Whether a remote's URL is on github.com, straight or through an SSH alias for a second account
+/// (`Host github.com-work` in `~/.ssh/config`). `https` has no aliases, so there only the host counts.
+fn is_github_url(url: &str) -> bool {
+    let host = remote_host(url).to_ascii_lowercase();
+    if host == "github.com" {
+        return true;
+    }
+    let is_ssh = url
+        .split_once("://")
+        .is_none_or(|(scheme, _)| scheme == "ssh");
+    // An alias has no dot of its own; `github-mirror.example.org` is another server.
+    let label = host.strip_prefix("github").map(|rest| {
+        rest.strip_prefix(".com")
+            .unwrap_or(rest)
+            .strip_prefix('-')
+            .unwrap_or(".")
+    });
+    is_ssh && label.is_some_and(|label| !label.is_empty() && !label.contains('.'))
+}
+
+/// The owner in a github.com address, in lower case; `None` for any other address.
+fn github_owner(url: &str) -> Option<String> {
+    if !is_github_url(url) {
+        return None;
+    }
+    let path = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/')?.1,
+        None => url.split_once(':')?.1,
+    };
+    let owner = path.trim_start_matches('/').split('/').next()?;
+    (!owner.is_empty()).then(|| owner.to_ascii_lowercase())
+}
+
+/// The settings in a git `config` file under `[<section> "<name>"]`, as (name, key in lower case,
+/// value).
+fn named_settings<'a>(
+    config: &'a str,
+    section: &'a str,
+) -> impl Iterator<Item = (&'a str, String, &'a str)> {
+    let mut name = None;
+    config.lines().map(str::trim).filter_map(move |line| {
+        if let Some(header) = line.strip_prefix('[') {
+            name = header
+                .strip_prefix(section)
+                .and_then(|rest| rest.trim().strip_prefix('"')?.strip_suffix("\"]"));
+            return None;
+        }
+        let name = name.filter(|_| !line.starts_with(['#', ';']))?;
+        let (key, value) = line.split_once('=')?;
+        let value = value.trim().trim_matches('"');
+        Some((name, key.trim().to_ascii_lowercase(), value))
+    })
+}
+
 /// Whether a git `config` file has a remote whose URL is on github.com.
 pub fn remotes_include_github(config: &str) -> bool {
-    let mut in_remote = false;
-    for line in config.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_remote = line.starts_with("[remote ");
-        } else if in_remote && !line.starts_with(['#', ';']) {
-            let is_github_url = line.split_once('=').is_some_and(|(key, value)| {
-                key.trim().eq_ignore_ascii_case("url")
-                    && remote_host(value.trim().trim_matches('"'))
-                        .eq_ignore_ascii_case("github.com")
-            });
-            if is_github_url {
-                return true;
-            }
+    named_settings(config, "remote").any(|(_, key, value)| key == "url" && is_github_url(value))
+}
+
+/// Whose repositories a git `config` file works with: what tells a pull request from the user's own
+/// fork, or one they checked out, from a stranger's whose branch happens to have the same name.
+#[derive(Debug, Clone, Default)]
+pub struct GithubRemotes {
+    /// The owners in the remotes' github.com addresses, in lower case.
+    owners: BTreeSet<String>,
+    /// What each branch's own section names: a remote or its address, and the ref it follows.
+    /// `gh pr checkout` writes the fork's address there, or `refs/pull/<number>/head`.
+    branches: BTreeMap<String, Vec<String>>,
+}
+
+impl GithubRemotes {
+    pub fn from_config(config: &str) -> Self {
+        let owners = named_settings(config, "remote")
+            .filter(|(_, key, _)| key == "url" || key == "pushurl")
+            .filter_map(|(_, _, url)| github_owner(url))
+            .collect();
+        let mut branches: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (branch, _, value) in named_settings(config, "branch")
+            .filter(|(_, key, _)| ["remote", "pushremote", "merge"].contains(&key.as_str()))
+        {
+            let named = branches.entry(branch.to_string()).or_default();
+            named.push(value.to_string());
         }
+        Self { owners, branches }
     }
-    false
+
+    /// The remotes of the repository `dir` is in, read without running git.
+    pub fn of(dir: &Path) -> Self {
+        git_dir_of(dir)
+            .and_then(|git_dir| fs::read_to_string(config_path_of(&git_dir)).ok())
+            .map(|config| Self::from_config(&config))
+            .unwrap_or_default()
+    }
+
+    /// Whether pull request `number`, whose head is `branch` in `owner`'s fork, is one the user
+    /// works on here.
+    pub fn include_fork(&self, owner: &str, branch: &str, number: u64) -> bool {
+        let owner = owner.to_ascii_lowercase();
+        let checked_out = format!("refs/pull/{number}/head");
+        self.owners.contains(&owner)
+            || self.branches.get(branch).is_some_and(|named| {
+                named.iter().any(|value| {
+                    *value == checked_out || github_owner(value).as_ref() == Some(&owner)
+                })
+            })
+    }
 }
 
 /// The `config` file of the repository whose `.git` directory is `git_dir`: a

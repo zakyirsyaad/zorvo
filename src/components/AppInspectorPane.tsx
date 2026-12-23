@@ -175,6 +175,7 @@ export function AppInspectorPane({
           rootPath={filesFolder.path}
           rootName={filesFolder.name}
           changes={inspector.changes.changes}
+          changesFailed={inspector.changes.hasFailed}
           version={inspector.changes.version}
           onReload={inspector.changes.reload}
           drafts={inspector.commitDrafts}

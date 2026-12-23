@@ -6,6 +6,8 @@ import { useLatest } from './useLatest';
 export interface SessionChanges {
   /** The uncommitted changes, or null before the first answer (or outside a repository). */
   changes: FileChange[] | null;
+  /** `changes` is null because the read failed, not because it is under way. */
+  hasFailed: boolean;
   /** Goes up with every list read, so what shows a file's diff knows to read it again. */
   version: number;
   reload: () => void;
@@ -23,6 +25,7 @@ export function useSessionChanges(
   onError: (message: string) => void,
 ): SessionChanges {
   const [state, setState] = useState<{ path: string; changes: FileChange[]; version: number } | null>(null);
+  const [failedPath, setFailedPath] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
   const onErrorRef = useLatest(onError);
   const reload = useCallback(() => setReloads((n) => n + 1), []);
@@ -39,9 +42,12 @@ export function useSessionChanges(
         .then((changes) => {
           if (isCancelled || read !== latestRead || !Array.isArray(changes)) return;
           setState((prev) => ({ path, changes, version: (prev?.version ?? 0) + 1 }));
+          setFailedPath(null);
         })
         .catch((error) => {
-          if (isCancelled || hasReported) return;
+          if (isCancelled) return;
+          if (read === latestRead) setFailedPath(path);
+          if (hasReported) return;
           hasReported = true;
           onErrorRef.current(`Could not read the changes in ${path}: ${String(error)}`);
         });
@@ -56,5 +62,10 @@ export function useSessionChanges(
 
   // Never show one folder's changes under another while it loads.
   const isCurrent = isRepository && state !== null && state.path === path;
-  return { changes: isCurrent ? state.changes : null, version: isCurrent ? state.version : 0, reload };
+  return {
+    changes: isCurrent ? state.changes : null,
+    hasFailed: isRepository && !isCurrent && failedPath !== null && failedPath === path,
+    version: isCurrent ? state.version : 0,
+    reload,
+  };
 }

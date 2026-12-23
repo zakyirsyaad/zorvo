@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight, Maximize2, RefreshCw, Undo2 } from "lucide-react";
 import { formatLineCount, type DiffTargets, type FileStat } from "../../lib/diff-stats";
-import { commitPathsOf, type ChangeKind, type CommitDraft, type FileChange } from "../../lib/git-changes";
+import { CHANGES_NOT_READ, commitPathsOf, type ChangeKind, type CommitDraft, type FileChange } from "../../lib/git-changes";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { FileDiff } from "./FileDiff";
@@ -20,6 +20,8 @@ export interface ChangesPanelProps {
   rootName: string;
   /** null while the first list is read. */
   changes: FileChange[] | null;
+  /** There is no list because the read failed; the notice that came with it says why. */
+  changesFailed?: boolean;
   /** Goes up with every list read; open diffs read again then. */
   version: number;
   onReload: () => void;
@@ -202,6 +204,7 @@ export function ChangesPanel({
   rootPath,
   rootName,
   changes,
+  changesFailed = false,
   version,
   onReload,
   drafts,
@@ -338,11 +341,18 @@ export function ChangesPanel({
         <div className="flex items-center gap-2">
           <p className={changes !== null && list.length > 0 ? "font-semibold text-fg" : "text-fg-subtle"}>
             {changes === null
-              ? "Reading the changes…"
+              ? changesFailed
+                ? CHANGES_NOT_READ
+                : "Reading the changes…"
               : list.length === 0
                 ? "No uncommitted changes."
                 : `${list.length} ${list.length === 1 ? "file" : "files"} changed`}
           </p>
+          {changes === null && changesFailed && (
+            <Button size="row" onClick={onReload}>
+              Try again
+            </Button>
+          )}
           {diffStats && <LineCounts added={diffStats.added} removed={diffStats.removed} />}
           <span className="flex-1" />
           {diffStats && (diffStats.added > 0 || diffStats.removed > 0) && onOpenDiff && (

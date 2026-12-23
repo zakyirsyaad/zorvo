@@ -3,12 +3,14 @@ import { DiffFileList } from "./DiffFileList";
 import { DiffFileSection, diffSectionId } from "./DiffFileSection";
 import { DiffViewHeader } from "./DiffViewHeader";
 import { ReviewCommentsBar } from "./ReviewCommentsBar";
+import { Button } from "../ui/Button";
 import { useDiffTargets, useTargetStats } from "../../hooks/useDiffStats";
 import { useElementHeight } from "../../hooks/useElementHeight";
 import { DIFF_NOT_LOADED, useFileReviews } from "../../hooks/useFileReviews";
 import type { ReviewComments } from "../../hooks/useReviewComments";
 import type { AddReview } from "../../hooks/useReviewWiring";
 import { defaultTarget, targetOptions, type DiffTargetId } from "../../lib/diff-stats";
+import { CHANGES_NOT_READ } from "../../lib/git-changes";
 
 /** The floating comments bar sits this far above the diff's bottom, and the last line stays this far above the bar. */
 const BAR_OFFSET_PX = 16;
@@ -209,7 +211,14 @@ export function DiffView({
           // 80px covers the bar's one row; a bar that lists comments is taller, and the room follows it.
           style={barHeight > 0 && roomUnderDiff > MIN_ROOM_UNDER_DIFF_PX ? { paddingBottom: roomUnderDiff } : undefined}
         >
-        {stats === null ? (
+        {stats === null && hasListFailed ? (
+          <div className="flex items-center gap-2 px-4 py-3">
+            <p className="text-fg-subtle">{CHANGES_NOT_READ}</p>
+            <Button size="row" onClick={refresh}>
+              Try again
+            </Button>
+          </div>
+        ) : stats === null ? (
           <p className="px-4 py-3 text-fg-subtle">Reading the changes…</p>
         ) : stats.length === 0 ? (
           <p className="px-4 py-3 text-fg-subtle">{noChanges}</p>

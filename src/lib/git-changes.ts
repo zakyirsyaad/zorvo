@@ -1,3 +1,6 @@
+/** Shown in place of a list of changes that git could not give. */
+export const CHANGES_NOT_READ = 'The changes could not be read.';
+
 /** How a file differs from the last commit, as the backend's `ChangeKind`. */
 export type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked';
 

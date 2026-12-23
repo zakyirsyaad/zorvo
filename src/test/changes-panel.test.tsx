@@ -228,6 +228,15 @@ describe("ChangesPanel", () => {
     });
   });
 
+  it("says when the changes could not be read, and reads them again", () => {
+    const props = renderPanel({ changes: null, changesFailed: true });
+
+    expect(screen.queryByText("Reading the changes…")).toBeNull();
+    expect(screen.getByText("The changes could not be read.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(props.onReload).toHaveBeenCalledTimes(1);
+  });
+
   it("says when there is nothing to commit, without a commit box", () => {
     renderPanel({ changes: [] });
 

@@ -100,12 +100,51 @@ describe("FileViewer — more previews", () => {
     expect(screen.getByRole("region", { name: "Contents of data.json" })).toBeInTheDocument();
   });
 
-  it("says a broken JSON file cannot be read, and keeps Raw a click away", async () => {
-    fileResult = () => Promise.resolve({ kind: "text", text: "{ nope", size: 6 });
-    await renderViewer({ relativePath: "broken.json" });
+  it("shows the lines of a JSON file it cannot read, with a note in place of the tree", async () => {
+    fileResult = () => Promise.resolve({ kind: "text", text: '{\n  // Strict, please.\n  "strict": true,\n}\n', size: 44 });
+    await renderViewer({ relativePath: "tsconfig.json" });
 
-    expect(screen.getByRole("alert")).toHaveTextContent(/could not be read/);
-    expect(screen.getByRole("button", { name: "Raw" })).toBeInTheDocument();
+    const code = screen.getByRole("region", { name: "Contents of tsconfig.json" });
+    expect(within(code).getByText("// Strict, please.")).toBeInTheDocument();
+    expect(screen.getByText(/^Shown as text, since this JSON could not be read: /)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Raw" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Raw" }));
+    expect(screen.queryByText(/^Shown as text/)).toBeNull();
+  });
+
+  it("brings the tree back once the file can be read again", async () => {
+    fileResult = () => Promise.resolve({ kind: "text", text: "{ nope", size: 6 });
+    const { props, rerender } = await renderViewer({ relativePath: "data.json" });
+    expect(screen.queryByText('"Zorvo"')).toBeNull();
+
+    fileResult = () => Promise.resolve({ kind: "text", text: '{"name":"Zorvo"}', size: 16 });
+    await act(async () => rerender(<FileViewer {...props} version={1} />));
+
+    expect(screen.getByText('"Zorvo"')).toBeInTheDocument();
+    expect(screen.queryByText(/^Shown as text/)).toBeNull();
+  });
+
+  it("shows every document of a YAML file", async () => {
+    fileResult = () => Promise.resolve({ kind: "text", text: "kind: Service\n---\nkind: Deployment\n", size: 36 });
+    await renderViewer({ relativePath: "app.yaml" });
+
+    expect(screen.getByText('"Service"')).toBeInTheDocument();
+    expect(screen.getByText("---")).toBeInTheDocument();
+    expect(screen.getByText('"Deployment"')).toBeInTheDocument();
+  });
+
+  it.each([
+    ["ids.json", '{"id":1234567890123456789,"small":12}'],
+    ["ids.yaml", "id: 1234567890123456789\nsmall: 12\n"],
+  ])("shows the large number in %s as the file writes it", async (relativePath, text) => {
+    fileResult = () => Promise.resolve({ kind: "text", text, size: text.length });
+    await renderViewer({ relativePath });
+
+    expect(screen.getByText("1234567890123456789")).toBeInTheDocument();
+    expect(screen.getByText("12")).toBeInTheDocument();
   });
 
   it("shows a YAML file as a tree", async () => {

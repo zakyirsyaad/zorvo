@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode } from "react";
 
 /** The most nodes drawn: a big JSON stays responsive, and the rest says so. */
 const MAX_NODES = 2_000;
@@ -12,7 +12,7 @@ const isContainer = (value: unknown): value is object => typeof value === "objec
 const LEAF_STYLE = (value: unknown): string => {
   if (value === null) return "text-fg-subtle";
   if (typeof value === "string") return "text-status-running";
-  if (typeof value === "number") return "text-status-attention";
+  if (typeof value === "number" || typeof value === "bigint") return "text-status-attention";
   if (typeof value === "boolean") return "text-status-merged";
   return "text-fg-secondary";
 };
@@ -106,13 +106,22 @@ function ValueNode({
 }
 
 /**
- * A parsed JSON or YAML value as a foldable tree: the first level open, the rest a click away. Memoized like
- * `FileLines`: the window re-renders on every streamed frame.
+ * The parsed values of a JSON or YAML file, one per document, as foldable trees: the first level open, the rest a
+ * click away. Memoized like `FileLines`: the window re-renders on every streamed frame.
  */
-export const JsonTree = memo(function JsonTree({ value }: { value: unknown }) {
+export const JsonTree = memo(function JsonTree({ documents }: { documents: readonly unknown[] }) {
+  const shown = documents.slice(0, MAX_NODES);
+  // One budget for the whole file, however many documents share it.
+  const budget: Budget = { left: MAX_NODES - shown.length };
   return (
     <div className="px-4 py-3 font-mono text-ui-sm text-fg-secondary select-text">
-      <ValueNode value={value} depth={0} budget={{ left: MAX_NODES - 1 }} />
+      {shown.map((value, index) => (
+        <Fragment key={index}>
+          {index > 0 && <p className="py-1 text-fg-subtle">---</p>}
+          <ValueNode value={value} depth={0} budget={budget} />
+        </Fragment>
+      ))}
+      {documents.length > shown.length && <p className="py-0.5 text-fg-subtle">… more documents are not shown.</p>}
     </div>
   );
 });

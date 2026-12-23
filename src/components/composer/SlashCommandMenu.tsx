@@ -5,6 +5,8 @@ import type { SlashCommand } from "../../types";
 export interface SlashCommandMenuProps {
   commands: SlashCommand[];
   highlighted: number;
+  /** Starts the ids of the list and its rows, which the prompt names for a screen reader. */
+  listId: string;
   onPick: (command: SlashCommand) => void;
   /** Whose commands these are, for the header. */
   agentName?: string;
@@ -15,8 +17,12 @@ export interface SlashCommandMenuProps {
 /** Where the `/` and `@` lists open against the composer's card. */
 export const PROMPT_LIST_SIDES = { top: "bottom-full mb-2 origin-bottom", bottom: "top-full mt-2 origin-top" } as const;
 
+export const commandListId = (listId: string) => `${listId}-commands`;
+/** A row's id, by its place among the rows the arrow keys reach. */
+export const promptOptionId = (listId: string, index: number) => `${listId}-option-${index}`;
+
 /** The agent's commands matching what follows the `/`, above the prompt (under the card in a draft). */
-export function SlashCommandMenu({ commands, highlighted, onPick, agentName, side = "top" }: SlashCommandMenuProps) {
+export function SlashCommandMenu({ commands, highlighted, listId, onPick, agentName, side = "top" }: SlashCommandMenuProps) {
   const highlightedRef = useRef<HTMLLIElement>(null);
 
   useEffect(() => {
@@ -28,10 +34,11 @@ export function SlashCommandMenu({ commands, highlighted, onPick, agentName, sid
       <p className="px-2 pb-1.5 pt-1 text-caption font-medium text-fg-muted">
         {agentName ? `Commands from ${agentName}` : "Commands"}
       </p>
-      <ul role="listbox" aria-label="Slash commands" className="max-h-64 overflow-y-auto overscroll-contain">
+      <ul id={commandListId(listId)} role="listbox" aria-label="Slash commands" className="max-h-64 overflow-y-auto overscroll-contain">
         {commands.map((command, index) => (
           <li
             key={command.name}
+            id={promptOptionId(listId, index)}
             ref={index === highlighted ? highlightedRef : undefined}
             role="option"
             aria-selected={index === highlighted}

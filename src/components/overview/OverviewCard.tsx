@@ -102,11 +102,26 @@ function Label({ name, detail, isMono = false }: { name: string; detail?: ReactN
   );
 }
 
-/** A section with a heading and, past `SECTION_CAP` rows, "Show N more". */
-function Section({ id, title, count, children, aside }: { id: string; title: string; count?: number; children: ReactNode[]; aside?: ReactNode }) {
+/** The first `SECTION_CAP` rows, and "Show N more" for the rest. */
+function CappedRows({ rows }: { rows: ReactNode[] }) {
   const [isAll, setIsAll] = useState(false);
-  const shown = isAll ? children : children.slice(0, SECTION_CAP);
-  const hidden = children.length - shown.length;
+  const shown = isAll ? rows : rows.slice(0, SECTION_CAP);
+  const hidden = rows.length - shown.length;
+  return (
+    <>
+      {shown}
+      {hidden > 0 && (
+        <button type="button" onClick={() => setIsAll(true)} className={`${ROW} min-h-7 text-ui-sm text-fg-muted`}>
+          <ChevronDown aria-hidden="true" className={ICON} />
+          {`Show ${hidden} more`}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** A section with a heading and its rows, capped; `footer` stays in sight under them. */
+function Section({ id, title, count, children, aside, footer }: { id: string; title: string; count?: number; children: ReactNode[]; aside?: ReactNode; footer?: ReactNode }) {
   return (
     <section aria-labelledby={id} className="flex flex-col border-t border-border px-2 py-2.5 first:border-t-0">
       <div className="flex items-center justify-between">
@@ -116,13 +131,8 @@ function Section({ id, title, count, children, aside }: { id: string; title: str
         </h2>
         {aside}
       </div>
-      {shown}
-      {hidden > 0 && (
-        <button type="button" onClick={() => setIsAll(true)} className={`${ROW} min-h-7 text-ui-sm text-fg-muted`}>
-          <ChevronDown aria-hidden="true" className={ICON} />
-          {`Show ${hidden} more`}
-        </button>
-      )}
+      <CappedRows rows={children} />
+      {footer}
     </section>
   );
 }
@@ -283,41 +293,41 @@ function RunningSection({
   const [isFinishedOpen, setIsFinishedOpen] = useState(false);
   const { tasks, finished } = overview;
   if (tasks.length === 0 && finished.length === 0) return null;
+  const rowOf = (task: OverviewTask) => (
+    <TaskRowOf key={task.key} task={task} onOpen={onOpenTask} onCancelTask={onCancelTask} />
+  );
   // With nothing at work or failed, the finished ones are the section.
   if (tasks.length === 0) {
     return (
       <Section id="overview-finished" title="Finished" count={finished.length}>
-        {finished.map((task) => (
-          <TaskRowOf key={task.key} task={task} onOpen={onOpenTask} onCancelTask={onCancelTask} />
-        ))}
+        {finished.map(rowOf)}
       </Section>
     );
   }
-  const rows = tasks.map((task) => (
-    <TaskRowOf key={task.key} task={task} onOpen={onOpenTask} onCancelTask={onCancelTask} />
-  ));
-  if (finished.length > 0) {
-    rows.push(
-      <button
-        key="finished"
-        type="button"
-        aria-expanded={isFinishedOpen}
-        onClick={() => setIsFinishedOpen((open) => !open)}
-        className={`${ROW} min-h-7 text-ui-sm text-fg-muted`}
-      >
-        {isFinishedOpen ? <ChevronDown aria-hidden="true" className={ICON} /> : <ChevronRight aria-hidden="true" className={ICON} />}
-        {`${finished.length} finished`}
-      </button>,
-      ...(isFinishedOpen
-        ? finished.map((task) => (
-            <TaskRowOf key={task.key} task={task} onOpen={onOpenTask} onCancelTask={onCancelTask} />
-          ))
-        : []),
-    );
-  }
+  const isAtWork = overview.runningCount > 0;
   return (
-    <Section id="overview-running" title="Running" count={overview.runningCount}>
-      {rows}
+    <Section
+      id="overview-running"
+      title={isAtWork ? "Running" : "Failed"}
+      count={isAtWork ? overview.runningCount : tasks.length}
+      footer={
+        finished.length > 0 && (
+          <>
+            <button
+              type="button"
+              aria-expanded={isFinishedOpen}
+              onClick={() => setIsFinishedOpen((open) => !open)}
+              className={`${ROW} min-h-7 text-ui-sm text-fg-muted`}
+            >
+              {isFinishedOpen ? <ChevronDown aria-hidden="true" className={ICON} /> : <ChevronRight aria-hidden="true" className={ICON} />}
+              {`${finished.length} finished`}
+            </button>
+            {isFinishedOpen && <CappedRows rows={finished.map(rowOf)} />}
+          </>
+        )
+      }
+    >
+      {tasks.map(rowOf)}
     </Section>
   );
 }

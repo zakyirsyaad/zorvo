@@ -105,6 +105,7 @@ describe("the slash and mention menus", () => {
   it("stacks a command over its description", () => {
     render(
       <SlashCommandMenu
+        listId="list"
         commands={[{ name: "review", description: "Review the changes on this branch" }]}
         highlighted={0}
         onPick={() => {}}
@@ -121,6 +122,7 @@ describe("the slash and mention menus", () => {
   it("reads a command that is not highlighted in fg-secondary", () => {
     render(
       <SlashCommandMenu
+        listId="list"
         commands={[{ name: "review", description: "Review" }, { name: "plan", description: "Plan" }]}
         highlighted={0}
         onPick={() => {}}
@@ -134,6 +136,7 @@ describe("the slash and mention menus", () => {
   it("gives a file its icon, and its folder in subtle mono", () => {
     render(
       <MentionMenu
+        listId="list"
         files={["src/components/sidebar/SessionList.tsx"]}
         highlighted={0}
         onPick={() => {}}

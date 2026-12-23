@@ -18,6 +18,11 @@ describe("replyQuote", () => {
     expect(replyQuote("\nif (a) {\n  b();\n}\n", true)).toBe("> ```\n> if (a) {\n>   b();\n> }\n> ```\n\n");
   });
 
+  it("fences code that holds a fence with a longer one", () => {
+    expect(replyQuote("a\n```\nb\n```\nc", true)).toBe("> ````\n> a\n> ```\n> b\n> ```\n> c\n> ````\n\n");
+    expect(replyQuote("a `b` c", true)).toBe("> ```\n> a `b` c\n> ```\n\n");
+  });
+
   it("cuts a long selection and says so", () => {
     const quote = replyQuote("x".repeat(MAX_QUOTE_CHARS + 10), false);
     expect(quote).toBe(`> ${"x".repeat(MAX_QUOTE_CHARS)}…\n\n`);

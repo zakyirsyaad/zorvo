@@ -1606,6 +1606,39 @@ describe("After Send", () => {
   });
 });
 
+describe("While another agent is picked to continue with", () => {
+  it("holds Send, with the reason, once this session's comments are in the message", async () => {
+    const kimi = makeProfile({ id: "kimi", name: "Kimi CLI", detected: true });
+    const profiles = [...fakeProfiles, kimi];
+    (fakeStore().state.settings as Partial<Settings>).enabledAgents = profiles.map((agent) => agent.id);
+    seedTranscript();
+    const spy = seed([alpha()], { profiles });
+    await renderApp();
+    await press("Agent: Claude Code");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitemradio", { name: /Kimi CLI/ }));
+    });
+    await openDiff();
+    typeInPrompt("A long message I typed.");
+    await addAll();
+    const held = prompt().value;
+
+    const sendToKimi = screen.getByRole("button", { name: "Send to Kimi CLI in a new session" });
+    expect(sendToKimi).toBeDisabled();
+    expect(sendToKimi).toHaveAccessibleDescription("Send or clear the review comments first.");
+    await act(async () => {
+      fireEvent.keyDown(prompt(), { key: "Enter" });
+    });
+
+    expect(prompt().value).toBe(held);
+    expect(startedSessions(spy)).toHaveLength(0);
+
+    // Back on the session's own agent, the same message can go.
+    await press("Keep Claude Code");
+    expect(sendButton()).toBeEnabled();
+  });
+});
+
 describe("When Add cannot work", () => {
   it("add is disabled with a reason when the agent was removed", async () => {
     const removed = makeProfile({ id: "gemini", name: "Gemini CLI", detected: true });

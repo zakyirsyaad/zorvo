@@ -18,6 +18,21 @@ describe("MarkdownRenderer", () => {
     expect(within(table).getByRole("cell", { name: "pass" })).toBeDefined();
   });
 
+  it("numbers a list from the number it was written with", () => {
+    render(<MarkdownRenderer content={"3. third\n4. fourth"} />);
+    expect((screen.getByRole("list") as HTMLOListElement).start).toBe(3);
+  });
+
+  it("numbers the steps of a long reply 1, 2, 3 when blank lines stand between them", () => {
+    const lead = "word ".repeat(100).trim();
+    render(<MarkdownRenderer content={`${lead}\n\n1. first\n\n2. second\n\n3. third\n\nAn aside.\n\n4. fourth`} />);
+    const lists = screen.getAllByRole("list") as HTMLOListElement[];
+    expect(lists.map((list) => [list.start, list.children.length])).toEqual([
+      [1, 3],
+      [4, 1],
+    ]);
+  });
+
   it("sizes a table to its content and scrolls it, instead of squeezing its columns", () => {
     render(
       <MarkdownRenderer

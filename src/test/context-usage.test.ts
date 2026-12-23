@@ -92,12 +92,23 @@ describe("zorvoFills", () => {
     expect(rows.every((r) => r.isEstimate)).toBe(true);
   });
 
-  it("leaves out instruction files when there are none, and never goes below zero", () => {
+  it("leaves out instruction files when there are none, and never says messages use more than is used", () => {
     const rows = zorvoFills(100, 4_000, []);
     expect(rows.map((r) => [r.label, r.tokens])).toEqual([
-      ["Messages", 1000],
+      ["Messages", 100],
       ["Everything else", 0],
     ]);
+  });
+
+  it("caps messages at what the instruction files leave of the total", () => {
+    const rows = zorvoFills(1_000, 40_000, [{ path: "CLAUDE.md", bytes: 1_200 }]);
+    expect(rows.map((r) => [r.label, r.tokens])).toEqual([
+      ["Messages", 700],
+      ["Instruction files", 300],
+      ["Everything else", 0],
+    ]);
+    // More instruction files than the agent says it uses: nothing goes below zero.
+    expect(zorvoFills(100, 4_000, [{ path: "CLAUDE.md", bytes: 1_200 }])[0].tokens).toBe(0);
   });
 });
 
@@ -126,6 +137,25 @@ describe("transcriptChars", () => {
       },
     ] as unknown as ChatMessage[];
     expect(transcriptChars(messages)).toBe(4 + 2 + 3 + 2 + 5);
+  });
+
+  it("counts from the last finished compaction on, with the summary it kept", () => {
+    const said = (content: string) => ({ id: content, role: "agent", content, timestamp: 0 });
+    const divider = (compaction: Record<string, unknown>) => ({
+      id: "c",
+      role: "agent",
+      content: "",
+      timestamp: 0,
+      compaction: { messageId: "m", ...compaction },
+    });
+    const chars = (messages: unknown[]) => transcriptChars(messages as ChatMessage[]);
+
+    expect(chars([said("before"), divider({ status: "completed", summary: "kept" }), said("on")])).toBe(4 + 2);
+    // Saved before statuses were read: a divider then stood only for a finished compaction.
+    expect(chars([said("before"), divider({}), said("on")])).toBe(2);
+    for (const status of ["in_progress", "failed", "cancelled"]) {
+      expect(chars([said("before"), divider({ status }), said("on")]), status).toBe(6 + 2);
+    }
   });
 });
 

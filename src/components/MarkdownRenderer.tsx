@@ -194,8 +194,8 @@ const COMPONENTS: Components = {
   h4: ({ children }) => <h4 className="text-sm font-semibold text-fg-secondary [overflow-wrap:anywhere]">{children}</h4>,
   p: ({ children }) => <p className="text-body leading-6 text-fg-secondary break-words [overflow-wrap:anywhere]">{children}</p>,
   ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5 text-body leading-6 text-fg-secondary [overflow-wrap:anywhere]">{children}</ul>,
-  ol: ({ children }) => (
-    <ol className="my-2 list-decimal space-y-1 pl-5 text-body leading-6 text-fg-secondary [overflow-wrap:anywhere]">{children}</ol>
+  ol: ({ children, start }) => (
+    <ol start={start} className="my-2 list-decimal space-y-1 pl-5 text-body leading-6 text-fg-secondary [overflow-wrap:anywhere]">{children}</ol>
   ),
   strong: ({ children }) => <strong className="font-semibold text-fg">{children}</strong>,
   blockquote: ({ children }) => (

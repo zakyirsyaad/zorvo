@@ -175,6 +175,31 @@ describe("isNewsUpdate", () => {
   });
 });
 
+describe("isNewsUpdate for ACP v2", () => {
+  const block = { type: "text", text: "Fixed." };
+
+  it("counts whole messages, reasoning, plans and streamed tool output", () => {
+    for (const update of [
+      { sessionUpdate: "agent_message", messageId: "m", content: [block] },
+      { sessionUpdate: "agent_thought", messageId: "m", content: [{ type: "image" }, block] },
+      { sessionUpdate: "plan_update", planId: "p", plan: { type: "items", entries: [] } },
+      { sessionUpdate: "tool_call_content_chunk", toolCallId: "t", content: { type: "content", content: block } },
+    ]) {
+      expect(isNewsUpdate(update), update.sessionUpdate).toBe(true);
+    }
+  });
+
+  it("does not count a message that carries no text", () => {
+    expect(isNewsUpdate({ sessionUpdate: "agent_message", messageId: "m" })).toBe(false);
+    expect(isNewsUpdate({ sessionUpdate: "agent_message", messageId: "m", content: [] })).toBe(false);
+    expect(isNewsUpdate({ sessionUpdate: "agent_thought", messageId: "m", content: [{ type: "text", text: " " }] })).toBe(false);
+  });
+
+  it("does not take a terminal's output for a request that went through: it may run in the background", () => {
+    expect(isNewsUpdate({ sessionUpdate: "terminal_output_chunk", terminalId: "t", data: "b2s=" })).toBe(false);
+  });
+});
+
 describe("stallNoticeText", () => {
   it("ends the agent's error with a full stop when it has none", () => {
     expect(
@@ -324,6 +349,35 @@ describe("activityKeyOf", () => {
     expect(activityKeyOf(moreThinking)).not.toBe(activityKeyOf(start));
     expect(activityKeyOf(moreStepText)).not.toBe(activityKeyOf(start));
     expect(activityKeyOf(addedToolStep)).not.toBe(activityKeyOf(start));
+  });
+});
+
+describe("activityKeyOf while a tool prints", () => {
+  const running = (text: string) => [
+    agentReply({ tools: [{ id: "t", name: "pnpm test", kind: "execute", status: "running", details: [{ kind: "text", text }] }] }),
+  ];
+  const terminal = (output: string): ChatMessage => ({
+    id: "term",
+    role: "agent",
+    content: "",
+    timestamp: 2,
+    isComplete: true,
+    terminal: { terminalId: "x", output },
+  });
+  const user: ChatMessage = { id: "u", role: "user", content: "go", timestamp: 1 };
+
+  it("changes when the tool's output grows", () => {
+    expect(activityKeyOf(running("one\n"))).toBe(activityKeyOf(running("one\n")));
+    expect(activityKeyOf(running("one\ntwo\n"))).not.toBe(activityKeyOf(running("one\n")));
+  });
+
+  it("changes when output already cut to its limit moves on", () => {
+    expect(activityKeyOf(running(`${"x".repeat(100)}line 8\n`))).not.toBe(activityKeyOf(running(`${"x".repeat(100)}line 9\n`)));
+  });
+
+  it("changes when an ACP v2 terminal of this turn prints, not one of an earlier turn", () => {
+    expect(activityKeyOf([user, agentReply(), terminal("b25l")])).not.toBe(activityKeyOf([user, agentReply(), terminal("dHdv")]));
+    expect(activityKeyOf([terminal("b25l"), user, agentReply()])).toBe(activityKeyOf([terminal("dHdv"), user, agentReply()]));
   });
 });
 

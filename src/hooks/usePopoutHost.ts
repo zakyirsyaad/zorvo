@@ -12,6 +12,7 @@ import {
   type PopoutActionPayload,
   type PopoutReadyPayload,
   type SessionLiveStatus,
+  type SessionSnapshotPayload,
   IDLE_STATUS,
   buildSessionSnapshot,
   changedSince,
@@ -84,6 +85,17 @@ export function usePopoutHost({
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   // Settles once a popout's request would be heard.
   const listeningRef = useRef<Promise<unknown>>(Promise.resolve());
+  // Settles once the last snapshot has reached the popouts.
+  const sendingRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  /**
+   * Sends snapshots one after another. Tauri runs each `emit` as a task of its own, so a small update
+   * could overtake the whole conversation it builds on, which would then put the old messages back.
+   */
+  const send = useCallback((payload: SessionSnapshotPayload) => {
+    const snapshot = wellFormed(payload);
+    sendingRef.current = sendingRef.current.then(() => emit(SESSION_SNAPSHOT_EVENT, snapshot)).catch(() => {});
+  }, []);
 
   const snapshotNow = useCallback(
     (sessionId: string) => {
@@ -104,9 +116,9 @@ export function usePopoutHost({
     (sessionId: string) => {
       const { payload, state } = snapshotNow(sessionId);
       poppedOutRef.current.set(sessionId, { ...state, sentAt: -Infinity });
-      emit(SESSION_SNAPSHOT_EVENT, wellFormed(payload)).catch(() => {});
+      send(payload);
     },
-    [snapshotNow],
+    [snapshotNow, send],
   );
 
   /** Sends an open popout what changed, now or once the interval has passed. */
@@ -122,7 +134,7 @@ export function usePopoutHost({
         const wait = last.sentAt + SNAPSHOT_INTERVAL_MS - now;
         if (wait <= 0) {
           poppedOutRef.current.set(sessionId, { ...state, sentAt: now });
-          emit(SESSION_SNAPSHOT_EVENT, wellFormed(changedSince(payload, last.messages ?? []))).catch(() => {});
+          send(changedSince(payload, last.messages ?? []));
         } else if (!timers.has(sessionId)) {
           const runLater = () => {
             timers.delete(sessionId);
@@ -133,7 +145,7 @@ export function usePopoutHost({
       };
       run();
     },
-    [snapshotNow],
+    [snapshotNow, send],
   );
 
   useEffect(() => {

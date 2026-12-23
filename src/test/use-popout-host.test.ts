@@ -5,6 +5,8 @@ import type { ChatMessage, Session } from "../types";
 type Listener = (event: { payload: unknown }) => void;
 const listeners = new Map<string, Listener>();
 const emitted: { event: string; payload: unknown }[] = [];
+/** Set by a test that decides when an event has reached the windows; otherwise each does at once. */
+let landing: (() => Promise<void>) | undefined;
 
 vi.mock("@tauri-apps/api/event", () => ({
   listen: (event: string, cb: Listener) => {
@@ -13,7 +15,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
   emit: (event: string, payload: unknown) => {
     emitted.push({ event, payload });
-    return Promise.resolve();
+    return landing?.() ?? Promise.resolve();
   },
 }));
 
@@ -28,6 +30,7 @@ describe("usePopoutHost", () => {
   beforeEach(() => {
     emitted.length = 0;
     listeners.clear();
+    landing = undefined;
   });
   afterEach(() => vi.useRealTimers());
 
@@ -41,15 +44,15 @@ describe("usePopoutHost", () => {
     };
     const { rerender } = renderHook((p: typeof props) => usePopoutHost(p), { initialProps: props });
     await act(async () => {});
-    act(() => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    await act(async () => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
     const before = snapshotsFor("s-1").length;
 
     // A chunk every 20 ms for a second, as an agent streams.
     for (let chunk = 1; chunk <= 50; chunk += 1) {
       rerender({ ...props, transcripts: { "s-1": [{ ...message("a"), content: `chunk ${chunk}` }] } });
-      act(() => vi.advanceTimersByTime(20));
+      await act(async () => void vi.advanceTimersByTime(20));
     }
-    act(() => vi.advanceTimersByTime(200));
+    await act(async () => void vi.advanceTimersByTime(200));
 
     const sent = snapshotsFor("s-1").slice(before);
     expect(sent.length).toBeGreaterThanOrEqual(8);
@@ -57,7 +60,7 @@ describe("usePopoutHost", () => {
     expect((sent.at(-1)?.payload as { messages: ChatMessage[] }).messages[0].content).toBe("chunk 50");
 
     // Nothing changed since: nothing more goes out.
-    act(() => vi.advanceTimersByTime(1000));
+    await act(async () => void vi.advanceTimersByTime(1000));
     expect(snapshotsFor("s-1")).toHaveLength(before + sent.length);
   });
 
@@ -71,21 +74,58 @@ describe("usePopoutHost", () => {
     };
     const { rerender } = renderHook((p: typeof props) => usePopoutHost(p), { initialProps: props });
     await act(async () => {});
-    const ask = () => act(() => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    const ask = () => act(async () => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
     const last = () => snapshotsFor("s-1").at(-1)?.payload as { messages: ChatMessage[]; messageIds?: string[] };
 
-    ask();
+    await ask();
     expect(last().messages).toHaveLength(400);
     expect(last().messageIds).toBeUndefined();
 
     const grown = { ...history[399], content: "one more word" };
-    rerender({ ...props, transcripts: { "s-1": [...history.slice(0, 399), grown] } });
+    await act(async () => rerender({ ...props, transcripts: { "s-1": [...history.slice(0, 399), grown] } }));
     expect(last().messages).toEqual([grown]);
     expect(last().messageIds).toEqual(history.map((m) => m.id));
 
-    ask();
+    await ask();
     expect(last().messages).toHaveLength(400);
     expect(last().messageIds).toBeUndefined();
+  });
+
+  it("holds a change back until the snapshot before it has arrived, so the small one cannot overtake it", async () => {
+    const props = {
+      sessions: [session("s-1")],
+      transcripts: { "s-1": [message("a")] } as Record<string, ChatMessage[]>,
+      ensureLoaded: () => {},
+      onAction: () => {},
+    };
+    const { rerender } = renderHook((p: typeof props) => usePopoutHost(p), { initialProps: props });
+    await act(async () => {});
+    const arrivals: (() => void)[] = [];
+    const refusals: (() => void)[] = [];
+    landing = () =>
+      new Promise((resolve, reject) => {
+        arrivals.push(resolve);
+        refusals.push(() => reject(new Error("refused")));
+      });
+    const change = (content: string) =>
+      act(async () => rerender({ ...props, transcripts: { "s-1": [{ ...message("a"), content }] } }));
+    const contents = () =>
+      snapshotsFor("s-1").map((e) => (e.payload as { messages: ChatMessage[] }).messages[0].content);
+
+    await act(async () => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    await change("the last word");
+    expect(contents()).toEqual(["a"]);
+
+    // The popout asks again while the first answer is on its way: that answer waits for its turn too.
+    await act(async () => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    expect(contents()).toEqual(["a"]);
+
+    await act(async () => arrivals[0]());
+    expect(contents()).toEqual(["a", "the last word"]);
+
+    // One that never arrives does not hold up the next.
+    await act(async () => refusals[1]());
+    expect(contents()).toEqual(["a", "the last word", "the last word"]);
   });
 
   it("sends a message that holds half an emoji, which the event bridge would refuse", async () => {
@@ -97,7 +137,7 @@ describe("usePopoutHost", () => {
     };
     renderHook(() => usePopoutHost(props));
     await act(async () => {});
-    act(() => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    await act(async () => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
     expect((snapshotsFor("s-1").at(-1)?.payload as { messages: ChatMessage[] }).messages[0].content).toBe("cut \ufffd");
   });
 
@@ -131,21 +171,21 @@ describe("usePopoutHost", () => {
     };
     const { rerender } = renderHook((p: typeof props) => usePopoutHost(p), { initialProps: props });
     await act(async () => {});
-    act(() => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    await act(async () => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
     const afterReady = snapshotsFor("s-1").length;
 
     // Another session streams: s-1's popout gets nothing new.
-    rerender({ ...props, transcripts: { ...props.transcripts, "s-2": [message("b"), message("c")] } });
+    await act(async () => rerender({ ...props, transcripts: { ...props.transcripts, "s-2": [message("b"), message("c")] } }));
     expect(snapshotsFor("s-1")).toHaveLength(afterReady);
 
     // Its own session changes: one new snapshot.
     const changed = { ...props.transcripts, "s-1": [message("a"), message("d")] };
-    rerender({ ...props, transcripts: changed });
+    await act(async () => rerender({ ...props, transcripts: changed }));
     expect(snapshotsFor("s-1")).toHaveLength(afterReady + 1);
 
     // Closed: no more snapshots.
     act(() => listeners.get("popout-closed")?.({ payload: { sessionId: "s-1" } }));
-    rerender({ ...props, transcripts: { ...changed, "s-1": [message("e")] } });
+    await act(async () => rerender({ ...props, transcripts: { ...changed, "s-1": [message("e")] } }));
     expect(snapshotsFor("s-1")).toHaveLength(afterReady + 1);
   });
 
@@ -160,11 +200,11 @@ describe("usePopoutHost", () => {
     };
     const { rerender } = renderHook((p: typeof props) => usePopoutHost(p), { initialProps: props });
     await act(async () => {});
-    act(() => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    await act(async () => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
     const before = snapshotsFor("s-1").length;
 
     busy = true;
-    rerender({ ...props });
+    await act(async () => rerender({ ...props }));
 
     expect(snapshotsFor("s-1")).toHaveLength(before + 1);
     expect((snapshotsFor("s-1").at(-1)?.payload as { status: { isBusy: boolean } }).status.isBusy).toBe(true);
@@ -187,7 +227,7 @@ describe("usePopoutHost", () => {
     };
     renderHook(() => usePopoutHost(props));
     await act(async () => {});
-    act(() => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    await act(async () => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
     expect((snapshotsFor("s-1").at(-1)?.payload as { removedAgentName: string }).removedAgentName).toBe("Qwen Code");
 
     act(() => listeners.get("popout-action")?.({ payload: { sessionId: "s-1", action: { kind: "add-agent" } } }));

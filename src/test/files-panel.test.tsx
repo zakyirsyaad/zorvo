@@ -239,6 +239,44 @@ describe("FilesPanel — tree", () => {
   });
 });
 
+describe("FilesPanel — while an agent works", () => {
+  const panel = (version: number) => <FilesPanel rootPath={ROOT} rootName="proj" version={version} />;
+
+  async function renderAt(version: number) {
+    const view = await act(async () => render(panel(version)));
+    return { moveTo: (next: number) => act(async () => view.rerender(panel(next))) };
+  }
+
+  it("lists the files again when the version moves, so new ones show and deleted ones go", async () => {
+    const { moveTo } = await renderAt(3);
+    await clickRow("src");
+    tree = { ...TREE, "": [dir("src"), file("new.ts")], src: [file("src/added.ts")] };
+
+    await moveTo(4);
+
+    expect(visibleNames()).toEqual(["src", "added.ts", "new.ts"]);
+  });
+
+  it("lists each folder once when it opens, and not again while the version stands still", async () => {
+    const { moveTo } = await renderAt(3);
+    await moveTo(3);
+
+    expect(listCalls()).toEqual([{ root: ROOT, relative: "" }]);
+  });
+
+  it("keeps a filter's matches in a folder that is loaded and closed", async () => {
+    const { moveTo } = await renderAt(3);
+    await clickRow("src");
+    await clickRow("src");
+    await typeFilter("main");
+    expect(queryRow("main.ts")).not.toBeNull();
+
+    await moveTo(4);
+
+    expect(queryRow("main.ts")).not.toBeNull();
+  });
+});
+
 describe("FilesPanel — the file viewer", () => {
   it("opens a clicked file in the viewer instead of its app, when the viewer is wired", async () => {
     const onViewFile = vi.fn();

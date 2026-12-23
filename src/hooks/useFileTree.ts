@@ -26,7 +26,7 @@ export interface FileTree {
   isExpanded: (folder: string) => boolean;
   /** Expands a folder (loading it on first expand) or collapses it. */
   toggleFolder: (folder: string) => void;
-  /** Reloads the root and every expanded folder; other cached folders reload on expand. */
+  /** Reloads the root and every folder that is open or was loaded, since the filter searches those too. */
   refresh: () => void;
 }
 
@@ -100,14 +100,10 @@ export function useFileTree(rootPath: string): FileTree {
   const refresh = useCallback(() => {
     generationRef.current += 1;
     const generation = generationRef.current;
-    const folders = [ROOT_FOLDER, ...Object.keys(stateRef.current.expanded)];
-    // Keep what is on screen until the new listings arrive; drop the rest of
-    // the cache so collapsed folders reload when they are next expanded.
-    setState((s) => ({
-      ...s,
-      loading: {},
-      children: Object.fromEntries(folders.flatMap((f) => (s.children[f] ? [[f, s.children[f]]] : []))),
-    }));
+    const { expanded, children } = stateRef.current;
+    const folders = new Set([ROOT_FOLDER, ...Object.keys(expanded), ...Object.keys(children)]);
+    // The old listings stay on screen until the new ones arrive.
+    setState((s) => ({ ...s, loading: {} }));
     folders.forEach((folder) => loadFolder(folder, generation));
   }, [loadFolder, stateRef]);
 

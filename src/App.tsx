@@ -1476,8 +1476,10 @@ export default function App() {
     onSearchSessions: () => {
       setSidebarHidden(false);
       setTimeout(() => {
-        const btn = document.querySelector<HTMLButtonElement>('button[aria-label="Search sessions"]');
-        btn?.click();
+        // The button that opens the field, or the field itself once it is open.
+        const search = document.querySelector<HTMLElement>('[aria-label="Search sessions"]');
+        if (search instanceof HTMLInputElement) search.focus();
+        else search?.click();
       }, 0);
     },
     onToggleSidebar: () => setSidebarHidden((hidden) => !hidden),
@@ -1487,8 +1489,7 @@ export default function App() {
     onBack: canGoBack ? () => navigateTo(!activeSession ? lastViewedSessionId : navigation.back()) : undefined,
     onForward: navigation.canGoForward ? () => navigateTo(navigation.forward()) : undefined,
     onStopAgent: activeSession && isActiveSessionBusy ? () => void handleInterrupt(activeSession.id) : undefined,
-    onToggleInspector:
-      inspectorTabs.length > 0 ? () => (inspector.tab ? inspector.close() : inspector.show(inspectorTabs[0])) : undefined,
+    onToggleInspector: inspectorTabs.length > 0 ? () => inspector.toggle(inspectorTabs) : undefined,
   });
   const sessionOverview = useMemo(
     () =>

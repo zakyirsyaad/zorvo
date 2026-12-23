@@ -26,7 +26,10 @@ export function tabIds(prefix: string, id: string): { tab: string; panel: string
   return { tab: `${prefix}-tab-${id}`, panel: `${prefix}-panel-${id}` };
 }
 
-/** A tab strip: a click or Left/Right (wrapping), Home and End pick a tab and focus it. */
+/**
+ * A tab strip: a click, Return or Space picks a tab. Left/Right (wrapping), Home and End only move the focus,
+ * since showing a tab can start something (the Terminal tab its first shell) that passing over it must not.
+ */
 export function Tabs<T extends string>({ tabs, selected, onSelect, label, idPrefix, className, itemPadding }: TabsProps<T>) {
   const refs = useRef(new Map<T, HTMLButtonElement>());
 
@@ -34,14 +37,8 @@ export function Tabs<T extends string>({ tabs, selected, onSelect, label, idPref
     refs.current.get(selected)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [selected]);
 
-  const pick = (index: number) => {
-    const next = tabs[(index + tabs.length) % tabs.length].id;
-    onSelect(next);
-    refs.current.get(next)?.focus();
-  };
-
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const current = tabs.findIndex((tab) => tab.id === selected);
+    const current = tabs.findIndex((tab) => refs.current.get(tab.id) === event.target);
     const target: Record<string, number> = {
       ArrowRight: current + 1,
       ArrowLeft: current - 1,
@@ -50,7 +47,8 @@ export function Tabs<T extends string>({ tabs, selected, onSelect, label, idPref
     };
     if (!(event.key in target)) return;
     event.preventDefault();
-    pick(target[event.key]);
+    const next = tabs[(target[event.key] + tabs.length) % tabs.length].id;
+    refs.current.get(next)?.focus();
   };
 
   return (

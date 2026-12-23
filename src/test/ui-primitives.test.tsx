@@ -484,26 +484,34 @@ describe("Tabs", () => {
     expect(activity).toHaveClass("text-fg-muted");
   });
 
-  it("moves and selects with the arrow keys, wrapping", () => {
+  it("moves focus with the arrow keys, wrapping, and picks nothing on the way", () => {
     const onSelect = vi.fn();
-    const { rerender } = renderTabs("files", onSelect);
-    fireEvent.keyDown(screen.getByRole("tab", { name: "Files" }), { key: "ArrowRight" });
-    expect(onSelect).toHaveBeenLastCalledWith("changes");
+    renderTabs("files", onSelect);
+    screen.getByRole("tab", { name: "Files" }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
     expect(screen.getByRole("tab", { name: /Changes/ })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: "Activity" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveFocus();
+    expect(onSelect).not.toHaveBeenCalled();
 
-    rerender(<Tabs tabs={TABS} selected="changes" onSelect={onSelect} label="Inspector" idPrefix="insp" />);
-    fireEvent.keyDown(screen.getByRole("tab", { name: /Changes/ }), { key: "ArrowLeft" });
-    expect(onSelect).toHaveBeenLastCalledWith("files");
+    // Return and Space press the button that has focus.
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    fireEvent.click(document.activeElement!);
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("changes");
   });
 
   it("jumps with Home and End", () => {
     const onSelect = vi.fn();
     renderTabs("activity", onSelect);
-    const activity = screen.getByRole("tab", { name: "Activity" });
-    fireEvent.keyDown(activity, { key: "End" });
-    expect(onSelect).toHaveBeenLastCalledWith("files");
-    fireEvent.keyDown(activity, { key: "Home" });
-    expect(onSelect).toHaveBeenLastCalledWith("changes");
+    screen.getByRole("tab", { name: "Activity" }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Home" });
+    expect(screen.getByRole("tab", { name: /Changes/ })).toHaveFocus();
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("shows a count only when it is above zero", () => {

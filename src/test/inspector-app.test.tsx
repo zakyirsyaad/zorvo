@@ -248,6 +248,59 @@ describe("The inspector in the app", () => {
     expect(chat.classList.contains("hidden")).toBe(false);
   });
 
+  it("reopens the tab it showed last from Cmd+Shift+I, like the button", async () => {
+    seedWithChanges();
+    await renderApp();
+    await openInspectorTab("Files");
+    await closeInspector();
+
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "I", metaKey: true, shiftKey: true });
+    });
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("starts no shell when the arrow keys pass the Terminal tab", async () => {
+    const spy = seedWithChanges();
+    await renderApp();
+    await openInspectorTab("Files");
+    const terminal = screen.getByRole("tab", { name: "Terminal" });
+
+    act(() => screen.getByRole("tab", { name: "Files" }).focus());
+    for (let step = 0; step < 6 && document.activeElement !== terminal; step += 1) {
+      await act(async () => {
+        fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+      });
+    }
+    expect(terminal).toHaveFocus();
+    await act(async () => {
+      fireEvent.keyDown(terminal, { key: "ArrowRight" });
+    });
+    expect(terminal).not.toHaveFocus();
+    expect(callsTo(spy, "workspace_terminal_open")).toHaveLength(0);
+
+    await click(terminal);
+    expect(callsTo(spy, "workspace_terminal_open")).toHaveLength(1);
+  });
+
+  it("puts focus back in the search field from Cmd+K when it is already open", async () => {
+    seedWithChanges();
+    await renderApp();
+    const pressCmdK = async () => {
+      await act(async () => {
+        fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      });
+    };
+    await pressCmdK();
+    const field = screen.getByRole("textbox", { name: "Search sessions" });
+    expect(field).toHaveFocus();
+    act(() => inspectorButton().focus());
+
+    await pressCmdK();
+    expect(field).toHaveFocus();
+  });
+
   it("keeps the notice about saved sessions set aside when something else fails after it", async () => {
     const seeded = seedWithChanges();
     const real = seeded.getMockImplementation()!;

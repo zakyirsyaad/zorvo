@@ -1,8 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { Suspense } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { ErrorBoundary } from "../components/ui/ErrorBoundary";
 import { lazyComponent, preloadRegisteredLazy } from "../lib/lazy";
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("lazyComponent", () => {
   it("suspends until loaded when not preloaded, then renders synchronously on subsequent mounts", async () => {
@@ -65,6 +68,38 @@ describe("lazyComponent", () => {
     await LazyPanel.preload();
 
     render(<LazyPanel />);
+    expect(screen.getByText("recovered")).toBeInTheDocument();
+  });
+
+  it("asks for a failed import again when its error boundary draws it again, and only then", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const loader = vi.fn(async (): Promise<() => React.JSX.Element> => {
+      if (loader.mock.calls.length < 3) throw new Error("chunk failed");
+      return () => <div>recovered</div>;
+    });
+    const LazyPanel = lazyComponent(loader);
+    const tryAgain = async () => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      });
+    };
+
+    await act(async () => {
+      render(
+        <ErrorBoundary fallback={(retry) => <button onClick={retry}>Try again</button>}>
+          <Suspense fallback={<div>loading</div>}>
+            <LazyPanel />
+          </Suspense>
+        </ErrorBoundary>,
+      );
+    });
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    await tryAgain();
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+
+    await tryAgain();
     expect(screen.getByText("recovered")).toBeInTheDocument();
   });
 

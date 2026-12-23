@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { renewFailedLazy } from "../../lib/lazy";
 
 export interface ErrorBoundaryProps {
   children: ReactNode;
@@ -23,6 +24,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   static getDerivedStateFromProps(props: ErrorBoundaryProps, state: ErrorBoundaryState): Partial<ErrorBoundaryState> | null {
     return props.resetKey === state.resetKey ? null : { hasFailed: false, resetKey: props.resetKey };
+  }
+
+  componentDidCatch() {
+    renewFailedLazy();
   }
 
   render() {

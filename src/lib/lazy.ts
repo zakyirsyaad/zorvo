@@ -5,6 +5,8 @@ export type PreloadableComponent<P extends object> = ComponentType<P> & {
 };
 
 const registered = new Set<() => Promise<void>>();
+/** One for each component whose import failed: it makes the next render ask for the import again. */
+const renewals = new Set<() => void>();
 
 /**
  * Wraps a dynamic `import()` so callers can preload a route or panel ahead of time
@@ -27,6 +29,7 @@ export function lazyComponent<P extends object>(
         (error) => {
           // Clear on failure so a later render or retry can try again.
           pending = null;
+          renewals.add(renew);
           throw error;
         },
       );
@@ -34,7 +37,11 @@ export function lazyComponent<P extends object>(
     return pending;
   };
 
-  const Lazy = lazy(() => load().then((component) => ({ default: component })));
+  const makeLazy = () => lazy(() => load().then((component) => ({ default: component })));
+  let Lazy = makeLazy();
+  const renew = () => {
+    Lazy = makeLazy();
+  };
   const preload = (): Promise<void> => load().then(() => undefined);
   registered.add(preload);
 
@@ -45,6 +52,15 @@ export function lazyComponent<P extends object>(
 
   Component.preload = preload;
   return Component;
+}
+
+/**
+ * React.lazy keeps a failed import for good, so its component needs a new one to try again. For an error
+ * boundary that caught something: any sooner, and a failing import would be asked for again without end.
+ */
+export function renewFailedLazy(): void {
+  renewals.forEach((renew) => renew());
+  renewals.clear();
 }
 
 /** Preloads every lazy component registered so far, including any nested ones they register when loaded. */

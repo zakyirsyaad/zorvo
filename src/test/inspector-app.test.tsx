@@ -64,6 +64,21 @@ describe("The inspector in the app", () => {
     expect(inspectorButton()).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("keeps the commit message and the unticked files while another tab shows", async () => {
+    seedWithChanges();
+    await renderApp();
+    await openInspectorTab("Changes");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Include src/app.ts in the commit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "Half a mess" } });
+
+    await openInspectorTab("Files");
+    expect(screen.queryByRole("textbox", { name: "Commit message" })).toBeNull();
+    await openInspectorTab("Changes");
+
+    expect(await screen.findByRole("textbox", { name: "Commit message" })).toHaveValue("Half a mess");
+    expect(screen.getByRole("checkbox", { name: "Include src/app.ts in the commit" })).not.toBeChecked();
+  });
+
   it("opens the full diff from the diff chip, leaving the inspector closed", async () => {
     seedWithChanges();
     await renderApp();

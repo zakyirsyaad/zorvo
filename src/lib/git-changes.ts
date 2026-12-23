@@ -1,6 +1,13 @@
 /** How a file differs from the last commit, as the backend's `ChangeKind`. */
 export type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked';
 
+/** What the user has prepared for the next commit in one folder. */
+export interface CommitDraft {
+  message: string;
+  /** Paths left out of the commit. */
+  excluded: ReadonlySet<string>;
+}
+
 /** One uncommitted change; paths are relative to the repository's root. */
 export interface FileChange {
   path: string;

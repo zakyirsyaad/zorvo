@@ -177,6 +177,7 @@ export function AppInspectorPane({
           changes={inspector.changes.changes}
           version={inspector.changes.version}
           onReload={inspector.changes.reload}
+          drafts={inspector.commitDrafts}
           pullRequests={repoPullRequests}
           onOpenPullRequest={openPullRequest}
           githubProblem={githubProblem}

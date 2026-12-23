@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight, Maximize2, RefreshCw, Undo2 } from "lucide-react";
 import { formatLineCount, type DiffTargets, type FileStat } from "../../lib/diff-stats";
-import { commitPathsOf, type ChangeKind, type FileChange } from "../../lib/git-changes";
+import { commitPathsOf, type ChangeKind, type CommitDraft, type FileChange } from "../../lib/git-changes";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { FileDiff } from "./FileDiff";
@@ -23,6 +23,8 @@ export interface ChangesPanelProps {
   /** Goes up with every list read; open diffs read again then. */
   version: number;
   onReload: () => void;
+  /** Where each folder's commit message and unticked files are kept while this panel is not on screen. */
+  drafts?: Map<string, CommitDraft>;
   /** The user's pull requests in this repository, newest first; none shown when null (gh missing, not on GitHub). */
   pullRequests?: PullRequestSummary[] | null;
   onOpenPullRequest?: (url: string) => void;
@@ -202,6 +204,7 @@ export function ChangesPanel({
   changes,
   version,
   onReload,
+  drafts,
   pullRequests,
   onOpenPullRequest,
   githubProblem,
@@ -216,10 +219,13 @@ export function ChangesPanel({
   statsFailed = false,
 }: ChangesPanelProps) {
   // Files left out of the commit; any new change is included by default.
-  const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => drafts?.get(rootPath)?.excluded ?? new Set());
   const [fileFilter, setFileFilter] = useState("");
   const [openPath, setOpenPath] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() => drafts?.get(rootPath)?.message ?? "");
+  useEffect(() => {
+    drafts?.set(rootPath, { message, excluded });
+  }, [drafts, rootPath, message, excluded]);
   const [commit, setCommit] = useState<CommitState>({ status: "idle" });
   const [discardingPath, setDiscardingPath] = useState<string | null>(null);
   const [discardNotice, setDiscardNotice] = useState<DiscardNotice | null>(null);
@@ -258,6 +264,8 @@ export function ChangesPanel({
     if (!canCommit) return;
     setDiscardNotice(null);
     setCommit({ status: "committing" });
+    // The commit can end after this panel is gone: what it takes is no longer a draft, unless it fails.
+    drafts?.set(rootPath, { message: "", excluded });
     try {
       const hash = await invoke<string>("commit_session_changes", {
         path: rootPath,
@@ -268,6 +276,8 @@ export function ChangesPanel({
       setMessage("");
       setOpenPath(null);
     } catch (error) {
+      const kept = drafts?.get(rootPath);
+      if (kept?.message === "") drafts?.set(rootPath, { ...kept, message });
       setCommit({ status: "failed", error: String(error) });
     }
     onReload();

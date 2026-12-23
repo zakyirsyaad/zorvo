@@ -198,6 +198,36 @@ describe("ChangesPanel", () => {
     expect(screen.getByRole("alert").textContent).toContain("Please tell me who you are");
   });
 
+  describe("a commit still running when its tab is left", () => {
+    async function leaveWhileCommitting(settle: (answer: { resolve: (hash: string) => void; reject: (reason: string) => void }) => void) {
+      let answer: { resolve: (hash: string) => void; reject: (reason: string) => void } | undefined;
+      vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd) =>
+        cmd === "commit_session_changes"
+          ? new Promise((resolve, reject) => (answer = { resolve, reject }))
+          : Promise.resolve(undefined),
+      );
+      const drafts = new Map();
+      const panel = () => (
+        <ChangesPanel rootPath="/w/api" rootName="api" changes={CHANGES} version={1} onReload={vi.fn()} drafts={drafts} />
+      );
+      const first = render(panel());
+      fireEvent.change(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "Fix login" } });
+      fireEvent.click(screen.getByRole("button", { name: "Commit 3 files" }));
+      first.unmount();
+      await act(async () => settle(answer!));
+      render(panel());
+      return (screen.getByRole("textbox", { name: "Commit message" }) as HTMLTextAreaElement).value;
+    }
+
+    it("does not bring back the message it committed", async () => {
+      expect(await leaveWhileCommitting(({ resolve }) => resolve("abc1234"))).toBe("");
+    });
+
+    it("brings the message back when the commit failed", async () => {
+      expect(await leaveWhileCommitting(({ reject }) => reject("locked"))).toBe("Fix login");
+    });
+  });
+
   it("says when there is nothing to commit, without a commit box", () => {
     renderPanel({ changes: [] });
 

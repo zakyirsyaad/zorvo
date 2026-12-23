@@ -750,7 +750,7 @@ export function useAcpEngine({
 
   const isListed = (sessionId: string) => sessionsRef.current.some((session) => session.id === sessionId);
 
-  /** Takes a message its agent never got out of the chat; its hidden context goes with the next one. */
+  /** Removes from the chat a message that never reached its agent; its hidden context goes with the next one. */
   const takeBack = (sessionId: string, message: ChatMessage, context?: string) => {
     // Nothing is written back for a deleted session: its transcript is gone.
     if (!isListed(sessionId)) return;

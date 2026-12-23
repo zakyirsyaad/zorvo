@@ -602,6 +602,53 @@ describe("delegating from the app", () => {
     expect(screen.getByText("Refactor the parser")).toBeDefined();
   });
 
+  it("a permission request of a session in the background can still be answered once its row is clicked", async () => {
+    seedSourceSession();
+    const spy = await renderApp();
+    await screen.findByText("Refactor the parser");
+    await act(async () => {
+      listeners.get("agent-tool-call")?.({
+        payload: {
+          callId: "c-1",
+          sessionId: "s-a",
+          tool: "start_session",
+          args: { agent: "codex-acp", brief: "Port the parser to the new API.", title: "Parser port" },
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Allow for this session" }));
+    });
+    await waitFor(() => expect(callsTo(spy, "acp_prompt")).toHaveLength(1));
+    const opened = String(callsTo(spy, "acp_start_session")[0][1]?.sessionId);
+
+    await acpEvent({
+      sessionId: opened,
+      kind: "permission",
+      requestId: 7,
+      toolCall: { title: "Run the tests" },
+      options: [
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "deny", name: "Deny", kind: "reject_once" },
+      ],
+    });
+    // The card is on disk before the click, as it is whenever the user does not answer at once.
+    await waitFor(() => expect(JSON.stringify(fakeStore().transcripts[opened] ?? [])).toContain("Run the tests"));
+    const sidebar = within(screen.getByRole("complementary"));
+    await act(async () => {
+      fireEvent.click(await sidebar.findByText("Parser port"));
+    });
+    await screen.findByText("Port the parser to the new API.");
+
+    expect(screen.queryByText("This request was not answered.")).toBeNull();
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Allow" }));
+    });
+    await waitFor(() => expect(callsTo(spy, "acp_respond_permission")).toHaveLength(1));
+    expect(callsTo(spy, "acp_respond_permission")[0][1]).toMatchObject({ sessionId: opened, requestId: 7, optionId: "allow" });
+  });
+
   it("a session an agent opened says who opened it, and says so when that session is gone", async () => {
     seedSourceSession();
     const opened = {

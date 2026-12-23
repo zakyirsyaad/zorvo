@@ -20,6 +20,7 @@ import {
 } from '../types';
 import { markElicitationsUnanswered } from './acp-elicitation';
 import { firstChars } from './session-helpers';
+import { wellFormed } from './well-formed';
 import { settlePermissionCards } from './acp-events';
 import { withoutSettledIcons } from './computer-use-card';
 import { diffDetail } from './diff-rows';
@@ -398,7 +399,7 @@ export function lostStateNotice(fileName: string): string {
 }
 
 export function saveAppState(state: PersistedState): Promise<void> {
-  return invoke('save_app_state', { state });
+  return invoke('save_app_state', { state: wellFormed(state) });
 }
 
 function isMessagePart(value: unknown): value is ChatMessagePart {
@@ -828,9 +829,20 @@ export async function loadTranscript(sessionId: string): Promise<ChatMessage[]> 
   return withoutSettledIcons(settlePermissionCards(markElicitationsUnanswered(normalizeTranscript(messages))));
 }
 
+// A message is replaced, never changed, so one found well formed is not walked again at the next
+// save: a long transcript is megabytes and is written every few seconds while it streams.
+const wellFormedMessages = new WeakSet<ChatMessage>();
+
+function wellFormedMessage(message: ChatMessage): ChatMessage {
+  if (wellFormedMessages.has(message)) return message;
+  const fixed = wellFormed(message);
+  wellFormedMessages.add(fixed);
+  return fixed;
+}
+
 /** Resolves with the size the backend wrote, in bytes. */
 export function saveTranscript(sessionId: string, messages: ChatMessage[]): Promise<unknown> {
-  return invoke<unknown>('save_transcript', { sessionId, messages });
+  return invoke<unknown>('save_transcript', { sessionId, messages: messages.map(wellFormedMessage) });
 }
 
 export function deleteTranscript(sessionId: string): Promise<void> {

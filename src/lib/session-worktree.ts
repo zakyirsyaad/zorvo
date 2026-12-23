@@ -71,7 +71,9 @@ export async function removeSessionWorktree(
   const worktree = session.worktree;
   if (!worktree) return null;
   if (otherSessions.some((s) => s.id !== session.id && s.worktree?.path === worktree.path)) return null;
-  if (!(await stopped)) return `Kept the worktree of "${session.name}": its agent could not be stopped.`;
+  if (!(await stopped)) {
+    return `Kept the worktree of "${session.name}" at ${worktree.path}: its agent could not be stopped.`;
+  }
   try {
     await invoke('remove_session_worktree', { repoPath: worktree.repoPath, path: worktree.path });
   } catch (error) {

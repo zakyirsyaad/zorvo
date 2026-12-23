@@ -1393,6 +1393,7 @@ export default function App() {
 
   usePopoutHost({
     sessions,
+    isLoaded,
     transcripts,
     ensureLoaded,
     statusOf: (sessionId) => ({

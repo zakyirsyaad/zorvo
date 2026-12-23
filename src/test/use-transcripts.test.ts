@@ -101,6 +101,52 @@ describe("useTranscripts", () => {
     }
   });
 
+  /** Holds back load_transcript, so a test answers it with the file as it was when the read began. */
+  function holdLoad() {
+    const real = tauriInternals().invoke;
+    let answer: (messages: ChatMessage[]) => void = () => {};
+    vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd, args) =>
+      cmd === "load_transcript"
+        ? new Promise((resolve) => {
+            answer = resolve as (messages: ChatMessage[]) => void;
+          })
+        : real(cmd, args),
+    );
+    return { answer: (messages: ChatMessage[]) => answer(messages) };
+  }
+
+  it("keeps the live copy of a reply when the file it reads for the first time is a little behind", async () => {
+    vi.useFakeTimers();
+    try {
+      const load = holdLoad();
+      const { result } = renderHook(() => useTranscripts(() => {}));
+      const brief: ChatMessage = { id: "m-brief", role: "user", content: "Port it.", timestamp: 1 };
+      const reply = (content: string): ChatMessage => ({ id: "m-reply", role: "agent", content, timestamp: 2 });
+
+      // A session in the background: its messages are here, its file was never read.
+      act(() => result.current.updateMessages("s-1", () => [brief, reply("ONE TWO")]));
+      act(() => result.current.ensureLoaded("s-1"));
+      await act(async () => {
+        load.answer([saved, brief, reply("ONE")]);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      act(() =>
+        result.current.updateMessages("s-1", (prev) =>
+          prev.map((m) => (m.id === "m-reply" ? { ...m, content: `${m.content} THREE` } : m)),
+        ),
+      );
+
+      const texts = (messages: ChatMessage[] | undefined) => messages?.map((m) => m.content);
+      expect(texts(result.current.transcripts["s-1"])).toEqual(["from disk", "Port it.", "ONE TWO THREE"]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(texts(fakeStore().transcripts["s-1"] as ChatMessage[])).toEqual(["from disk", "Port it.", "ONE TWO THREE"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("saves a streaming transcript at most once a second, without waiting for the stream to stop", async () => {
     vi.useFakeTimers();
     try {

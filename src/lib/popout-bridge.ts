@@ -13,6 +13,8 @@ import type { ChatMessage, ContextUsage, ElicitationAnswer, Session } from '../t
 export const POPOUT_READY_EVENT = 'popout-ready';
 export const SESSION_SNAPSHOT_EVENT = 'session-snapshot';
 export const POPOUT_ACTION_EVENT = 'popout-action';
+/** The main window's page started, perhaps anew while popouts were open: each asks for its session again. */
+export const POPOUT_HOST_READY_EVENT = 'popout-host-ready';
 /** A popout window is going away; the main window stops syncing it. */
 export const POPOUT_CLOSED_EVENT = 'popout-closed';
 
@@ -40,7 +42,10 @@ export const IDLE_STATUS: SessionLiveStatus = { isBusy: false, isWaiting: false 
 export interface SessionSnapshotPayload {
   sessionId: string;
   session: Session | null;
+  /** The whole conversation, or with `messageIds` only the messages that changed since the last snapshot. */
   messages: ChatMessage[];
+  /** The ids of the whole conversation, in order, when `messages` holds only what changed. */
+  messageIds?: string[];
   status: SessionLiveStatus;
   /** The session's agent when it was removed from use: the popout offers to add it again instead of a composer. */
   removedAgentName: string | null;
@@ -76,4 +81,28 @@ export function buildSessionSnapshot(
     status,
     removedAgentName,
   };
+}
+
+/** `snapshot` cut to what a popout lacks when `sent` is the conversation it was sent last. */
+export function changedSince(snapshot: SessionSnapshotPayload, sent: readonly ChatMessage[]): SessionSnapshotPayload {
+  const held = new Set(sent);
+  return {
+    ...snapshot,
+    messages: snapshot.messages.filter((message) => !held.has(message)),
+    messageIds: snapshot.messages.map((message) => message.id),
+  };
+}
+
+/**
+ * The conversation after a snapshot, from the messages a popout holds; the unchanged ones stay the
+ * same objects, so their rows are not drawn again. Null when the popout missed one: it asks again.
+ */
+export function messagesAfter(
+  held: readonly ChatMessage[],
+  { messages, messageIds }: Pick<SessionSnapshotPayload, 'messages' | 'messageIds'>,
+): ChatMessage[] | null {
+  if (!messageIds) return messages;
+  const byId = new Map([...held, ...messages].map((message) => [message.id, message]));
+  const next = messageIds.flatMap((id) => byId.get(id) ?? []);
+  return next.length === messageIds.length ? next : null;
 }

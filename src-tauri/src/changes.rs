@@ -7,7 +7,7 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,7 @@ use tauri::State;
 
 use crate::diff_stats::{base_commit, changes_since, checked_commit, DiffTarget};
 use crate::files::ensure_known_workspace;
+use crate::git_command::{change_git, literal, output_of, read_command};
 use crate::git_info::git_binary;
 use crate::store::AppStore;
 
@@ -44,36 +45,14 @@ pub struct FileChange {
     pub kind: ChangeKind,
 }
 
-/// git, reading paths literally rather than as patterns.
-fn git_command(git: &Path, dir: &Path, args: &[&str]) -> Command {
-    let mut command = crate::spawn::command(git);
-    command
-        .arg("--literal-pathspecs")
-        .arg("-C")
-        .arg(dir)
-        .args(args);
-    command
-}
-
-/// Runs git in `dir`; `ok_codes` are the exit codes that mean success.
+/// Runs a git command that only reads in `dir`; `ok_codes` are the exit codes that mean success.
 pub(crate) fn run_git_with(
     git: &Path,
     dir: &Path,
     args: &[&str],
     ok_codes: &[i32],
 ) -> Result<String, String> {
-    let output = git_command(git, dir, args)
-        .output()
-        .map_err(|e| format!("Could not run git: {e}"))?;
-    if output
-        .status
-        .code()
-        .is_some_and(|code| ok_codes.contains(&code))
-    {
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-    } else {
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
-    }
+    output_of(read_command(git, dir, args), ok_codes)
 }
 
 pub(crate) fn run_git(git: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
@@ -88,7 +67,7 @@ fn run_git_bounded(
     args: &[&str],
     ok_codes: &[i32],
 ) -> Result<(String, bool), String> {
-    let mut child = git_command(git, dir, args)
+    let mut child = read_command(git, dir, args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -352,19 +331,20 @@ pub fn commit_files(
     // nothing there and fail, but the commit still needs it.
     let staged_removals: Vec<&String> =
         changes.iter().filter_map(|c| c.old_path.as_ref()).collect();
-    let mut add = vec!["add", "-A", "--"];
-    add.extend(
-        files
-            .iter()
-            .filter(|f| !staged_removals.contains(f))
-            .map(String::as_str),
-    );
-    if add.len() > 3 {
-        run_git(git, &toplevel, &add).map_err(|e| format!("Could not stage the files: {e}"))?;
+    let to_add: Vec<String> = files
+        .iter()
+        .filter(|f| !staged_removals.contains(f))
+        .map(|file| literal(file))
+        .collect();
+    if !to_add.is_empty() {
+        let mut add = vec!["add", "-A", "--"];
+        add.extend(to_add.iter().map(String::as_str));
+        change_git(git, &toplevel, &add).map_err(|e| format!("Could not stage the files: {e}"))?;
     }
+    let pathspecs: Vec<String> = files.iter().map(|file| literal(file)).collect();
     let mut commit = vec!["commit", "-m", message, "--"];
-    commit.extend(files.iter().map(String::as_str));
-    run_git(git, &toplevel, &commit).map_err(|e| format!("Could not commit: {e}"))?;
+    commit.extend(pathspecs.iter().map(String::as_str));
+    change_git(git, &toplevel, &commit).map_err(|e| format!("Could not commit: {e}"))?;
     run_git(git, &toplevel, &["rev-parse", "--short", "HEAD"]).map(|hash| hash.trim().to_string())
 }
 
@@ -464,19 +444,16 @@ pub fn discard_file(git: &Path, dir: &Path, file: &str) -> Result<(), String> {
     )
     .is_ok();
 
+    let pathspec = literal(&change.path);
     match change.kind {
         ChangeKind::Untracked => remove_worktree_file(&toplevel, &change.path),
         ChangeKind::Added => {
             if has_head {
-                run_git(git, &toplevel, &["reset", "-q", "HEAD", "--", &change.path])
+                change_git(git, &toplevel, &["reset", "-q", "HEAD", "--", &pathspec])
                     .map_err(|e| format!("Could not unstage {file}: {e}"))?;
             } else {
-                run_git(
-                    git,
-                    &toplevel,
-                    &["rm", "--cached", "-f", "--", &change.path],
-                )
-                .map_err(|e| format!("Could not unstage {file}: {e}"))?;
+                change_git(git, &toplevel, &["rm", "--cached", "-f", "--", &pathspec])
+                    .map_err(|e| format!("Could not unstage {file}: {e}"))?;
             }
             remove_worktree_file(&toplevel, &change.path)
         }
@@ -484,9 +461,9 @@ pub fn discard_file(git: &Path, dir: &Path, file: &str) -> Result<(), String> {
             if !has_head {
                 return Err("Cannot restore a file before the first commit".to_string());
             }
-            run_git(git, &toplevel, &["reset", "-q", "HEAD", "--", &change.path])
+            change_git(git, &toplevel, &["reset", "-q", "HEAD", "--", &pathspec])
                 .map_err(|e| format!("Could not unstage {file}: {e}"))?;
-            run_git(git, &toplevel, &["checkout", "-q", "--", &change.path])
+            change_git(git, &toplevel, &["checkout", "-q", "--", &pathspec])
                 .map_err(|e| format!("Could not discard changes to {file}: {e}"))?;
             Ok(())
         }
@@ -501,13 +478,14 @@ pub fn discard_file(git: &Path, dir: &Path, file: &str) -> Result<(), String> {
             if !is_inside(old_path) {
                 return Err(format!("{old_path} is not a file in this repository"));
             }
-            run_git(
+            let old_pathspec = literal(old_path);
+            change_git(
                 git,
                 &toplevel,
-                &["reset", "-q", "HEAD", "--", old_path, &change.path],
+                &["reset", "-q", "HEAD", "--", &old_pathspec, &pathspec],
             )
             .map_err(|e| format!("Could not unstage {file}: {e}"))?;
-            run_git(git, &toplevel, &["checkout", "-q", "--", old_path])
+            change_git(git, &toplevel, &["checkout", "-q", "--", &old_pathspec])
                 .map_err(|e| format!("Could not restore {old_path}: {e}"))?;
             if change.path != old_path {
                 remove_worktree_file(&toplevel, &change.path)?;

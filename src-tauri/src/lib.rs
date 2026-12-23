@@ -21,6 +21,7 @@ pub mod env_resolver;
 pub mod file_preview;
 pub mod files;
 pub mod fork_handoff;
+mod git_command;
 pub mod git_info;
 pub mod github;
 pub mod installer;

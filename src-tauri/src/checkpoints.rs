@@ -15,6 +15,7 @@ use tauri::State;
 
 use crate::changes::{is_inside, remove_worktree_file, run_git, toplevel_of};
 use crate::files::ensure_known_workspace;
+use crate::git_command::{change_git, literal, read_command};
 use crate::git_info::git_binary;
 use crate::store::AppStore;
 
@@ -67,13 +68,10 @@ fn git_with_index(
     args: &[&str],
     deadline: Instant,
 ) -> Result<String, String> {
-    let mut command = crate::spawn::command(git);
+    // The index is Zorvo's own, so writing it is no change the user's hooks should hear of.
+    let mut command = read_command(git, dir, args);
     command
-        .arg("--literal-pathspecs")
-        .arg("-C")
-        .arg(dir)
         .env("GIT_INDEX_FILE", index)
-        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -410,9 +408,10 @@ fn unstage_new_files(git: &Path, toplevel: &Path, removed: &[&str]) {
         if new_files.is_empty() {
             continue;
         }
+        let new_files: Vec<String> = new_files.into_iter().map(literal).collect();
         let mut args = vec!["rm", "--cached", "-q", "--ignore-unmatch", "--"];
-        args.extend_from_slice(&new_files);
-        let _ = run_git(git, toplevel, &args);
+        args.extend(new_files.iter().map(String::as_str));
+        let _ = change_git(git, toplevel, &args);
     }
 }
 

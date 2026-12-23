@@ -13,6 +13,7 @@ use tauri::State;
 
 use crate::branches::ensure_local_branch;
 use crate::files::ensure_known_workspace;
+use crate::git_command::{change_git, output_of, read_command};
 use crate::git_info::git_binary;
 use crate::store::AppStore;
 
@@ -79,19 +80,9 @@ pub fn branch_slug(title: &str) -> String {
     }
 }
 
-/// Runs git in `dir` and returns its trimmed output, or its error message.
+/// Runs a git command that only reads in `dir` and returns its trimmed output, or its error message.
 pub(crate) fn run_git(git: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = crate::spawn::command(git)
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .map_err(|e| format!("Could not run git: {e}"))?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-    } else {
-        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
-    }
+    output_of(read_command(git, dir, args), &[0]).map(|out| out.trim().to_string())
 }
 
 pub(crate) fn branch_exists(git: &Path, repo: &Path, branch: &str) -> bool {
@@ -192,14 +183,16 @@ pub fn create_worktree_from(
     // ours (the name was taken in the meantime) and nothing is deleted. Once
     // it is made, it is ours to remove if the worktree cannot be added:
     // `worktree add -b` leaves its new branch behind when it fails.
-    run_git(git, &toplevel, &["branch", "--no-track", &branch, start])
+    change_git(git, &toplevel, &["branch", "--no-track", &branch, start])
         .map_err(|e| format!("Could not create the worktree: {e}"))?;
-    if let Err(error) = run_git(git, &toplevel, &["worktree", "add", &path_arg, &branch]) {
+    if let Err(error) = change_git(git, &toplevel, &["worktree", "add", &path_arg, &branch]) {
         let error = format!("Could not create the worktree: {error}");
-        return Err(match run_git(git, &toplevel, &["branch", "-D", &branch]) {
-            Ok(_) => error,
-            Err(undo) => format!("{error}; the branch {branch} was left behind: {undo}"),
-        });
+        return Err(
+            match change_git(git, &toplevel, &["branch", "-D", &branch]) {
+                Ok(_) => error,
+                Err(undo) => format!("{error}; the branch {branch} was left behind: {undo}"),
+            },
+        );
     }
 
     let cwd = if subfolder.as_os_str().is_empty() {
@@ -258,7 +251,7 @@ pub fn remove_worktree(
         ));
     }
     let path_arg = canonical.to_string_lossy().to_string();
-    run_git(git, repo, &["worktree", "remove", &path_arg]).map(|_| ())
+    change_git(git, repo, &["worktree", "remove", &path_arg]).map(|_| ())
 }
 
 /// Makes a worktree for a new session in the workspace `repo_path`, from
@@ -296,12 +289,12 @@ pub fn create_session_worktree(
 
 /// Undoes a worktree no session got: its checkout and its still-empty branch.
 fn discard_worktree(git: &Path, repo: &Path, worktree: &SessionWorktree) -> Result<(), String> {
-    run_git(
+    change_git(
         git,
         repo,
         &["worktree", "remove", "--force", &worktree.path],
     )?;
-    run_git(git, repo, &["branch", "-D", &worktree.branch]).map(|_| ())
+    change_git(git, repo, &["branch", "-D", &worktree.branch]).map(|_| ())
 }
 
 /// Removes a deleted session's worktree, unless it has uncommitted changes.

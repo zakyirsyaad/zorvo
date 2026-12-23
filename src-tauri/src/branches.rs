@@ -11,6 +11,7 @@ use tauri::State;
 
 use crate::acp::manager::AcpManager;
 use crate::files::ensure_known_workspace;
+use crate::git_command::change_git;
 use crate::git_info::git_binary;
 use crate::store::AppStore;
 use crate::worktrees::{branch_exists, run_git};
@@ -79,7 +80,7 @@ pub fn ensure_no_live_session(
 /// its message is returned with the folder left on its branch.
 pub fn switch_to_branch(git: &Path, dir: &Path, name: &str) -> Result<(), String> {
     ensure_local_branch(git, dir, name)?;
-    run_git(git, dir, &["switch", "--no-guess", name]).map(|_| ())
+    change_git(git, dir, &["switch", "--no-guess", name]).map(|_| ())
 }
 
 /// The local branches of the workspace `path`, for the folder picker.

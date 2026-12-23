@@ -249,6 +249,24 @@ describe("OverviewCard", () => {
     expect(within(card).queryByRole("region", { name: /^Running/ })).toBeNull();
   });
 
+  it("keeps the finished ones in sight under more failed ones than fit, and calls that section Failed", () => {
+    const failed = Array.from({ length: 6 }, (_, index) => task(`f${index}`, "failed"));
+    const done = Array.from({ length: 7 }, (_, index) => task(`d${index}`, "done"));
+    const { card } = show({ tasks: failed, finished: done });
+
+    expect(within(card).queryByRole("region", { name: /^Running/ })).toBeNull();
+    const listed = section(card, /^Failed/);
+    expect(within(listed).getByRole("heading")).toHaveTextContent("Failed6");
+    expect(within(listed).getAllByRole("button", { name: /^Open Task f/ })).toHaveLength(5);
+    fireEvent.click(within(listed).getByRole("button", { name: "7 finished" }));
+
+    expect(within(listed).getAllByRole("button", { name: /^Open Task d/ })).toHaveLength(5);
+    fireEvent.click(within(listed).getByRole("button", { name: "Show 2 more" }));
+    expect(within(listed).getAllByRole("button", { name: /^Open Task d/ })).toHaveLength(7);
+    fireEvent.click(within(listed).getByRole("button", { name: "Show 1 more" }));
+    expect(within(listed).getAllByRole("button", { name: /^Open Task f/ })).toHaveLength(6);
+  });
+
   it("shows five rows of a section and the rest on Show N more", () => {
     const sources = Array.from({ length: 7 }, (_, index) => ({ path: `/w/agent-desktop/f${index}.ts`, isImage: false }));
     const { card } = show({ sources });

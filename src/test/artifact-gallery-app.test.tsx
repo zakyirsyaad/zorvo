@@ -131,7 +131,7 @@ describe("the gallery in the app", () => {
     });
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Zorvo could not save that file.");
+    expect(alert.textContent).toContain("Zorvo could not save that file.");
     expect(alert.closest(".hidden")).toBeNull();
   });
 

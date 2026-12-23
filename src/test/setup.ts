@@ -1,7 +1,7 @@
 // Global test setup for Vitest (JSDOM environment mocks)
 
 import { afterEach, beforeAll } from "vitest";
-import { configure } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { fakeProfiles } from "./fixtures/agents";
 import { fakeCatalog } from "./fixtures/catalog";
 import { handlePrivateCommand, resetFakePrivate } from "./fixtures/private-backend";
@@ -185,6 +185,8 @@ if (typeof window !== "undefined") {
     await (await import("../lib/lazy")).preloadRegisteredLazy();
   });
   afterEach(async () => {
+    // Before the store is reset: an app that goes away writes what it had not saved yet.
+    cleanup();
     setDesktopWidth();
     // Imported here, not at the top: a static import would load the module before a test file's vi.mock applies.
     (await import("../lib/agent-icons")).resetAgentIcons();

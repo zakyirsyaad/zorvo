@@ -41,7 +41,7 @@ export function WindowProblem({ isPopout = false, onReload = reloadWindow }: { i
       >
         {isPopout
           ? "The session goes on in Zorvo's main window."
-          : "Your sessions are saved. Reloading ends the agents that are working now."}
+          : "What the agents write from now on is not saved. Reload to go on. Reloading ends the agents that are working now."}
       </Problem>
     </main>
   );

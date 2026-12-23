@@ -4,7 +4,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { type FakeTauriStore } from "./setup";
 import { openInspectorTab } from "./inspector-helpers";
 import { WindowBoundary } from "../components/WindowProblem";
-import type { ChatMessage } from "../types";
+import { usePersistedState } from "../hooks/usePersistedState";
+import { useTranscripts } from "../hooks/useTranscripts";
+import type { ChatMessage, Session } from "../types";
 import App from "../App";
 
 /** What the mocked parts below refuse to draw. */
@@ -142,6 +144,50 @@ describe("something that cannot be drawn", () => {
     expect(onReload).toHaveBeenLastCalledWith({ opensNewSession: false });
     fireEvent.click(screen.getByRole("button", { name: "Reload to a new session" }));
     expect(onReload).toHaveBeenLastCalledWith({ opensNewSession: true });
+  });
+
+  it("writes what was still waiting to be saved when the window itself cannot be drawn", async () => {
+    seed([]);
+    const said = reply("m-1", { content: "The last thing it said" });
+    let hooks!: ReturnType<typeof usePersistedState> & ReturnType<typeof useTranscripts>;
+    const Window = ({ isBroken }: { isBroken: boolean }) => {
+      hooks = { ...usePersistedState(() => {}), ...useTranscripts(() => {}) };
+      if (isBroken) throw new Error("no window");
+      return null;
+    };
+    const view = (isBroken: boolean) => (
+      <WindowBoundary>
+        <Window isBroken={isBroken} />
+      </WindowBoundary>
+    );
+    const { rerender } = render(view(false));
+    await waitFor(() => expect(hooks.isLoaded).toBe(true));
+    act(() => {
+      hooks.updateMessages("s-new", () => [said]);
+      hooks.updateState((prev) => ({ ...prev, sessions: prev.sessions.filter(({ id }) => id === "s-new") }));
+    });
+    expect(fakeStore().transcripts["s-new"]).toEqual([]);
+
+    // Well before either save's own timer.
+    await act(async () => rerender(view(true)));
+
+    expect(screen.getByText("Zorvo could not draw this window")).toBeInTheDocument();
+    expect(fakeStore().transcripts["s-new"]).toEqual([said]);
+    expect((fakeStore().state.sessions as Session[]).map(({ id }) => id)).toEqual(["s-new"]);
+  });
+
+  it("says that the agents' work is no longer saved while the window cannot be drawn", () => {
+    const Broken = () => {
+      throw new Error("no window");
+    };
+    render(
+      <WindowBoundary>
+        <Broken />
+      </WindowBoundary>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("What the agents write from now on is not saved.");
+    expect(screen.queryByText(/Your sessions are saved/)).toBeNull();
   });
 
   it("starts on a new session after that reload, and only that once", async () => {

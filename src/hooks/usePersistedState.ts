@@ -127,6 +127,8 @@ export function usePersistedState(onError: (message: string) => void): Persisted
     return () => {
       window.removeEventListener('pagehide', flush);
       window.removeEventListener('beforeunload', flush);
+      // The window's error screen takes the app's place in a page that stays.
+      flush();
     };
   }, [saveNow, reportFailedWrite]);
 

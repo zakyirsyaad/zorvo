@@ -21,7 +21,10 @@ export function useDismiss(
       onCloseRef.current();
     };
     const closeOnEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
+      if (e.key !== 'Escape') return;
+      // The popover is gone before the window's own listener runs: only this tells it that the key was used.
+      e.preventDefault();
+      onCloseRef.current();
     };
     document.addEventListener('mousedown', closeOnOutsideClick);
     document.addEventListener('keydown', closeOnEscape);

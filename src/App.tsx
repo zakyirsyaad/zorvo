@@ -700,12 +700,17 @@ export default function App() {
   const startChoices = draftAgent ? withPreferred(acpChoices, agentOptions?.[draftAgent.id]) : acpChoices;
 
   /** Nothing goes into a message that is not on screen: not behind a run's panel, nor behind Settings. */
+  const isMessageOnScreen = !isComposerHidden && settingsPage.section === null;
   const insertPaths = (paths: string[]) => {
-    if (!isComposerHidden && settingsPage.section === null) composerRef.current?.insertPaths(paths);
+    if (isMessageOnScreen) composerRef.current?.insertPaths(paths);
   };
 
   /** Dropped files are added to the message; a name with control characters is left out. */
   const handleDroppedFiles = (dropped: string[]) => {
+    if (!isMessageOnScreen) {
+      setNotice("The dropped files were not added: there is no message on screen.", "warning");
+      return;
+    }
     const paths = dropped.filter((path) => !CONTROL_CHARACTER.test(path));
     if (paths.length < dropped.length) {
       setNotice("Left out a dropped file whose name has control characters.", "warning");
@@ -1839,7 +1844,7 @@ export default function App() {
               {/* A still frame: the drop overlay is placed against it and the update banner sits on it, so both stay on
                   screen whatever the column under them is scrolled to. */}
               <article className={`${isChatColumnHidden ? "hidden" : "flex"} flex-1 flex-col relative overflow-hidden`}>
-                {isDraggingFiles && <FileDropOverlay />}
+                {isDraggingFiles && isMessageOnScreen && <FileDropOverlay />}
                 <UpdateNotice
                   agents={agentUpdates.unnotified}
                   onShow={() => { agentUpdates.acknowledge(); settingsPage.open("agents"); }}

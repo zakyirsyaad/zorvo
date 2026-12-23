@@ -35,6 +35,8 @@ async function typeInPrompt(text: string) {
   });
 }
 
+const NOT_ADDED = "The dropped files were not added: there is no message on screen.";
+
 describe("Dropping files onto the window", () => {
   it("shows where files will go while they are dragged, and attaches dropped files to the message", async () => {
     await act(async () => {
@@ -72,7 +74,7 @@ describe("Dropping files onto the window", () => {
     expect(column!.contains(overlay)).toBe(false);
   });
 
-  it("adds nothing to the message from a compare run's panel, which shows no message", async () => {
+  it("says that a drop on a compare run's panel, which shows no message, was not added", async () => {
     const session = (id: string, profileId: string) => ({
       id,
       name: "Fix the login",
@@ -95,8 +97,13 @@ describe("Dropping files onto the window", () => {
     });
 
     await act(async () => {
+      dragHandler({ payload: { type: "enter", paths: ["/Users/test/shot.png"] } });
+    });
+    expect(screen.queryByText("Drop files to add them to your message")).toBeNull();
+    await act(async () => {
       dragHandler({ payload: { type: "drop", paths: ["/Users/test/shot.png"] } });
     });
+    expect(screen.getByText(NOT_ADDED)).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Open Claude Code" }));
     });
@@ -115,6 +122,7 @@ describe("Dropping files onto the window", () => {
     await act(async () => {
       dragHandler({ payload: { type: "drop", paths: ["/Users/test/shot.png"] } });
     });
+    expect(screen.getByText(NOT_ADDED)).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole("link", { name: "Back to sessions" }));
     });

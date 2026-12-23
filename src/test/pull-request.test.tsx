@@ -65,6 +65,43 @@ describe("usePullRequest", () => {
   });
 });
 
+describe("usePullRequest while nobody looks", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** Reads for a minute in a window with this focus and visibility; the count of reads after the first. */
+  async function readsInAMinute(pullRequest: PullRequestStatus | null, isFocused: boolean, visibility: DocumentVisibilityState) {
+    vi.useFakeTimers();
+    vi.spyOn(document, "hasFocus").mockReturnValue(isFocused);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(visibility);
+    const spy = vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd) =>
+      Promise.resolve(cmd === "session_pull_request" ? pullRequest : undefined),
+    );
+    renderHook(() => usePullRequest("/w/api", "feat/x", 0));
+    // The first answer is drawn before the timer runs, as it is in a window.
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    return spy.mock.calls.filter(([cmd]) => cmd === "session_pull_request").length - 1;
+  }
+
+  it("starts no gh on its timer in a window without focus", async () => {
+    expect(await readsInAMinute(null, false, "visible")).toBe(0);
+  });
+
+  it("keeps reading in the window you work in", async () => {
+    expect(await readsInAMinute(null, true, "visible")).toBe(4);
+  });
+
+  it("follows checks that run while the window is only in sight, not while it is hidden", async () => {
+    const pending = { ...OPEN, checks: { ...OPEN.checks, pending: 1 } };
+    expect(await readsInAMinute(pending, false, "visible")).toBe(4);
+    vi.restoreAllMocks();
+    expect(await readsInAMinute(pending, false, "hidden")).toBe(0);
+  });
+});
+
 describe("usePullRequest after a failure", () => {
   afterEach(() => vi.restoreAllMocks());
 

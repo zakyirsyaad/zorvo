@@ -123,6 +123,28 @@ describe('usePullRequestsWiring', () => {
     expect(invoke).not.toHaveBeenCalledWith('session_pull_request', expect.anything());
   });
 
+  it('asks gh for nothing while it is signed out, and keeps the last pull request in sight', async () => {
+    const own = pr('feat/outside', 99);
+    invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'workspace_pull_requests') return { branch: 'main', pullRequests: [] };
+      return cmd === 'session_pull_request' ? own : null;
+    });
+    const { result, rerender } = renderHook((props: PullRequestsWiringDeps) => usePullRequestsWiring(props), {
+      initialProps: makeDeps({ branch: 'feat/outside', isGithubSignedIn: false }),
+    });
+    await act(async () => undefined);
+    expect(invoke).not.toHaveBeenCalledWith('session_pull_request', expect.anything());
+
+    rerender(makeDeps({ branch: 'feat/outside', isGithubSignedIn: true }));
+    await waitFor(() => expect(result.current.pullRequest).toEqual(own));
+
+    invoke.mockClear();
+    rerender(makeDeps({ branch: 'feat/outside', isGithubSignedIn: false, turnsEnded: 1 }));
+    await act(async () => undefined);
+    expect(invoke).not.toHaveBeenCalledWith('session_pull_request', expect.anything());
+    expect(result.current.pullRequest).toEqual(own);
+  });
+
   it('suppresses repo_pull_requests errors when suppressRepoError is true and reports otherwise', async () => {
     invoke.mockImplementation(async (cmd) => {
       if (cmd === 'workspace_pull_requests') return { branch: 'main', pullRequests: [] };

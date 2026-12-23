@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { useLatest } from './useLatest';
 
 /** A branch's pull request and how its checks stand, as the backend reads it with the GitHub CLI. */
 export interface PullRequestStatus {
@@ -24,7 +25,8 @@ const REFRESH_INTERVAL_MS = 15_000;
  * The pull request for the branch checked out at `path` (the backend reads
  * it each time, so a branch the agent just made counts at once): read when
  * the path changes, when the window regains focus, when `refreshKey` changes
- * (an agent's turn ended: it may have pushed), and every 15 seconds.
+ * (an agent's turn ended: it may have pushed), and every 15 seconds while the
+ * window has the focus, or is merely in sight while its checks run.
  *
  * Every read is a background refresh, so a failure (gh not signed in, offline,
  * a timeout after the Mac wakes) is not shown as a notice and keeps the last
@@ -35,11 +37,15 @@ export function usePullRequest(
   /** The branch the top bar shows: a pull request is shown only beside its own branch. */
   branch: string | undefined,
   refreshKey: number,
+  /** False while gh is missing or signed out: nothing is read, and what was read stays. */
+  isEnabled = true,
 ): PullRequestStatus | null {
   const [state, setState] = useState<{ path: string; pullRequest: PullRequestStatus | null } | null>(null);
 
+  const latestState = useLatest(state);
+
   useEffect(() => {
-    if (!path) return;
+    if (!path || !isEnabled) return;
     let isCancelled = false;
     let latestRead = 0;
     const load = () => {
@@ -61,14 +67,18 @@ export function usePullRequest(
     };
     load();
     window.addEventListener('focus', load);
-    const timer = setInterval(load, REFRESH_INTERVAL_MS);
+    const timer = setInterval(() => {
+      const areChecksRunning = (latestState.current?.pullRequest?.checks.pending ?? 0) > 0;
+      const isLookedAt = areChecksRunning ? document.visibilityState !== 'hidden' : document.hasFocus();
+      if (isLookedAt) load();
+    }, REFRESH_INTERVAL_MS);
     return () => {
       isCancelled = true;
       window.removeEventListener('focus', load);
       clearInterval(timer);
     };
     // A new branch is read at once, not at the next refresh.
-  }, [path, branch, refreshKey]);
+  }, [path, branch, refreshKey, isEnabled, latestState]);
 
   // Never show one folder's or branch's pull request beside another's while it loads.
   const pullRequest = state && state.path === path ? state.pullRequest : null;

@@ -85,6 +85,7 @@ export function usePullRequestsWiring({
     isRepository && !listedPullRequest ? shownFolderPath : undefined,
     branch ?? undefined,
     turnsEnded,
+    isGithubSignedIn,
   );
   const pullRequest = listedPullRequest ?? ownPullRequest;
   // The overview card lists every pull request the agent made; without any, the one the top bar shows.

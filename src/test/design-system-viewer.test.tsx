@@ -77,6 +77,7 @@ const commentsState = (overrides: Partial<ArtifactCommentsState> = {}): Artifact
   editComment: vi.fn(),
   deleteComment: vi.fn(),
   editDraftOf: () => null,
+  isWritingOn: () => false,
   setEditDraft: vi.fn(),
   clearSent: vi.fn(),
   ...overrides,
@@ -144,6 +145,15 @@ describe("design systems in the Artifacts tab", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Remove Acme" })).getByRole("button", { name: "Remove" }));
     expect(forgets()).toEqual([{ sessionId: SESSION, key: KEY }]);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks before removing a system with a half-written comment on it", () => {
+    panel([ENTRY], null, commentsState({ isWritingOn: (sessionId, id) => sessionId === SESSION && id === KEY }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Acme from Artifacts" }));
+
+    expect(screen.getByRole("dialog", { name: "Remove Acme" }).textContent).toContain("Remove Acme? Its 1 comment is deleted too.");
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === "ds_forget")).toEqual([]);
   });
 
   it("shows the viewer with its notes and hands the shell its state", async () => {

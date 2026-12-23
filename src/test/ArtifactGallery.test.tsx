@@ -114,5 +114,14 @@ describe("a canvas in the gallery", () => {
     expect(spy.mock.calls.filter(([cmd]) => cmd === "canvas_forget")).toEqual([]);
     spy.mockRestore();
   });
+
+  it("asks before removing a canvas with a half-written comment on it", () => {
+    render(<ArtifactGallery rows={[CANVAS_ROW]} onOpen={vi.fn()} isWritingOn={(sessionId, id) => sessionId === "s-9" && id === CANVAS.key} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Checkout" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Remove/ }));
+
+    expect(screen.getByRole("dialog", { name: "Remove Checkout" }).textContent).toContain("Remove Checkout? Its 1 comment is deleted too.");
+  });
 });
 

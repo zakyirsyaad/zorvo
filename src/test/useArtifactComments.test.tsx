@@ -258,6 +258,24 @@ describe('useArtifactComments', () => {
     expect(result.current.state.candidateBody()).toBe('');
   });
 
+  it('says where a comment with text waits, also when its page is not on screen', () => {
+    const { result, rerender } = renderComments({ shownPage: PAGE });
+    act(() => result.current.state.setCommenting(true));
+    deliver(textPick());
+    act(() => result.current.state.setCandidateBody('  '));
+    expect(result.current.state.isWritingOn('s-1', A1)).toBe(false);
+
+    act(() => result.current.state.setCandidateBody('Half written'));
+    rerender({ shownPage: null });
+    expect(result.current.state.isWritingOn('s-1', A1)).toBe(true);
+    expect(result.current.state.isWritingOn('s-1', A2)).toBe(false);
+    expect(result.current.state.isWritingOn('s-2', A1)).toBe(false);
+
+    rerender({ shownPage: PAGE });
+    act(() => result.current.state.cancelCandidate());
+    expect(result.current.state.isWritingOn('s-1', A1)).toBe(false);
+  });
+
   it('turning on invokes artifact_comment_mode with the page ids and on', async () => {
     const { result } = renderComments({ shownPage: PAGE });
 

@@ -201,9 +201,12 @@ export function cardState(card: ArtifactCard, artifacts: readonly Artifact[]): '
   return artifacts.some((artifact) => artifact.id === cardIdOf(card)) ? 'open' : 'removed';
 }
 
-/** How many of a session's comments are on one page, canvas or design system: what goes with it when it is removed. */
-export function commentCountOf(comments: readonly ArtifactComment[] | undefined, id: string): number {
-  return comments?.filter((comment) => comment.artifactId === id).length ?? 0;
+/**
+ * How many of a session's comments are on one page, canvas or design system, the one still being
+ * written included: what goes with it when it is removed.
+ */
+export function commentCountOf(comments: readonly ArtifactComment[] | undefined, id: string, isWritingOne = false): number {
+  return (comments?.filter((comment) => comment.artifactId === id).length ?? 0) + (isWritingOne ? 1 : 0);
 }
 
 interface GalleryRowBase {
@@ -219,7 +222,7 @@ interface GalleryRowBase {
 
 /** One line of the gallery: an artifact or a canvas, with the session it belongs to. */
 export type GalleryRow = GalleryRowBase &
-  ({ kind?: 'page'; artifact: Artifact } | { kind: 'canvas'; canvas: CanvasEntry; commentCount: number } | { kind: 'design-system'; system: DesignSystemEntry });
+  ({ kind?: 'page'; artifact: Artifact } | { kind: 'canvas'; canvas: CanvasEntry; /** Its saved comments. */ commentCount: number } | { kind: 'design-system'; system: DesignSystemEntry });
 
 export function rowTitle(row: GalleryRow): string {
   if (row.kind === 'design-system') return row.system.title;

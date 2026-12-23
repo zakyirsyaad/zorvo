@@ -40,6 +40,7 @@ function commentsState(overrides: Partial<ArtifactCommentsState> = {}): Artifact
     editComment: vi.fn(),
     deleteComment: vi.fn(),
     editDraftOf: () => null,
+    isWritingOn: () => false,
     setEditDraft: vi.fn(),
     clearSent: vi.fn(),
     ...overrides,

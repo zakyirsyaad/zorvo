@@ -409,12 +409,12 @@ export function ArtifactsPanel({
       ))}
       {designSystems.map((system) => (
         <li key={system.key}>
-          <DesignSystemRow sessionId={sessionId} system={system} commentCount={commentCountOf(comments?.comments, system.key)} onOpen={() => onView({ designSystemKey: system.key })} onError={onError} />
+          <DesignSystemRow sessionId={sessionId} system={system} commentCount={commentCountOf(comments?.comments, system.key, comments?.isWritingOn(sessionId, system.key))} onOpen={() => onView({ designSystemKey: system.key })} onError={onError} />
         </li>
       ))}
       {canvases.map((canvas) => (
         <li key={canvas.key}>
-          <CanvasRow sessionId={sessionId} canvas={canvas} commentCount={commentCountOf(comments?.comments, canvas.key)} onOpen={() => onView({ canvasKey: canvas.key })} onError={onError} />
+          <CanvasRow sessionId={sessionId} canvas={canvas} commentCount={commentCountOf(comments?.comments, canvas.key, comments?.isWritingOn(sessionId, canvas.key))} onOpen={() => onView({ canvasKey: canvas.key })} onError={onError} />
         </li>
       ))}
       {files.map((file) => (

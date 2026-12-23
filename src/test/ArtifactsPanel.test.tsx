@@ -68,6 +68,7 @@ const commentsState = (overrides: Partial<import("../hooks/useArtifactComments")
   editComment: vi.fn(),
   deleteComment: vi.fn(),
   editDraftOf: () => null,
+  isWritingOn: () => false,
   setEditDraft: vi.fn(),
   clearSent: vi.fn(),
   ...overrides,
@@ -408,6 +409,15 @@ describe("the more menu", () => {
     );
   });
 
+  it("names a half-written comment a delete takes with it", () => {
+    show({ ...viewingReport, comments: commentsState({ isWritingOn: (sessionId, id) => sessionId === "s-1" && id === REPORT.id }) });
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete artifact" }));
+
+    expect(screen.getByRole("alertdialog", { name: "Delete artifact" }).textContent).toContain("Delete this artifact, its versions and its comment?");
+  });
+
   it("renames", async () => {
     show(viewingReport);
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
@@ -588,6 +598,16 @@ describe("canvases", () => {
 
     fireEvent.click(within(ask()).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(calls("canvas_forget")).toEqual([{ sessionId: "s-1", key: CANVAS_KEY }]));
+  });
+
+  it("asks before removing a canvas with a half-written comment on it", () => {
+    show({ canvases: [ENTRY], comments: commentsState({ isWritingOn: (sessionId, id) => sessionId === "s-1" && id === CANVAS_KEY }) });
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Checkout" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Remove/ }));
+
+    expect(screen.getByRole("dialog", { name: "Remove Checkout" }).textContent).toContain("Its 1 comment is deleted too.");
+    expect(calls("canvas_forget")).toEqual([]);
   });
 
   it("does not open a single page by itself while a canvas is listed", () => {

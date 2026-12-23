@@ -44,7 +44,7 @@ export function ArtifactViewer({ sessionId, artifact, version, onBack, onView, i
   const [reload, setReload] = useState(0);
   const [isRenaming, setIsRenaming] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
-  const commentCount = commentCountOf(comments?.comments, artifact.id);
+  const commentCount = commentCountOf(comments?.comments, artifact.id, comments?.isWritingOn(sessionId, artifact.id));
 
   const newest = newestVersion(artifact);
   const shown = version ?? newest;

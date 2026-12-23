@@ -66,6 +66,8 @@ export interface ArtifactCommentsState {
   /** The unfinished edit of a saved comment, or null. Kept here because Expand and Shrink mount another strip. */
   editDraftOf: (id: string) => string | null;
   setEditDraft: (id: string, body: string | null) => void;
+  /** Whether a comment with text typed waits to be saved on this page, canvas or design system: it goes when that is removed. */
+  isWritingOn: (sessionId: string, artifactId: string) => boolean;
   /** Removes the artifact's sent comments. */
   clearSent: (artifactId: string) => void;
 }
@@ -390,6 +392,7 @@ export function useArtifactComments({
       forget([id]);
       update(session, (prev) => prev.filter((comment) => comment.id !== id));
     },
+    isWritingOn: (inSession, artifactId) => (bodies.current[ownerOf({ sessionId: inSession, artifactId })] ?? '').trim() !== '',
     clearSent: (artifactId) =>
       update(session, (prev) => prev.filter((comment) => comment.artifactId !== artifactId || comment.sentAt === undefined)),
   };

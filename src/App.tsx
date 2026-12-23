@@ -162,6 +162,9 @@ import {
 import type { ArtifactComment, ReviewComment, DelegationLink, Session, Settings, WorkerTurnEnd } from "./types";
 import { replyBlockedReason } from "./lib/reply-quote";
 import { lazyComponent } from "./lib/lazy";
+import { takeStartsOnNewSession } from "./lib/window-mode";
+import { SessionProblem } from "./components/WindowProblem";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 
 const Onboarding = lazyComponent(() => import("./components/Onboarding").then((m) => m.Onboarding));
 const SettingsPage = lazyComponent(() => import("./components/settings/SettingsPage").then((m) => m.SettingsPage));
@@ -427,7 +430,9 @@ export default function App() {
 
   // Once saved sessions are loaded, show the most recent one.
   useEffect(() => {
-    if (isLoaded) setActiveSessionId((current) => current || mostRecentSessionId(state.sessions.filter(isListed)));
+    if (isLoaded && !takeStartsOnNewSession()) {
+      setActiveSessionId((current) => current || mostRecentSessionId(state.sessions.filter(isListed)));
+    }
     // Only on the load transition; later session changes must not move the selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded]);
@@ -1805,6 +1810,7 @@ export default function App() {
             />
             {/* Measured so narrow sheets (< 900px) float the overview over the chat when toggled from the top bar. */}
             <div ref={sheetBodyRef} className="@container relative flex min-h-0 flex-1">
+              <ErrorBoundary resetKey={activeSessionId ?? activeRun?.id} fallback={() => <SessionProblem />}>
               {/* A still frame: the drop overlay is placed against it and the update banner sits on it, so both stay on
                   screen whatever the column under them is scrolled to. */}
               <article className={`${(isDiffOpen && inspector.isDiffExpanded) || isArtifactExpanded ? "hidden" : "flex"} flex-1 flex-col relative overflow-hidden`}>
@@ -2310,6 +2316,7 @@ export default function App() {
                   />
                 </Suspense>
               )}
+              </ErrorBoundary>
             </div>
           </div>
           {inspectorTab && !isArtifactExpanded && !isGalleryShown && (

@@ -15,6 +15,7 @@ import {
   requestTerminalFocus,
   requestTerminalRun,
 } from "../lib/terminal-run";
+import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { IconButton } from "./ui/IconButton";
 
 /** A link to a page, which Zorvo's browser can show. */
@@ -262,7 +263,10 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content }: { co
   return (
     <div className="min-w-0 space-y-3 text-fg-secondary [overflow-wrap:anywhere]">
       {blocks.map((block, index) => (
-        <MarkdownBlock key={index} content={block} />
+        // A few thousand nested quote marks run the parser out of stack: such a block shows as written.
+        <ErrorBoundary key={index} resetKey={block} fallback={() => <p className="whitespace-pre-wrap">{block}</p>}>
+          <MarkdownBlock content={block} />
+        </ErrorBoundary>
       ))}
     </div>
   );

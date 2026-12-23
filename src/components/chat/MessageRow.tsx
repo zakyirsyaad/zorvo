@@ -3,6 +3,7 @@ import { ActionCard } from "../ActionCard";
 import { AgentTile } from "../ui/AgentTile";
 import { ElicitationCard } from "./ElicitationCard";
 import { MarkdownRenderer } from "../MarkdownRenderer";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { MessageActionBar } from "../MessageActionBar";
 import type { RewindOptions } from "../../hooks/useSessionRewind";
 import { UserMessageBar } from "./UserMessageBar";
@@ -112,13 +113,42 @@ function SubagentSteps({ tool, message, isTurnOver }: { tool: ToolExecution; mes
   );
 }
 
+/** In the place of a message that threw while it was drawn. */
+function PlainMessage({ message }: { message: ChatMessage }) {
+  return (
+    <div
+      id={`message-${message.id}`}
+      tabIndex={-1}
+      data-testid={`chat-message-${message.id}`}
+      className="focus-ring mx-auto flex w-full max-w-chat flex-col gap-1.5"
+    >
+      <p className="text-ui-sm text-fg-muted">
+        {message.content ? "Zorvo could not draw this message. This is its text." : "Zorvo could not draw this message."}
+      </p>
+      {message.content && (
+        <p {...{ [SELECTABLE_TEXT_ATTRIBUTE]: "" }} className="select-text whitespace-pre-wrap text-body text-fg-secondary [overflow-wrap:anywhere]">
+          {message.content}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * One message and its controls. Memoized so a streamed chunk re-renders only
  * the reply it belongs to, not every row above it in a long conversation.
  * Every prop is stable for a message that did not change: the message object,
  * booleans, and callbacks that take the message id.
  */
-export const MessageRow = memo(function MessageRow({
+export const MessageRow = memo(function MessageRow(props: MessageRowProps) {
+  return (
+    <ErrorBoundary resetKey={props.message} fallback={() => <PlainMessage message={props.message} />}>
+      <DrawnMessage {...props} />
+    </ErrorBoundary>
+  );
+});
+
+function DrawnMessage({
   message,
   agentName,
   agentProfileId,
@@ -449,4 +479,4 @@ export const MessageRow = memo(function MessageRow({
       )}
     </div>
   );
-});
+}

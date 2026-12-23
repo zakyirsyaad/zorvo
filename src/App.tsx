@@ -1619,6 +1619,8 @@ export default function App() {
 
   // Shown in the sessions' column, or on the Settings page while that hides the column; never both.
   const noticeToast = notice && <Toast tone={notice.tone} message={notice.message} onDismiss={() => setNotice(null)} />;
+  /** Something else has the chat's place, and the toasts over the composer are hidden with the chat. */
+  const isChatColumnHidden = (isDiffOpen && inspector.isDiffExpanded) || isArtifactExpanded;
   const busyCount = sessions.filter((session) => isSessionBusy(session.id)).length;
 
   if (isLoaded && !state.settings.onboardingCompleted) {
@@ -1730,7 +1732,12 @@ export default function App() {
           }
         />
 
-        <div data-stage data-tauri-drag-region className="flex min-w-0 flex-1 bg-sheet">
+        <div data-stage data-tauri-drag-region className="relative flex min-w-0 flex-1 bg-sheet">
+          {/* The full review, an expanded page and the expanded browser hide the chat's own toasts. A native page
+              hides under the stack while a notice shows. */}
+          {settingsPage.section === null && !isGalleryShown && (isChatColumnHidden || isBrowserExpanded) && noticeToast && (
+            <ToastStack>{noticeToast}</ToastStack>
+          )}
           {isGalleryShown && (
             <Suspense fallback={null}>
               <ArtifactGallery
@@ -1813,7 +1820,7 @@ export default function App() {
               <ErrorBoundary resetKey={activeSessionId ?? activeRun?.id} fallback={() => <SessionProblem />}>
               {/* A still frame: the drop overlay is placed against it and the update banner sits on it, so both stay on
                   screen whatever the column under them is scrolled to. */}
-              <article className={`${(isDiffOpen && inspector.isDiffExpanded) || isArtifactExpanded ? "hidden" : "flex"} flex-1 flex-col relative overflow-hidden`}>
+              <article className={`${isChatColumnHidden ? "hidden" : "flex"} flex-1 flex-col relative overflow-hidden`}>
                 {isDraggingFiles && <FileDropOverlay />}
                 <UpdateNotice
                   agents={agentUpdates.unnotified}
@@ -1982,7 +1989,7 @@ export default function App() {
                         onInstall={() => void appUpdate.install()}
                         onLater={appUpdate.dismiss}
                       />
-                      {settingsPage.section === null && noticeToast}
+                      {settingsPage.section === null && !isChatColumnHidden && !isBrowserExpanded && noticeToast}
                     </ToastStack>
                   </div>
                   {activeAgentRemoved !== null && (
@@ -2294,9 +2301,6 @@ export default function App() {
                       insertBlockedReason={canvasInsertBlockedReason}
                     />
                   </Suspense>
-                  {/* The chat, which draws the app's notice, is hidden under an expanded page: a failure here
-                      (export, rename, delete, a page that cannot be shown) is said here. The page hides under it. */}
-                  {settingsPage.section === null && noticeToast && <ToastStack>{noticeToast}</ToastStack>}
                 </section>
               )}
               {isDiffOpen && filesFolder && (

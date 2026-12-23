@@ -248,6 +248,38 @@ describe("The inspector in the app", () => {
     expect(chat.classList.contains("hidden")).toBe(false);
   });
 
+  describe("a notice while the chat is hidden", () => {
+    /** Something that fails in the sidebar, which is on screen whatever covers the chat: this window has no clipboard. */
+    async function failToCopyThePath() {
+      await click(screen.getByRole("button", { name: "Actions for zorvo" }));
+      await click(screen.getByRole("menuitem", { name: "Copy path" }));
+    }
+    const notice = () => screen.getByText("Could not copy the folder path.");
+
+    it("shows over the full review", async () => {
+      seedWithChanges();
+      await renderApp();
+      await openInspectorTab("Changes");
+      await click(await within(inspector() as HTMLElement).findByRole("button", { name: /Open the diff/ }));
+
+      await failToCopyThePath();
+
+      expect(notice().closest(".hidden")).toBeNull();
+    });
+
+    it("shows over the expanded browser, whose page hides under it", async () => {
+      seedWithChanges();
+      await renderApp();
+      await openInspectorTab("Browser");
+      await click(await within(inspector() as HTMLElement).findByRole("button", { name: "Expand browser" }));
+
+      await failToCopyThePath();
+
+      expect(notice().closest(".hidden")).toBeNull();
+      expect(notice().closest("[data-overlay]")).not.toBeNull();
+    });
+  });
+
   it("shows the chat of another session in the same folder, with the review beside it", async () => {
     seedWithChanges();
     fakeStore().state.sessions = [

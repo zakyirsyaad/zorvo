@@ -101,7 +101,7 @@ describe("the gallery in the app", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Render steps", level: 3 })).toBeTruthy());
   });
 
-  it("shows a failure inside the expanded page, where the chat's notice cannot be seen", async () => {
+  it("shows a failure over the expanded page, where the chat's notice cannot be seen", async () => {
     seed(true);
     vi.spyOn(internals(), "invoke").mockImplementation((cmd, args) => {
       if (cmd === "artifact_list") {
@@ -130,7 +130,9 @@ describe("the gallery in the app", () => {
       fireEvent.click(within(expanded).getByRole("button", { name: "Choose where to save" }));
     });
 
-    await waitFor(() => expect(within(expanded).getByRole("alert").textContent).toContain("Zorvo could not save that file."));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Zorvo could not save that file.");
+    expect(alert.closest(".hidden")).toBeNull();
   });
 
   it("leaves the gallery when a session is picked in the sidebar", async () => {

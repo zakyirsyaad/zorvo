@@ -199,32 +199,76 @@ describe("ChangesPanel", () => {
   });
 
   describe("a commit still running when its tab is left", () => {
-    async function leaveWhileCommitting(settle: (answer: { resolve: (hash: string) => void; reject: (reason: string) => void }) => void) {
-      let answer: { resolve: (hash: string) => void; reject: (reason: string) => void } | undefined;
-      vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd) =>
+    type Answer = { resolve: (hash: string) => void; reject: (reason: string) => void };
+    const messageBox = () => screen.getByRole("textbox", { name: "Commit message" }) as HTMLTextAreaElement;
+
+    function commitAndLeave() {
+      let answer: Answer | undefined;
+      const spy = vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd) =>
         cmd === "commit_session_changes"
           ? new Promise((resolve, reject) => (answer = { resolve, reject }))
           : Promise.resolve(undefined),
       );
       const drafts = new Map();
-      const panel = () => (
-        <ChangesPanel rootPath="/w/api" rootName="api" changes={CHANGES} version={1} onReload={vi.fn()} drafts={drafts} />
-      );
-      const first = render(panel());
-      fireEvent.change(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "Fix login" } });
+      const onReload = vi.fn();
+      const show = () =>
+        render(<ChangesPanel rootPath="/w/api" rootName="api" changes={CHANGES} version={1} onReload={onReload} drafts={drafts} />);
+      const first = show();
+      fireEvent.change(messageBox(), { target: { value: "Fix login" } });
       fireEvent.click(screen.getByRole("button", { name: "Commit 3 files" }));
       first.unmount();
-      await act(async () => settle(answer!));
-      render(panel());
-      return (screen.getByRole("textbox", { name: "Commit message" }) as HTMLTextAreaElement).value;
+      const commits = () => spy.mock.calls.filter(([cmd]) => cmd === "commit_session_changes").length;
+      return { show, onReload, commits, settle: (how: (answer: Answer) => void) => act(async () => how(answer!)) };
     }
 
     it("does not bring back the message it committed", async () => {
-      expect(await leaveWhileCommitting(({ resolve }) => resolve("abc1234"))).toBe("");
+      const { show, settle, onReload } = commitAndLeave();
+      await settle(({ resolve }) => resolve("abc1234"));
+      expect(onReload).toHaveBeenCalledTimes(1);
+
+      show();
+      expect(messageBox().value).toBe("");
+      expect(screen.getByRole("status").textContent).toBe("Committed abc1234.");
     });
 
-    it("brings the message back when the commit failed", async () => {
-      expect(await leaveWhileCommitting(({ reject }) => reject("locked"))).toBe("Fix login");
+    it("brings the message back and says why when the commit failed", async () => {
+      const { show, settle } = commitAndLeave();
+      await settle(({ reject }) => reject("locked"));
+
+      show();
+      expect(messageBox().value).toBe("Fix login");
+      expect(screen.getByRole("alert").textContent).toBe("locked");
+    });
+
+    it("shows it still running in a panel opened meanwhile, which then says how it failed", async () => {
+      const { show, settle, commits } = commitAndLeave();
+      const second = show();
+      expect(messageBox().value).toBe("Fix login");
+      const button = screen.getByRole("button", { name: "Committing…" }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      expect(commits()).toBe(1);
+
+      await settle(({ reject }) => reject("locked"));
+      expect(messageBox().value).toBe("Fix login");
+      expect(screen.getByRole("alert").textContent).toBe("locked");
+
+      // Ticking a file and another look at a tab do not lose the message; the failure was read.
+      fireEvent.click(screen.getByRole("checkbox", { name: "Include notes.md in the commit" }));
+      second.unmount();
+      show();
+      expect(messageBox().value).toBe("Fix login");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { name: "Commit 2 files" })).toBeDefined();
+    });
+
+    it("empties the box of a panel opened meanwhile once the commit is made", async () => {
+      const { show, settle } = commitAndLeave();
+      show();
+
+      await settle(({ resolve }) => resolve("abc1234"));
+
+      expect(messageBox().value).toBe("");
+      expect(screen.getByRole("status").textContent).toBe("Committed abc1234.");
     });
   });
 

@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight, Maximize2, RefreshCw, Undo2 } from "lucide-react";
 import { formatLineCount, type DiffTargets, type FileStat } from "../../lib/diff-stats";
-import { CHANGES_NOT_READ, commitPathsOf, type ChangeKind, type CommitDraft, type FileChange } from "../../lib/git-changes";
+import { CHANGES_NOT_READ, NO_COMMIT, commitPathsOf, type ChangeKind, type CommitDraft, type CommitEnd, type CommitState, type FileChange } from "../../lib/git-changes";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { FileDiff } from "./FileDiff";
@@ -25,7 +25,7 @@ export interface ChangesPanelProps {
   /** Goes up with every list read; open diffs read again then. */
   version: number;
   onReload: () => void;
-  /** Where each folder's commit message and unticked files are kept while this panel is not on screen. */
+  /** Where each folder's commit message, unticked files and running commit are kept while this panel is not on screen. */
   drafts?: Map<string, CommitDraft>;
   /** The user's pull requests in this repository, newest first; none shown when null (gh missing, not on GitHub). */
   pullRequests?: PullRequestSummary[] | null;
@@ -68,12 +68,6 @@ const KIND_LABEL: Record<ChangeKind, { letter: string; name: string; style: stri
 
 /** How long Discard/Delete waits for its confirming second click. */
 const CONFIRM_DISCARD_MS = 4000;
-
-type CommitState =
-  | { status: "idle" }
-  | { status: "committing" }
-  | { status: "done"; hash: string }
-  | { status: "failed"; error: string };
 
 type DiscardNotice = { tone: "status" | "alert"; text: string };
 
@@ -226,10 +220,26 @@ export function ChangesPanel({
   const [fileFilter, setFileFilter] = useState("");
   const [openPath, setOpenPath] = useState<string | null>(null);
   const [message, setMessage] = useState(() => drafts?.get(rootPath)?.message ?? "");
+  const [commit, setCommit] = useState<CommitState>(() => drafts?.get(rootPath)?.commit ?? NO_COMMIT);
   useEffect(() => {
-    drafts?.set(rootPath, { message, excluded });
-  }, [drafts, rootPath, message, excluded]);
-  const [commit, setCommit] = useState<CommitState>({ status: "idle" });
+    // How a commit ended is said once: a panel opened later starts without it.
+    drafts?.set(rootPath, { message, excluded, commit: commit.status === "committing" ? commit : NO_COMMIT });
+  }, [drafts, rootPath, message, excluded, commit]);
+  // A commit can outlive the panel that began it, so the panel on screen when it ends says how it went.
+  useEffect(() => {
+    if (commit.status !== "committing") return;
+    let isGone = false;
+    void commit.ended.then((end) => {
+      if (isGone) return;
+      setCommit(end);
+      if (end.status !== "done") return;
+      setMessage("");
+      setOpenPath(null);
+    });
+    return () => {
+      isGone = true;
+    };
+  }, [commit]);
   const [discardingPath, setDiscardingPath] = useState<string | null>(null);
   const [discardNotice, setDiscardNotice] = useState<DiscardNotice | null>(null);
 
@@ -280,27 +290,24 @@ export function ChangesPanel({
       return next;
     });
 
-  const handleCommit = async () => {
+  const handleCommit = () => {
     if (!canCommit) return;
     setDiscardNotice(null);
-    setCommit({ status: "committing" });
-    // The commit can end after this panel is gone: what it takes is no longer a draft, unless it fails.
-    drafts?.set(rootPath, { message: "", excluded });
-    try {
-      const hash = await invoke<string>("commit_session_changes", {
-        path: rootPath,
-        files: commitPathsOf(chosen),
-        message: message.trim(),
-      });
-      setCommit({ status: "done", hash });
-      setMessage("");
-      setOpenPath(null);
-    } catch (error) {
-      const kept = drafts?.get(rootPath);
-      if (kept?.message === "") drafts?.set(rootPath, { ...kept, message });
-      setCommit({ status: "failed", error: String(error) });
-    }
-    onReload();
+    const ended = invoke<string>("commit_session_changes", {
+      path: rootPath,
+      files: commitPathsOf(chosen),
+      message: message.trim(),
+    }).then(
+      (hash): CommitEnd => ({ status: "done", hash }),
+      (error): CommitEnd => ({ status: "failed", error: String(error) }),
+    );
+    setCommit({ status: "committing", ended });
+    void ended.then((end) => {
+      // Kept for the next panel when none is on screen; one that is writes over it.
+      const draft = drafts?.get(rootPath);
+      if (draft) drafts?.set(rootPath, { ...draft, message: end.status === "done" ? "" : draft.message, commit: end });
+      onReload();
+    });
   };
 
   const handleDiscard = async (change: FileChange) => {
@@ -476,7 +483,7 @@ export function ChangesPanel({
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && canCommit) {
                 e.preventDefault();
-                void handleCommit();
+                handleCommit();
               }
             }}
             rows={2}
@@ -490,7 +497,7 @@ export function ChangesPanel({
           )}
           <Button
             variant="primary"
-            onClick={() => void handleCommit()}
+            onClick={handleCommit}
             disabled={!canCommit}
             aria-describedby={hiddenChosenCount > 0 ? hiddenNoteId : undefined}
             className="w-full"

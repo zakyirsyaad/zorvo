@@ -229,6 +229,18 @@ describe("finding a shell task and its tool call", () => {
   const process = (command: string, startedAt: number): BackgroundTask => ({ ...shellTask, name: command, startedAt });
   const one = (...tools: ToolExecution[]): ChatMessage[] => [{ id: "m", role: "agent", content: "", timestamp: 1, tools }];
 
+  it("parses a launch's command once, and again only for an updated tool call", () => {
+    const read = vi.fn(() => "cd /w && pnpm dev");
+    const launched: ToolExecution = Object.defineProperty(launch("dev", "", NOW - 60_000), "command", { get: read, enumerable: true });
+    const find = (found: ToolExecution) => shellToolFor(process("pnpm dev", NOW - 59_000), one(found))?.id;
+
+    expect(find(launched)).toBe("dev");
+    read.mockClear();
+    expect(find(launched)).toBe("dev");
+    expect(read).not.toHaveBeenCalled();
+    expect(find({ ...launched, command: "pnpm build" })).toBeUndefined();
+  });
+
   it("keeps a process with its own launch when the same command runs again", () => {
     const first = launch("first", "pnpm dev", NOW - 60_000, { status: "running", details: [{ kind: "text", text: "ready" }] });
     const again = launch("again", "pnpm dev", NOW - 5_000, { status: "failed", details: [{ kind: "text", text: "port in use" }] });

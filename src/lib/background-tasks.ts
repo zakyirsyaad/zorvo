@@ -556,15 +556,28 @@ function withoutComments(command: string): string {
   return out;
 }
 
-/** Whether a launch ran `command`, the scan's text for a process. */
-function launchedCommand(tool: ToolExecution, command: string): boolean {
-  if (tool.kind !== 'execute') return false;
+const formsByTool = new WeakMap<ToolExecution, ReadonlySet<string>>();
+
+/**
+ * Every form a process may show a launch's command in. Kept per tool call: a shell tab asks on every streamed
+ * frame, and an update to a call gives a new object, so a changed command is parsed again.
+ */
+function formsOf(tool: ToolExecution): ReadonlySet<string> {
+  const known = formsByTool.get(tool);
+  if (known) return known;
   // Lines stay apart until the forms are made: a line break separates commands as `;` does.
   // A launch whose input names no command is matched by its title, as a whole command.
   const given = (tool.command ?? tool.name).replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim();
   // An agent's own wrapper keeps the comments, a process that replaced its shell has none.
   const forms = new Set([...launchForms(given), ...launchForms(withoutComments(given).trim())]);
-  return [...forms].some(
+  formsByTool.set(tool, forms);
+  return forms;
+}
+
+/** Whether a launch ran `command`, the scan's text for a process. */
+function launchedCommand(tool: ToolExecution, command: string): boolean {
+  if (tool.kind !== 'execute') return false;
+  return [...formsOf(tool)].some(
     (launched) => sameCommand(launched, command) || isExecOf(command, launched),
   );
 }

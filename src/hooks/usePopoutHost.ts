@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { AgentProfile, ChatMessage, Session } from '../types';
 import { removedAgentNameFor, type EnabledSettings } from '../lib/enabled-agents';
@@ -35,14 +35,17 @@ export interface PopoutHostOptions {
 }
 
 /**
- * Main-window side of the popout bridge: answers popouts with snapshots of
- * their session, re-sends a snapshot whenever that session changes, and
- * performs the actions popouts forward.
+ * How often a popout hears of a session that keeps changing: a streaming agent changes it every
+ * frame, and each snapshot is written, read and drawn again as a whole.
  */
+const SNAPSHOT_INTERVAL_MS = 100;
+
 interface SentSnapshot {
   session: Session | undefined;
   messages: ChatMessage[] | undefined;
   statusKey: string;
+  /** `performance.now()` when it went out. */
+  sentAt: number;
 }
 
 /** The name of the session's agent when it was removed and the session is not running, else null. */
@@ -56,6 +59,11 @@ function removedAgentNameOf(
 const statusKeyOf = (status: SessionLiveStatus, removedAgentName: string | null) =>
   JSON.stringify([status, removedAgentName]);
 
+/**
+ * Main-window side of the popout bridge: answers popouts with snapshots of
+ * their session, re-sends a snapshot whenever that session changes, and
+ * performs the actions popouts forward.
+ */
 export function usePopoutHost({
   sessions,
   transcripts,
@@ -69,28 +77,69 @@ export function usePopoutHost({
   // live status changed.
   const poppedOutRef = useRef(new Map<string, SentSnapshot>());
   const latest = useLatest({ sessions, transcripts, ensureLoaded, onAction, statusOf, agentCatalog });
+  // The changes that wait for their interval to pass, one timer per session.
+  const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  const snapshotNow = useCallback(
+    (sessionId: string) => {
+      const { sessions: current, transcripts: messages, statusOf: liveStatusOf, agentCatalog: catalog } = latest.current;
+      const session = current.find((s) => s.id === sessionId);
+      const status = liveStatusOf(sessionId);
+      const removedName = removedAgentNameOf(session, catalog);
+      return {
+        payload: buildSessionSnapshot(sessionId, current, messages, status, removedName),
+        state: { session, messages: messages[sessionId], statusKey: statusKeyOf(status, removedName) },
+      };
+    },
+    [latest],
+  );
+
+  /** Answers a popout that asked. It does not count for the interval, so the next change goes out at once. */
+  const answer = useCallback(
+    (sessionId: string) => {
+      const { payload, state } = snapshotNow(sessionId);
+      poppedOutRef.current.set(sessionId, { ...state, sentAt: -Infinity });
+      emit(SESSION_SNAPSHOT_EVENT, payload).catch(() => {});
+    },
+    [snapshotNow],
+  );
+
+  /** Sends an open popout what changed, now or once the interval has passed. */
+  const sync = useCallback(
+    (sessionId: string) => {
+      const timers = timersRef.current;
+      const run = () => {
+        const last = poppedOutRef.current.get(sessionId);
+        if (!last) return;
+        const { payload, state } = snapshotNow(sessionId);
+        if (state.session === last.session && state.messages === last.messages && state.statusKey === last.statusKey) return;
+        const now = performance.now();
+        const wait = last.sentAt + SNAPSHOT_INTERVAL_MS - now;
+        if (wait <= 0) {
+          poppedOutRef.current.set(sessionId, { ...state, sentAt: now });
+          emit(SESSION_SNAPSHOT_EVENT, payload).catch(() => {});
+        } else if (!timers.has(sessionId)) {
+          const runLater = () => {
+            timers.delete(sessionId);
+            run();
+          };
+          timers.set(sessionId, setTimeout(runLater, wait));
+        }
+      };
+      run();
+    },
+    [snapshotNow],
+  );
 
   useEffect(() => {
-    const sendSnapshot = (sessionId: string) => {
-      const { sessions: current, transcripts: messages, statusOf: liveStatusOf, agentCatalog: catalog } =
-        latest.current;
-      const status = liveStatusOf(sessionId);
-      const removedName = removedAgentNameOf(current.find((s) => s.id === sessionId), catalog);
-      poppedOutRef.current.set(sessionId, {
-        session: current.find((s) => s.id === sessionId),
-        messages: messages[sessionId],
-        statusKey: statusKeyOf(status, removedName),
-      });
-      emit(SESSION_SNAPSHOT_EVENT, buildSessionSnapshot(sessionId, current, messages, status, removedName)).catch(() => {});
-    };
-
+    const timers = timersRef.current;
     let isCancelled = false;
     const unlisteners: UnlistenFn[] = [];
     const keep = (unlisten: UnlistenFn) => (isCancelled ? unlisten() : unlisteners.push(unlisten));
 
     listen<PopoutReadyPayload>(POPOUT_READY_EVENT, ({ payload }) => {
       latest.current.ensureLoaded(payload.sessionId);
-      sendSnapshot(payload.sessionId);
+      answer(payload.sessionId);
     })
       .then(keep)
       .catch(() => {});
@@ -113,21 +162,14 @@ export function usePopoutHost({
     return () => {
       isCancelled = true;
       unlisteners.forEach((unlisten) => unlisten());
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
     };
-  }, [latest]);
+  }, [latest, answer]);
 
   // Keep every open popout in sync, sending only what changed. Runs after
   // every render: the live status lives outside sessions and transcripts.
   useEffect(() => {
-    poppedOutRef.current.forEach((last, sessionId) => {
-      const session = sessions.find((s) => s.id === sessionId);
-      const messages = transcripts[sessionId];
-      const status = statusOf(sessionId);
-      const removedName = removedAgentNameOf(session, agentCatalog);
-      const statusKey = statusKeyOf(status, removedName);
-      if (session === last.session && messages === last.messages && statusKey === last.statusKey) return;
-      poppedOutRef.current.set(sessionId, { session, messages, statusKey });
-      emit(SESSION_SNAPSHOT_EVENT, buildSessionSnapshot(sessionId, sessions, transcripts, status, removedName)).catch(() => {});
-    });
+    [...poppedOutRef.current.keys()].forEach(sync);
   });
 }

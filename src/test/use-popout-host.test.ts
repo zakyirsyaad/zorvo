@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import type { ChatMessage, Session } from "../types";
 
@@ -28,6 +28,37 @@ describe("usePopoutHost", () => {
   beforeEach(() => {
     emitted.length = 0;
     listeners.clear();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("sends a streaming session about ten times a second, and its last state once the stream stops", async () => {
+    vi.useFakeTimers();
+    const props = {
+      sessions: [session("s-1")],
+      transcripts: { "s-1": [message("a")] } as Record<string, ChatMessage[]>,
+      ensureLoaded: () => {},
+      onAction: () => {},
+    };
+    const { rerender } = renderHook((p: typeof props) => usePopoutHost(p), { initialProps: props });
+    await act(async () => {});
+    act(() => listeners.get("popout-ready")?.({ payload: { sessionId: "s-1" } }));
+    const before = snapshotsFor("s-1").length;
+
+    // A chunk every 20 ms for a second, as an agent streams.
+    for (let chunk = 1; chunk <= 50; chunk += 1) {
+      rerender({ ...props, transcripts: { "s-1": [{ ...message("a"), content: `chunk ${chunk}` }] } });
+      act(() => vi.advanceTimersByTime(20));
+    }
+    act(() => vi.advanceTimersByTime(200));
+
+    const sent = snapshotsFor("s-1").slice(before);
+    expect(sent.length).toBeGreaterThanOrEqual(8);
+    expect(sent.length).toBeLessThanOrEqual(12);
+    expect((sent.at(-1)?.payload as { messages: ChatMessage[] }).messages[0].content).toBe("chunk 50");
+
+    // Nothing changed since: nothing more goes out.
+    act(() => vi.advanceTimersByTime(1000));
+    expect(snapshotsFor("s-1")).toHaveLength(before + sent.length);
   });
 
   it("re-sends a popout's snapshot only when its own session changes, and stops once it closes", async () => {

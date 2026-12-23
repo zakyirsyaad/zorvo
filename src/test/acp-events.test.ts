@@ -1085,6 +1085,50 @@ describe("the notes an agent sends in _meta", () => {
 
     expect(again).toHaveLength(1);
   });
+
+  const say = (id: string): ChatMessage => ({ id, role: "user", content: "go on", timestamp: 1 });
+  const hook = {
+    sessionUpdate: "agent_message_chunk",
+    content: { type: "text", text: "" },
+    _meta: { source: "stop_hook_notice", stopReason: "no progress" },
+  };
+  const goal = (value: unknown) => ({ sessionUpdate: "session_info_update", _meta: { "opencode/goal": value } });
+  const notes = (messages: readonly ChatMessage[]) => messages.flatMap((m) => (m.note ? [m.note.text] : []));
+
+  it("says again that a hook ended a later turn, and once within a turn", () => {
+    const c = ctx();
+    const first = applyAcpUpdate(applyAcpUpdate([say("u1")], hook, c), hook, c);
+    expect(notes(first)).toHaveLength(1);
+
+    const second = applyAcpUpdate([...first, say("u2")], hook, c);
+
+    expect(second[second.length - 1].note?.text).toBe("Turn stopped by a hook: no progress");
+    expect(notes(second)).toHaveLength(2);
+  });
+
+  it("says a notice again in a later turn", () => {
+    const c = ctx();
+    const notice = { sessionUpdate: "notice", severity: "warning", title: "Usage at 90%" };
+    const first = applyAcpUpdate([say("u1")], notice, c);
+
+    expect(notes(applyAcpUpdate([...first, say("u2")], notice, c))).toEqual(["Usage at 90%", "Usage at 90%"]);
+  });
+
+  it("says a goal once however many turns repeat it, and each time it is cleared", () => {
+    const c = ctx();
+    const set = goal({ id: "g", objective: "ship it", status: "active", updatedAt: 5 });
+    const other = goal({ id: "h", objective: "test it", status: "active", updatedAt: 6 });
+    let messages = applyAcpUpdate([say("u1")], set, c);
+    messages = applyAcpUpdate([...messages, say("u2")], set, c);
+    expect(notes(messages)).toEqual(["Goal: ship it"]);
+
+    messages = applyAcpUpdate(messages, goal(null), c);
+    messages = applyAcpUpdate([...messages, say("u3")], goal(null), c);
+    expect(notes(messages)).toEqual(["Goal: ship it", "Goal cleared"]);
+
+    messages = applyAcpUpdate(applyAcpUpdate(messages, other, c), goal(null), c);
+    expect(notes(messages)).toEqual(["Goal: ship it", "Goal cleared", "Goal: test it", "Goal cleared"]);
+  });
 });
 
 describe("a permission request's tool call", () => {

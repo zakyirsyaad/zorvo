@@ -615,9 +615,11 @@ function withCompactionSummary(
   });
 }
 
+const GOAL_CLEARED_KEY = 'goal:cleared';
+
 /** The goal line an OpenCode goal update says, or undefined when it says nothing usable. */
 function openCodeGoalNote(goal: unknown): ChatMessage['note'] | undefined {
-  if (goal === null) return { key: 'goal:cleared', text: 'Goal cleared' };
+  if (goal === null) return { key: GOAL_CLEARED_KEY, text: 'Goal cleared' };
   if (!isObject(goal)) return undefined;
   const id = str(goal.id);
   const objective = str(goal.objective);
@@ -638,7 +640,7 @@ function qwenGoalNote(state: unknown, card: unknown): ChatMessage['note'] | unde
   const goal = isObject(state) ? state.goal : undefined;
   const objective = isObject(goal) ? str(goal.objective) : undefined;
   const kind = isObject(card) ? str(card.kind) : undefined;
-  if (kind === 'cleared') return { key: 'goal:cleared', text: 'Goal cleared' };
+  if (kind === 'cleared') return { key: GOAL_CLEARED_KEY, text: 'Goal cleared' };
   if (!objective) return undefined;
   const name = escapeVisible(objective.trim().slice(0, 160));
   const word =
@@ -692,11 +694,24 @@ export function noteOf(update: Json): ChatMessage['note'] | undefined {
 }
 
 /**
+ * Whether the chat already says a note. A hook or a notice is about its turn, so a later turn says it
+ * again. A goal is about the session, and an agent may repeat the same snapshot in every turn.
+ */
+function isNoteShown(messages: readonly ChatMessage[], { key }: NonNullable<ChatMessage['note']>): boolean {
+  if (key === GOAL_CLEARED_KEY) {
+    const goals = messages.filter((message) => message.note?.key.startsWith('goal:'));
+    return goals[goals.length - 1]?.note?.key === key;
+  }
+  const turnStart = key.startsWith('goal:') ? 0 : messages.map((message) => message.role).lastIndexOf('user') + 1;
+  return messages.slice(turnStart).some((message) => message.note?.key === key);
+}
+
+/**
  * Shows a note as Zorvo's own row, once. A note that arrives after the turn ended
  * explains the silence, so it also takes back the empty-command mark.
  */
 export function withNote(messages: ChatMessage[], note: NonNullable<ChatMessage['note']>, ctx: AcpReducerContext): ChatMessage[] {
-  if (messages.some((message) => message.note?.key === note.key)) return messages;
+  if (isNoteShown(messages, note)) return messages;
   const cleared = messages.map((message) => {
     if (!message.emptyCommandReply) return message;
     const { emptyCommandReply: _cleared, ...rest } = message;

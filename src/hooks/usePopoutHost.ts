@@ -5,6 +5,7 @@ import { removedAgentNameFor, type EnabledSettings } from '../lib/enabled-agents
 import {
   POPOUT_ACTION_EVENT,
   POPOUT_CLOSED_EVENT,
+  POPOUT_HOST_READY_EVENT,
   POPOUT_READY_EVENT,
   SESSION_SNAPSHOT_EVENT,
   type PopoutAction,
@@ -20,6 +21,8 @@ import { useLatest } from './useLatest';
 
 export interface PopoutHostOptions {
   sessions: readonly Session[];
+  /** Whether the saved sessions are read. Until then no popout is called, or it would hear that its session is gone. */
+  isLoaded?: boolean;
   transcripts: Record<string, ChatMessage[]>;
   ensureLoaded: (sessionId: string) => void;
   onAction: (sessionId: string, action: Exclude<PopoutAction, { kind: 'add-agent' }>) => void;
@@ -65,6 +68,7 @@ const statusKeyOf = (status: SessionLiveStatus, removedAgentName: string | null)
  */
 export function usePopoutHost({
   sessions,
+  isLoaded = true,
   transcripts,
   ensureLoaded,
   onAction,
@@ -78,6 +82,8 @@ export function usePopoutHost({
   const latest = useLatest({ sessions, transcripts, ensureLoaded, onAction, statusOf, agentCatalog });
   // The changes that wait for their interval to pass, one timer per session.
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  // Settles once a popout's request would be heard.
+  const listeningRef = useRef<Promise<unknown>>(Promise.resolve());
 
   const snapshotNow = useCallback(
     (sessionId: string) => {
@@ -136,7 +142,7 @@ export function usePopoutHost({
     const unlisteners: UnlistenFn[] = [];
     const keep = (unlisten: UnlistenFn) => (isCancelled ? unlisten() : unlisteners.push(unlisten));
 
-    listen<PopoutReadyPayload>(POPOUT_READY_EVENT, ({ payload }) => {
+    listeningRef.current = listen<PopoutReadyPayload>(POPOUT_READY_EVENT, ({ payload }) => {
       latest.current.ensureLoaded(payload.sessionId);
       answer(payload.sessionId);
     })
@@ -165,6 +171,18 @@ export function usePopoutHost({
       timers.clear();
     };
   }, [latest, answer]);
+
+  // The open popouts are known only in memory, so a page that starts anew calls them.
+  useEffect(() => {
+    if (!isLoaded) return;
+    let isCancelled = false;
+    listeningRef.current
+      .then(() => (isCancelled ? undefined : emit(POPOUT_HOST_READY_EVENT)))
+      .catch(() => {});
+    return () => {
+      isCancelled = true;
+    };
+  }, [isLoaded]);
 
   // Keep every open popout in sync, sending only what changed. Runs after
   // every render: the live status lives outside sessions and transcripts.

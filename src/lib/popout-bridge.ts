@@ -13,6 +13,8 @@ import type { ChatMessage, ContextUsage, ElicitationAnswer, Session } from '../t
 export const POPOUT_READY_EVENT = 'popout-ready';
 export const SESSION_SNAPSHOT_EVENT = 'session-snapshot';
 export const POPOUT_ACTION_EVENT = 'popout-action';
+/** The main window's page started, perhaps anew while popouts were open: each asks for its session again. */
+export const POPOUT_HOST_READY_EVENT = 'popout-host-ready';
 /** A popout window is going away; the main window stops syncing it. */
 export const POPOUT_CLOSED_EVENT = 'popout-closed';
 

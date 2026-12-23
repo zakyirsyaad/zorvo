@@ -177,6 +177,39 @@ describe("Popout windows", () => {
     expect(emitted.filter((e) => e.event === "popout-ready")).toHaveLength(2);
   });
 
+  it("asks for its session again when the main window's page has started anew", async () => {
+    await act(async () => {
+      render(<PopoutApp sessionId="s-1" />);
+    });
+    await deliver("session-snapshot", { sessionId: "s-1", session: runningSession, messages: [] });
+    expect(emitted.filter((e) => e.event === "popout-ready")).toHaveLength(1);
+
+    await deliver("popout-host-ready", null);
+
+    expect(emitted.filter((e) => e.event === "popout-ready")).toHaveLength(2);
+    expect(emitted.at(-1)).toEqual({ event: "popout-ready", payload: { sessionId: "s-1" } });
+  });
+
+  it("says its session was deleted once the main window no longer has it", async () => {
+    await act(async () => {
+      render(<PopoutApp sessionId="s-1" />);
+    });
+    expect(screen.getByText("Connecting to the main window…")).toBeDefined();
+    await deliver("session-snapshot", {
+      sessionId: "s-1",
+      session: runningSession,
+      messages: [{ id: "m-1", role: "agent", content: "Ready when you are", timestamp: 1 }],
+    });
+    // The session goes first, its transcript once the state is written.
+    await deliver("session-snapshot", { sessionId: "s-1", session: null, messages: [], messageIds: ["m-1"] });
+    expect(screen.getByText("This session was deleted. You can close this window.")).toBeDefined();
+    expect(screen.queryByText("Ready when you are")).toBeNull();
+
+    await deliver("session-snapshot", { sessionId: "s-1", session: null, messages: [] });
+    expect(screen.getByText("This session was deleted. You can close this window.")).toBeDefined();
+    expect(screen.queryByText("Connecting to the main window…")).toBeNull();
+  });
+
   it("shows an agent's top-up ask and forwards the choice to the main window", async () => {
     await act(async () => {
       render(<PopoutApp sessionId="s-1" />);

@@ -101,6 +101,26 @@ describe("usePopoutHost", () => {
     expect((snapshotsFor("s-1").at(-1)?.payload as { messages: ChatMessage[] }).messages[0].content).toBe("cut \ufffd");
   });
 
+  it("asks open popouts to call in once it listens and the saved sessions are in, as after a reload of its page", async () => {
+    const props = {
+      sessions: [] as Session[],
+      transcripts: {} as Record<string, ChatMessage[]>,
+      ensureLoaded: () => {},
+      onAction: () => {},
+      isLoaded: false,
+    };
+    const calls = () => emitted.filter((e) => e.event === "popout-host-ready");
+    const { rerender } = renderHook((p: typeof props) => usePopoutHost(p), { initialProps: props });
+    await act(async () => {});
+    // Not yet: with no sessions read, every popout would hear that its session is gone.
+    expect(calls()).toHaveLength(0);
+
+    rerender({ ...props, sessions: [session("s-1")], isLoaded: true });
+    await act(async () => {});
+    expect(listeners.has("popout-ready")).toBe(true);
+    expect(calls()).toHaveLength(1);
+  });
+
   it("re-sends a popout's snapshot only when its own session changes, and stops once it closes", async () => {
     const sessions = [session("s-1"), session("s-2")];
     const props = {

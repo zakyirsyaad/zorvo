@@ -40,6 +40,7 @@ const pageComment = (id: string, overrides: Partial<ArtifactComment> = {}): Arti
 interface Props {
   shownPage: PageRef | null;
   shownCanvas?: ShownCanvasRef | null;
+  listedIds?: ReadonlySet<string>;
   initial?: ArtifactComment[];
 }
 
@@ -47,7 +48,7 @@ function renderComments(props: Props) {
   const forget = vi.fn();
   const onError = vi.fn();
   const view = renderHook(
-    ({ shownPage, shownCanvas = null }: Props) => {
+    ({ shownPage, shownCanvas = null, listedIds }: Props) => {
       const [comments, setComments] = useState<ArtifactComment[]>(props.initial ?? []);
       const state = useArtifactComments({
         sessionId: 's-1',
@@ -55,6 +56,7 @@ function renderComments(props: Props) {
         update: (_sessionId, change) => setComments(change),
         shownPage,
         shownCanvas,
+        listedIds,
         forget,
         onError,
       });
@@ -201,6 +203,77 @@ describe('useArtifactComments', () => {
     expect(result.current.comments).toHaveLength(1);
     expect(result.current.comments[0]).toMatchObject({ artifactId: A1, version: 3, body: 'Badge' });
     expect(result.current.state.candidate).toBeNull();
+  });
+
+  it('keeps an unfinished edit by comment, and drops it with the comment', () => {
+    const { result, rerender } = renderComments({ shownPage: PAGE, initial: [pageComment('c1'), pageComment('c2')] });
+    act(() => result.current.state.setEditDraft('c1', 'Rewritten'));
+
+    rerender({ shownPage: null });
+    rerender({ shownPage: PAGE });
+    expect(result.current.state.editDraftOf('c1')).toBe('Rewritten');
+    expect(result.current.state.editDraftOf('c2')).toBeNull();
+
+    act(() => result.current.state.deleteComment('c1'));
+    expect(result.current.state.editDraftOf('c1')).toBeNull();
+  });
+
+  it('a comment being written on one page leaves another page free, and waits for its own', () => {
+    const other = { ...PAGE, artifactId: A2 };
+    const { result, rerender } = renderComments({ shownPage: PAGE });
+    act(() => result.current.state.setCommenting(true));
+    deliver(textPick('first'));
+    act(() => result.current.state.setCandidateBody('Half written'));
+
+    rerender({ shownPage: other });
+    expect(result.current.state.candidate).toBeNull();
+    expect(result.current.state.candidateBody()).toBe('');
+    act(() => result.current.state.setCommenting(true));
+    deliver(textPick('second', other));
+
+    expect(result.current.state.candidate).toMatchObject({ page: other, anchor: { quote: 'second' }, isPickHeld: false });
+    act(() => result.current.state.setCandidateBody('On the other page'));
+    act(() => void result.current.state.saveCandidate());
+    expect(result.current.comments).toEqual([expect.objectContaining({ artifactId: A2, body: 'On the other page' })]);
+
+    rerender({ shownPage: PAGE });
+    expect(result.current.state.candidate).toMatchObject({ page: PAGE, anchor: { quote: 'first' } });
+    expect(result.current.state.candidateBody()).toBe('Half written');
+  });
+
+  it('a comment being written goes with its artifact, and stays while the list is not read', () => {
+    const { result, rerender } = renderComments({ shownPage: PAGE, listedIds: new Set([A1]) });
+    act(() => result.current.state.setCommenting(true));
+    deliver(textPick());
+    act(() => result.current.state.setCandidateBody('Half written'));
+
+    rerender({ shownPage: null, listedIds: undefined });
+    rerender({ shownPage: PAGE, listedIds: new Set([A1]) });
+    expect(result.current.state.candidateBody()).toBe('Half written');
+
+    rerender({ shownPage: null, listedIds: new Set([A2]) });
+    // A design system shown again gets the same key back: what was removed with it must not return.
+    rerender({ shownPage: PAGE, listedIds: new Set([A1, A2]) });
+    expect(result.current.state.candidate).toBeNull();
+    expect(result.current.state.candidateBody()).toBe('');
+  });
+
+  it('says where a comment with text waits, also when its page is not on screen', () => {
+    const { result, rerender } = renderComments({ shownPage: PAGE });
+    act(() => result.current.state.setCommenting(true));
+    deliver(textPick());
+    act(() => result.current.state.setCandidateBody('  '));
+    expect(result.current.state.isWritingOn('s-1', A1)).toBe(false);
+
+    act(() => result.current.state.setCandidateBody('Half written'));
+    rerender({ shownPage: null });
+    expect(result.current.state.isWritingOn('s-1', A1)).toBe(true);
+    expect(result.current.state.isWritingOn('s-1', A2)).toBe(false);
+    expect(result.current.state.isWritingOn('s-2', A1)).toBe(false);
+
+    rerender({ shownPage: PAGE });
+    act(() => result.current.state.cancelCandidate());
+    expect(result.current.state.isWritingOn('s-1', A1)).toBe(false);
   });
 
   it('turning on invokes artifact_comment_mode with the page ids and on', async () => {

@@ -10,7 +10,7 @@ import { DelimitedTable } from "./DelimitedTable";
 import { SandboxedHtml } from "./SandboxedHtml";
 import { previewKindOf } from "../../lib/file-preview-kind";
 import { parseDelimited } from "../../lib/delimited";
-import { parse as parseYaml } from "yaml";
+import { parseStructured } from "../../lib/structured-text";
 import { useFileContent } from "../../hooks/useFileContent";
 import { useLatest } from "../../hooks/useLatest";
 import { useChangedLines } from "../../hooks/useChangedLines";
@@ -216,16 +216,19 @@ export function FileViewer({
   const canPreview = text !== null && kind !== null && kind !== "docx";
   const [view, setView] = useState<"preview" | "raw">("preview");
   useEffect(() => setView("preview"), [relativePath]);
-  const isPreview = canPreview && view === "preview";
+  const wantsPreview = canPreview && view === "preview";
   // Parsed only while the preview is on, so a huge or broken file does not slow Raw.
-  const parsed = useMemo<{ value: unknown } | { error: string } | null>(() => {
-    if (!isPreview || text === null || (kind !== "json" && kind !== "yaml")) return null;
+  const parsed = useMemo<{ documents: unknown[] } | { error: string } | null>(() => {
+    if (!wantsPreview || text === null || (kind !== "json" && kind !== "yaml")) return null;
     try {
-      return { value: kind === "json" ? (JSON.parse(text) as unknown) : parseYaml(text) };
+      return { documents: parseStructured(kind, text) };
     } catch (error) {
       return { error: errorMessage(error) };
     }
-  }, [isPreview, kind, text]);
+  }, [wantsPreview, kind, text]);
+  // A file that cannot be parsed (a tsconfig with comments) still has lines to read, so they take the tree's place.
+  const parseError = parsed && "error" in parsed ? parsed.error : null;
+  const isPreview = wantsPreview && parseError === null;
   const tableRows = useMemo(
     () =>
       isPreview && kind === "csv" && text !== null
@@ -300,13 +303,7 @@ export function FileViewer({
     </div>
   ) : kind === "json" || kind === "yaml" ? (
     <div className="min-h-0 flex-1 overflow-auto bg-ground">
-      {parsed && "error" in parsed ? (
-        <p role="alert" className="px-4 py-3 text-ui-sm text-danger">
-          {`This ${kind === "json" ? "JSON" : "YAML"} could not be read: ${parsed.error}`}
-        </p>
-      ) : parsed ? (
-        <JsonTree value={parsed.value} />
-      ) : null}
+      {parsed && "documents" in parsed && <JsonTree documents={parsed.documents} />}
     </div>
   ) : kind === "csv" ? (
     <div className="flex min-h-0 flex-1 flex-col bg-ground">{tableRows && <DelimitedTable rows={tableRows} />}</div>
@@ -353,23 +350,28 @@ export function FileViewer({
             <div role="group" aria-label="File view" className={`${SEGMENTED_TRACK} shrink-0`}>
               <button
                 type="button"
-                aria-pressed={view === "preview"}
+                aria-pressed={isPreview}
                 onClick={() => setView("preview")}
-                className={segmentedItem(view === "preview", "px-2")}
+                className={segmentedItem(isPreview, "px-2")}
               >
                 Preview
               </button>
               <button
                 type="button"
-                aria-pressed={view === "raw"}
+                aria-pressed={!isPreview}
                 onClick={() => setView("raw")}
-                className={segmentedItem(view === "raw", "px-2")}
+                className={segmentedItem(!isPreview, "px-2")}
               >
                 Raw
               </button>
             </div>
           )}
         </div>
+      )}
+      {parseError !== null && (
+        <p className="border-b border-border px-4 py-1.5 text-caption text-fg-muted">
+          {`Shown as text, since this ${kind === "json" ? "JSON" : "YAML"} could not be read: ${parseError}`}
+        </p>
       )}
       {openError && (
         <p role="alert" className="border-b border-border px-4 py-1.5 text-caption text-danger">

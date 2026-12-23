@@ -82,7 +82,7 @@ describe("the gallery", () => {
 describe("a canvas in the gallery", () => {
   type TauriInternals = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
   const CANVAS = { key: "c-0123456789abcdef", folder: "/w/design/checkout", relative: "design/checkout", title: "Checkout", shownAt: NOW, artboards: 12 };
-  const CANVAS_ROW: GalleryRow = { sessionId: "s-9", sessionName: "Checkout flow", profileId: "claude-code", agentName: "Claude Code", isArchived: false, at: NOW, kind: "canvas", canvas: CANVAS };
+  const CANVAS_ROW: GalleryRow = { sessionId: "s-9", sessionName: "Checkout flow", profileId: "claude-code", agentName: "Claude Code", isArchived: false, at: NOW, kind: "canvas", canvas: CANVAS, commentCount: 0 };
 
   it("opens a canvas and removes it from its menu", async () => {
     const internals = (window as unknown as { __TAURI_INTERNALS__: TauriInternals }).__TAURI_INTERNALS__;
@@ -101,6 +101,27 @@ describe("a canvas in the gallery", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /^Remove/ }));
     await waitFor(() => expect(spy.mock.calls.filter(([cmd]) => cmd === "canvas_forget").map(([, args]) => args)).toEqual([{ sessionId: "s-9", key: CANVAS.key }]));
     spy.mockRestore();
+  });
+
+  it("asks before removing a canvas whose comments go with it", () => {
+    const spy = vi.spyOn((window as unknown as { __TAURI_INTERNALS__: TauriInternals }).__TAURI_INTERNALS__, "invoke");
+    render(<ArtifactGallery rows={[{ ...CANVAS_ROW, commentCount: 3 }]} onOpen={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Checkout" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Remove/ }));
+
+    expect(screen.getByRole("dialog", { name: "Remove Checkout" }).textContent).toContain("Remove Checkout? Its 3 comments are deleted too.");
+    expect(spy.mock.calls.filter(([cmd]) => cmd === "canvas_forget")).toEqual([]);
+    spy.mockRestore();
+  });
+
+  it("asks before removing a canvas with a half-written comment on it", () => {
+    render(<ArtifactGallery rows={[CANVAS_ROW]} onOpen={vi.fn()} isWritingOn={(sessionId, id) => sessionId === "s-9" && id === CANVAS.key} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Checkout" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Remove/ }));
+
+    expect(screen.getByRole("dialog", { name: "Remove Checkout" }).textContent).toContain("Remove Checkout? Its 1 comment is deleted too.");
   });
 });
 

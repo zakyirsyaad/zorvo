@@ -1732,6 +1732,7 @@ export default function App() {
                 onOpen={openFromGallery}
                 onOpenCanvas={openCanvasFromGallery}
                 onOpenDesignSystem={openDesignSystemFromGallery}
+                isWritingOn={artifactComments.isWritingOn}
                 onError={reportError}
                 onShowSidebar={isSidebarHidden ? () => setSidebarHidden(false) : undefined}
                 notice={settingsPage.section === null && noticeToast}

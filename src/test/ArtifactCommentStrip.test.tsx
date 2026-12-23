@@ -43,6 +43,9 @@ function state(overrides: Partial<ArtifactCommentsState> = {}): ArtifactComments
     canvasMissing: new Map(),
     editComment: vi.fn(),
     deleteComment: vi.fn(),
+    editDraftOf: () => null,
+    isWritingOn: () => false,
+    setEditDraft: vi.fn(),
     clearSent: vi.fn(),
     ...overrides,
   };
@@ -105,6 +108,29 @@ describe("ArtifactCommentStrip", () => {
     );
     expect(rows()).toHaveLength(1);
     expect(within(rows()[0]).getByText("1")).toBeTruthy();
+  });
+
+  it("keeps an unfinished edit when another viewer takes the strip's place", () => {
+    const drafts = new Map<string, string>();
+    const comments = state({
+      comments: [comment("c1")],
+      editDraftOf: (id) => drafts.get(id) ?? null,
+      setEditDraft: (id, body) => void (body === null ? drafts.delete(id) : drafts.set(id, body)),
+    });
+    const { unmount } = strip(comments);
+    fireEvent.click(within(rows()[0]).getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit comment 1" }), { target: { value: "Rewritten" } });
+
+    // Expand and Shrink mount another viewer, and its strip.
+    unmount();
+    const { unmount: unmountAgain } = strip(comments);
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Edit comment 1" }).value).toBe("Rewritten");
+
+    fireEvent.click(within(rows()[0]).getByRole("button", { name: "Cancel" }));
+    unmountAgain();
+    strip(comments);
+    expect(screen.queryByRole("textbox", { name: "Edit comment 1" })).toBeNull();
+    expect(screen.getByText("Body of c1")).toBeTruthy();
   });
 
   it("shows nothing while comment mode is off and there are no comments", () => {

@@ -1,5 +1,25 @@
+/** Shown in place of a list of changes that git could not give. */
+export const CHANGES_NOT_READ = 'The changes could not be read.';
+
 /** How a file differs from the last commit, as the backend's `ChangeKind`. */
 export type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked';
+
+/** How a commit ended. */
+export type CommitEnd = { status: 'done'; hash: string } | { status: 'failed'; error: string };
+
+/** A folder's commit; `ended` never rejects. */
+export type CommitState = { status: 'idle' } | { status: 'committing'; ended: Promise<CommitEnd> } | CommitEnd;
+
+export const NO_COMMIT: CommitState = { status: 'idle' };
+
+/** What the user has prepared for the next commit in one folder. */
+export interface CommitDraft {
+  message: string;
+  /** Paths left out of the commit. */
+  excluded: ReadonlySet<string>;
+  /** The commit under way, or one that ended with no panel on screen to say so. */
+  commit: CommitState;
+}
 
 /** One uncommitted change; paths are relative to the repository's root. */
 export interface FileChange {
@@ -7,6 +27,17 @@ export interface FileChange {
   /** Where a renamed file came from. */
   oldPath: string | null;
   kind: ChangeKind;
+}
+
+/**
+ * The unticked paths that are still changed. One that was committed or discarded meanwhile is ticked
+ * when it changes again, like any new change. An unread list (null) says nothing about them.
+ */
+export function stillChanged(excluded: ReadonlySet<string>, changes: readonly FileChange[] | null): ReadonlySet<string> {
+  if (changes === null) return excluded;
+  const listed = new Set(changes.map((change) => change.path));
+  const kept = [...excluded].filter((path) => listed.has(path));
+  return kept.length === excluded.size ? excluded : new Set(kept);
 }
 
 export type UnifiedRowKind = 'added' | 'removed' | 'context' | 'hunk' | 'note';

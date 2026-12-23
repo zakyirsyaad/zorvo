@@ -198,6 +198,184 @@ describe("ChangesPanel", () => {
     expect(screen.getByRole("alert").textContent).toContain("Please tell me who you are");
   });
 
+  describe("a commit still running when its tab is left", () => {
+    type Answer = { resolve: (hash: string) => void; reject: (reason: string) => void };
+    const messageBox = () => screen.getByRole("textbox", { name: "Commit message" }) as HTMLTextAreaElement;
+
+    function commitAndLeave() {
+      let answer: Answer | undefined;
+      const spy = vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd) =>
+        cmd === "commit_session_changes"
+          ? new Promise((resolve, reject) => (answer = { resolve, reject }))
+          : Promise.resolve(undefined),
+      );
+      const drafts = new Map();
+      const onReload = vi.fn();
+      const show = () =>
+        render(<ChangesPanel rootPath="/w/api" rootName="api" changes={CHANGES} version={1} onReload={onReload} drafts={drafts} />);
+      const first = show();
+      fireEvent.change(messageBox(), { target: { value: "Fix login" } });
+      fireEvent.click(screen.getByRole("button", { name: "Commit 3 files" }));
+      first.unmount();
+      const commits = () => spy.mock.calls.filter(([cmd]) => cmd === "commit_session_changes").length;
+      return { show, onReload, commits, settle: (how: (answer: Answer) => void) => act(async () => how(answer!)) };
+    }
+
+    it("does not bring back the message it committed", async () => {
+      const { show, settle, onReload } = commitAndLeave();
+      await settle(({ resolve }) => resolve("abc1234"));
+      expect(onReload).toHaveBeenCalledTimes(1);
+
+      show();
+      expect(messageBox().value).toBe("");
+      expect(screen.getByRole("status").textContent).toBe("Committed abc1234.");
+    });
+
+    it("brings the message back and says why when the commit failed", async () => {
+      const { show, settle } = commitAndLeave();
+      await settle(({ reject }) => reject("locked"));
+
+      show();
+      expect(messageBox().value).toBe("Fix login");
+      expect(screen.getByRole("alert").textContent).toBe("locked");
+    });
+
+    it("shows it still running in a panel opened meanwhile, which then says how it failed", async () => {
+      const { show, settle, commits } = commitAndLeave();
+      const second = show();
+      expect(messageBox().value).toBe("Fix login");
+      const button = screen.getByRole("button", { name: "Committing…" }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      expect(commits()).toBe(1);
+
+      await settle(({ reject }) => reject("locked"));
+      expect(messageBox().value).toBe("Fix login");
+      expect(screen.getByRole("alert").textContent).toBe("locked");
+
+      // Ticking a file and another look at a tab do not lose the message; the failure was read.
+      fireEvent.click(screen.getByRole("checkbox", { name: "Include notes.md in the commit" }));
+      second.unmount();
+      show();
+      expect(messageBox().value).toBe("Fix login");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { name: "Commit 2 files" })).toBeDefined();
+    });
+
+    it("empties the box of a panel opened meanwhile once the commit is made", async () => {
+      const { show, settle } = commitAndLeave();
+      show();
+
+      await settle(({ resolve }) => resolve("abc1234"));
+
+      expect(messageBox().value).toBe("");
+      expect(screen.getByRole("status").textContent).toBe("Committed abc1234.");
+    });
+  });
+
+  describe("an unticked file", () => {
+    const changed = (...paths: string[]): FileChange[] => paths.map((path) => ({ path, oldPath: null, kind: "modified" }));
+    const box = (path: string) => screen.getByRole("checkbox", { name: `Include ${path} in the commit` }) as HTMLInputElement;
+    const panel = (changes: FileChange[] | null, drafts = new Map()) => (
+      <ChangesPanel rootPath="/w/api" rootName="api" changes={changes} version={1} onReload={vi.fn()} drafts={drafts} />
+    );
+
+    it("is ticked again once the list was read without it", () => {
+      const { rerender } = render(panel(changed("a.ts", "b.ts")));
+      fireEvent.click(box("a.ts"));
+      fireEvent.click(box("b.ts"));
+
+      rerender(panel(changed("b.ts")));
+      rerender(panel(changed("a.ts", "b.ts")));
+
+      expect(box("a.ts").checked).toBe(true);
+      expect(box("b.ts").checked).toBe(false);
+    });
+
+    it("stays unticked while the list is not read", () => {
+      const { rerender } = render(panel(changed("a.ts", "b.ts")));
+      fireEvent.click(box("a.ts"));
+
+      rerender(panel(null));
+      rerender(panel(changed("a.ts", "b.ts")));
+
+      expect(box("a.ts").checked).toBe(false);
+    });
+
+    it("stays unticked when a commit's hook hides it for a moment", async () => {
+      let resolve: ((hash: string) => void) | undefined;
+      vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd) =>
+        cmd === "commit_session_changes" ? new Promise((done) => (resolve = done)) : Promise.resolve(undefined),
+      );
+      const { rerender } = render(panel(changed("a.ts", "b.ts")));
+      fireEvent.click(box("a.ts"));
+      fireEvent.change(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "Fix" } });
+      fireEvent.click(screen.getByRole("button", { name: "Commit 1 file" }));
+
+      rerender(panel(changed("b.ts")));
+      await act(async () => resolve?.("abc1234"));
+      rerender(panel(changed("a.ts")));
+
+      expect(box("a.ts").checked).toBe(false);
+    });
+  });
+
+  describe("with the list filtered", () => {
+    const FOUR: FileChange[] = ["a.ts", "b.ts", "c.env", "d.ts"].map((path) => ({ path, oldPath: null, kind: "modified" }));
+    const filterTo = (text: string) =>
+      fireEvent.change(screen.getByRole("searchbox", { name: "Filter changed files" }), { target: { value: text } });
+    const box = (path: string) => screen.getByRole("checkbox", { name: `Include ${path} in the commit` }) as HTMLInputElement;
+
+    it("Select all and Deselect all leave the hidden files as they are", () => {
+      renderPanel({ changes: FOUR });
+      fireEvent.click(box("c.env"));
+      fireEvent.click(box("a.ts"));
+      filterTo("a.ts");
+
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+      expect(box("a.ts").checked).toBe(true);
+      filterTo("");
+      expect(box("c.env").checked).toBe(false);
+
+      filterTo("a.ts");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Deselect all" }));
+      filterTo("");
+      expect(FOUR.map(({ path }) => box(path).checked)).toEqual([false, true, false, true]);
+    });
+
+    it("says how many files it commits that the filter hides", () => {
+      renderPanel({ changes: FOUR });
+      expect(screen.queryByText(/hidden by the filter/)).toBeNull();
+
+      filterTo("a.ts");
+      expect(screen.getByText("Includes 3 files hidden by the filter.")).toBeDefined();
+      filterTo(".ts");
+      expect(screen.getByText("Includes 1 file hidden by the filter.")).toBeDefined();
+    });
+
+    it("keeps its field while a filter is on, however short the list gets", () => {
+      const panel = (changes: FileChange[]) => (
+        <ChangesPanel rootPath="/w/api" rootName="api" changes={changes} version={1} onReload={vi.fn()} />
+      );
+      const { rerender } = render(panel(FOUR));
+      filterTo("a.ts");
+
+      rerender(panel(FOUR.slice(3)));
+
+      expect(screen.queryByRole("checkbox", { name: "Include d.ts in the commit" })).toBeNull();
+      filterTo("");
+      expect(box("d.ts")).toBeDefined();
+    });
+  });
+
+  it("says when the changes could not be read, and reads them again", () => {
+    const props = renderPanel({ changes: null, changesFailed: true });
+
+    expect(screen.queryByText("Reading the changes…")).toBeNull();
+    expect(screen.getByText("The changes could not be read.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(props.onReload).toHaveBeenCalledTimes(1);
+  });
+
   it("says when there is nothing to commit, without a commit box", () => {
     renderPanel({ changes: [] });
 

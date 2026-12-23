@@ -39,6 +39,9 @@ function commentsState(overrides: Partial<ArtifactCommentsState> = {}): Artifact
     canvasMissing: new Map(),
     editComment: vi.fn(),
     deleteComment: vi.fn(),
+    editDraftOf: () => null,
+    isWritingOn: () => false,
+    setEditDraft: vi.fn(),
     clearSent: vi.fn(),
     ...overrides,
   };

@@ -175,8 +175,10 @@ export function AppInspectorPane({
           rootPath={filesFolder.path}
           rootName={filesFolder.name}
           changes={inspector.changes.changes}
+          changesFailed={inspector.changes.hasFailed}
           version={inspector.changes.version}
           onReload={inspector.changes.reload}
+          drafts={inspector.commitDrafts}
           pullRequests={repoPullRequests}
           onOpenPullRequest={openPullRequest}
           githubProblem={githubProblem}
@@ -229,7 +231,8 @@ export function AppInspectorPane({
           viewedFile={inspector.viewedFile}
           onViewFile={inspector.viewFile}
           onCloseFile={inspector.closeFile}
-          version={inspector.changes.version}
+          // Outside git there is no list of changes to follow, so a turn's end is the sign to read again.
+          version={isRepository ? inspector.changes.version : turnsEnded}
           filesPrefix={inspector.filesPrefix}
           // Lines go into the message box only when Reply could: shown, enabled, not holding another session's comments.
           onInsertText={

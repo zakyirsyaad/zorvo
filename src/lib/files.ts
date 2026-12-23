@@ -14,6 +14,9 @@ export type ChildrenByFolder = Readonly<Record<string, readonly DirEntryInfo[]>>
 
 export const ROOT_FOLDER = "";
 
+/** The most entries `list_directory` returns for one folder; a longer listing comes back cut, with no other sign. */
+export const MAX_FOLDER_ENTRIES = 2000;
+
 function isDirEntryInfo(value: unknown): value is DirEntryInfo {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Record<string, unknown>;

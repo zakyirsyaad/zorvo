@@ -28,6 +28,8 @@ export interface ArtifactGalleryProps {
   notice?: ReactNode;
   /** Says why a canvas could not be removed. */
   onError?: (message: string) => void;
+  /** Whether a half-written comment waits on a session's canvas, which Remove would delete. */
+  isWritingOn?: (sessionId: string, key: string) => boolean;
 }
 
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_minmax(0,200px)_96px] items-center gap-4";
@@ -53,7 +55,7 @@ function rowDetail(row: GalleryRow): string {
   return row.kind === "canvas" ? canvasCountLabel(row.canvas.artboards) : `Version ${newestVersion(row.artifact)}`;
 }
 
-export function ArtifactGallery({ rows, onOpen, onOpenCanvas, onOpenDesignSystem, onShowSidebar, notice, onError = () => undefined }: ArtifactGalleryProps) {
+export function ArtifactGallery({ rows, onOpen, onOpenCanvas, onOpenDesignSystem, onShowSidebar, notice, onError = () => undefined, isWritingOn }: ArtifactGalleryProps) {
   const [query, setQuery] = useState("");
   const shown = filterGallery(rows, query);
 
@@ -130,7 +132,7 @@ export function ArtifactGallery({ rows, onOpen, onOpenCanvas, onOpenDesignSystem
                     </button>
                     {/* Pages keep the menu's place, so every row's columns line up. */}
                     {row.kind === "canvas" ? (
-                      <CanvasMenu sessionId={row.sessionId} canvasKey={row.canvas.key} title={row.canvas.title} onError={onError} />
+                      <CanvasMenu sessionId={row.sessionId} canvasKey={row.canvas.key} title={row.canvas.title} commentCount={row.commentCount + (isWritingOn?.(row.sessionId, row.canvas.key) ? 1 : 0)} onError={onError} />
                     ) : (
                       <span aria-hidden="true" className="size-6.5 shrink-0" />
                     )}

@@ -52,6 +52,28 @@ function show(overrides: Partial<ArtifactsPanelProps> = {}) {
 
 const viewingReport = { viewed: { artifactId: REPORT.id, version: null } };
 
+const commentsState = (overrides: Partial<import("../hooks/useArtifactComments").ArtifactCommentsState> = {}) => ({
+  sessionId: "s-1",
+  comments: [],
+  isCommenting: false,
+  setCommenting: vi.fn(),
+  candidate: null,
+  candidateBody: () => "",
+  setCandidateBody: vi.fn(),
+  cancelCandidate: vi.fn(),
+  saveCandidate: vi.fn(() => "saved" as const),
+  missing: new Set<number>(),
+  startArtboardComment: vi.fn(),
+  canvasMissing: new Map(),
+  editComment: vi.fn(),
+  deleteComment: vi.fn(),
+  editDraftOf: () => null,
+  isWritingOn: () => false,
+  setEditDraft: vi.fn(),
+  clearSent: vi.fn(),
+  ...overrides,
+});
+
 describe("the list", () => {
   it("lists a session's artifacts and opens one", () => {
     const { props } = show();
@@ -375,6 +397,27 @@ describe("the more menu", () => {
     expect(calls("artifact_delete")).toEqual([]);
   });
 
+  it("names the comments a delete takes with it", () => {
+    const comment = (id: string, artifactId: string) => ({ id, artifactId, version: 3, anchor: { kind: "text" as const, quote: "q", before: "", after: "" }, body: "b", createdAt: 1 });
+    show({ ...viewingReport, comments: commentsState({ comments: [comment("ac-1", REPORT.id), comment("ac-2", REPORT.id), comment("ac-3", "a-9999999999999999")] }) });
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete artifact" }));
+
+    expect(screen.getByRole("alertdialog", { name: "Delete artifact" }).textContent).toContain(
+      "Delete this artifact, its versions and its 2 comments? This cannot be undone.",
+    );
+  });
+
+  it("names a half-written comment a delete takes with it", () => {
+    show({ ...viewingReport, comments: commentsState({ isWritingOn: (sessionId, id) => sessionId === "s-1" && id === REPORT.id }) });
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete artifact" }));
+
+    expect(screen.getByRole("alertdialog", { name: "Delete artifact" }).textContent).toContain("Delete this artifact, its versions and its comment?");
+  });
+
   it("renames", async () => {
     show(viewingReport);
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
@@ -387,24 +430,6 @@ describe("the more menu", () => {
 });
 
 describe("comments", () => {
-  const commentsState = (overrides: Partial<import("../hooks/useArtifactComments").ArtifactCommentsState> = {}) => ({
-    sessionId: "s-1",
-    comments: [],
-    isCommenting: false,
-    setCommenting: vi.fn(),
-    candidate: null,
-    candidateBody: () => "",
-    setCandidateBody: vi.fn(),
-    cancelCandidate: vi.fn(),
-    saveCandidate: vi.fn(() => "saved" as const),
-    missing: new Set<number>(),
-    startArtboardComment: vi.fn(),
-    canvasMissing: new Map(),
-    editComment: vi.fn(),
-    deleteComment: vi.fn(),
-    clearSent: vi.fn(),
-    ...overrides,
-  });
   const addReview = () => ({ inMessage: new Set<string>(), blockedReason: undefined, add: vi.fn(), addCanvas: vi.fn() });
 
   it("Comment is off on an older version, with the reason", () => {
@@ -548,6 +573,41 @@ describe("canvases", () => {
 
     await waitFor(() => expect(calls("canvas_forget")).toEqual([{ sessionId: "s-1", key: CANVAS_KEY }]));
     expect(props.onError).not.toHaveBeenCalled();
+  });
+
+  it("asks before removing a canvas whose comments go with it", async () => {
+    const comment = { id: "ac-1", artifactId: CANVAS_KEY, version: 0, anchor: { kind: "artboard" as const }, body: "Wider.", createdAt: 1, canvas: { key: CANVAS_KEY, artboardId: "cart", fileHash: "a".repeat(64) } };
+    show({ canvases: [ENTRY], comments: commentsState({ comments: [comment] }) });
+
+    const more = screen.getByRole("button", { name: "More actions for Checkout" });
+    const ask = () => {
+      fireEvent.click(more);
+      fireEvent.click(screen.getByRole("menuitem", { name: /^Remove/ }));
+      return screen.getByRole("dialog", { name: "Remove Checkout" });
+    };
+
+    const question = ask();
+    expect(question.textContent).toContain("Remove Checkout? Its 1 comment is deleted too.");
+    const cancel = within(question).getByRole("button", { name: "Cancel" });
+    expect(document.activeElement).toBe(cancel);
+    // The focus lands on Cancel, so the question is read out with it.
+    expect(document.getElementById(cancel.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Remove Checkout? Its 1 comment is deleted too.");
+    fireEvent.click(cancel);
+    expect(document.activeElement).toBe(more);
+    expect(calls("canvas_forget")).toEqual([]);
+
+    fireEvent.click(within(ask()).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(calls("canvas_forget")).toEqual([{ sessionId: "s-1", key: CANVAS_KEY }]));
+  });
+
+  it("asks before removing a canvas with a half-written comment on it", () => {
+    show({ canvases: [ENTRY], comments: commentsState({ isWritingOn: (sessionId, id) => sessionId === "s-1" && id === CANVAS_KEY }) });
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Checkout" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Remove/ }));
+
+    expect(screen.getByRole("dialog", { name: "Remove Checkout" }).textContent).toContain("Its 1 comment is deleted too.");
+    expect(calls("canvas_forget")).toEqual([]);
   });
 
   it("does not open a single page by itself while a canvas is listed", () => {

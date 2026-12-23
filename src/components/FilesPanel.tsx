@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, ExternalLink, File, Folder, Plus, RefreshCw, Search, X } from "lucide-react";
 import { IconButton } from "./ui/IconButton";
 import { useFileTree, type FileTree } from "../hooks/useFileTree";
@@ -6,6 +6,7 @@ import {
   errorMessage,
   filterVisiblePaths,
   joinWorkspacePath,
+  MAX_FOLDER_ENTRIES,
   openWorkspacePath,
   ROOT_FOLDER,
   type DirEntryInfo,
@@ -32,7 +33,7 @@ export interface FilesPanelProps {
   onViewFile?: (relative: string) => void;
   /** The viewer's "← Files". */
   onCloseFile?: () => void;
-  /** Moves when the folder's changes are read again; the open file is read again then. */
+  /** Moves when the folder's changes are read again; the tree and the open file are read again then. */
   version?: number;
   /** The folder relative to its repository's root, for the open file's diff. */
   filesPrefix?: string;
@@ -202,6 +203,11 @@ function FolderChildren({ folder, depth, view }: { folder: string; depth: number
           <FileRow key={entry.relativePath} entry={entry} depth={depth} view={view} />
         )
       )}
+      {entries.length >= MAX_FOLDER_ENTRIES && (
+        <li role="none" style={indent(depth + 1)} className={`${NOTE} text-fg-subtle`}>
+          {`Zorvo lists at most ${MAX_FOLDER_ENTRIES.toLocaleString("en-US")} entries of a folder.`}
+        </li>
+      )}
     </>
   );
 }
@@ -271,6 +277,14 @@ export function FilesPanel({
   filesPrefix = "",
 }: FilesPanelProps) {
   const tree = useFileTree(rootPath);
+  // The tree lists the folder itself when it opens; after that an agent's files show once `version` moves.
+  const { refresh } = tree;
+  const listedVersion = useRef(version);
+  useEffect(() => {
+    if (listedVersion.current === version) return;
+    listedVersion.current = version;
+    refresh();
+  }, [version, refresh]);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [openError, setOpenError] = useState<string | null>(null);

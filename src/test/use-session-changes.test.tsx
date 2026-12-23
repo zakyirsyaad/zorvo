@@ -46,4 +46,22 @@ describe("useSessionChanges", () => {
 
     await waitFor(() => expect(result.current.version).toBeGreaterThan(first));
   });
+
+  it("says that the read failed, until one succeeds", async () => {
+    let answer: () => Promise<unknown> = () => Promise.reject("index.lock exists");
+    vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd) =>
+      cmd === "session_changes" ? answer() : Promise.resolve(undefined),
+    );
+    const { result } = renderHook(() => useSessionChanges("/w/api", true, 0, () => {}));
+    expect(result.current.hasFailed).toBe(false);
+    await waitFor(() => expect(result.current.hasFailed).toBe(true));
+
+    answer = () => Promise.resolve([]);
+    await act(async () => {
+      result.current.reload();
+    });
+
+    await waitFor(() => expect(result.current.changes).toEqual([]));
+    expect(result.current.hasFailed).toBe(false);
+  });
 });

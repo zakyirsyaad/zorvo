@@ -829,9 +829,20 @@ export async function loadTranscript(sessionId: string): Promise<ChatMessage[]> 
   return withoutSettledIcons(settlePermissionCards(markElicitationsUnanswered(normalizeTranscript(messages))));
 }
 
+// A message is replaced, never changed, so one found well formed is not walked again at the next
+// save: a long transcript is megabytes and is written every few seconds while it streams.
+const wellFormedMessages = new WeakSet<ChatMessage>();
+
+function wellFormedMessage(message: ChatMessage): ChatMessage {
+  if (wellFormedMessages.has(message)) return message;
+  const fixed = wellFormed(message);
+  wellFormedMessages.add(fixed);
+  return fixed;
+}
+
 /** Resolves with the size the backend wrote, in bytes. */
 export function saveTranscript(sessionId: string, messages: ChatMessage[]): Promise<unknown> {
-  return invoke<unknown>('save_transcript', { sessionId, messages: wellFormed(messages) });
+  return invoke<unknown>('save_transcript', { sessionId, messages: messages.map(wellFormedMessage) });
 }
 
 export function deleteTranscript(sessionId: string): Promise<void> {

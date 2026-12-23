@@ -700,14 +700,16 @@ export default function App() {
   const startChoices = draftAgent ? withPreferred(acpChoices, agentOptions?.[draftAgent.id]) : acpChoices;
 
   /** Nothing goes into a message that is not on screen: not behind a run's panel, nor behind Settings. */
-  const isMessageOnScreen = !isComposerHidden && settingsPage.section === null;
+  const canInsertPaths = !isComposerHidden && settingsPage.section === null;
   const insertPaths = (paths: string[]) => {
-    if (isMessageOnScreen) composerRef.current?.insertPaths(paths);
+    if (canInsertPaths) composerRef.current?.insertPaths(paths);
   };
+  /** Asked when files are dropped, since what else can have the chat's place is worked out further down. */
+  const isMessageOnScreen = () => canInsertPaths && !isGalleryShown && !isChatColumnHidden && !isBrowserExpanded;
 
   /** Dropped files are added to the message; a name with control characters is left out. */
   const handleDroppedFiles = (dropped: string[]) => {
-    if (!isMessageOnScreen) {
+    if (!isMessageOnScreen()) {
       setNotice("The dropped files were not added: there is no message on screen.", "warning");
       return;
     }
@@ -1848,7 +1850,7 @@ export default function App() {
               {/* A still frame: the drop overlay is placed against it and the update banner sits on it, so both stay on
                   screen whatever the column under them is scrolled to. */}
               <article className={`${isChatColumnHidden ? "hidden" : "flex"} flex-1 flex-col relative overflow-hidden`}>
-                {isDraggingFiles && isMessageOnScreen && <FileDropOverlay />}
+                {isDraggingFiles && isMessageOnScreen() && <FileDropOverlay />}
                 <UpdateNotice
                   agents={agentUpdates.unnotified}
                   onShow={() => { agentUpdates.acknowledge(); settingsPage.open("agents"); }}

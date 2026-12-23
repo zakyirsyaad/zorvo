@@ -214,8 +214,9 @@ export default function App() {
   const inspectorButtonRef = useRef<HTMLButtonElement>(null);
   // The top bar's Overview button: focus goes back to it when the overview card folds from its own button.
   const overviewButtonRef = useRef<HTMLButtonElement>(null);
-  // The chat + overview sheet body: measured so narrow sheets (< 900px) float the overview when toggled.
-  const sheetBodyRef = useRef<HTMLDivElement>(null);
+  // The chat + overview sheet body: measured so narrow sheets (< 900px) float the overview when toggled. The
+  // element itself, not a ref: setup takes the sheet away and a new one comes back, which must be measured too.
+  const [sheetBody, setSheetBody] = useState<HTMLDivElement | null>(null);
   const [isNarrowSheet, setNarrowSheet] = useState(false);
   const [isOverviewFloating, setOverviewFloating] = useState(false);
   // The top bar's ⋯ button: focus goes back to it when the delegate dialog the menu opened closes.
@@ -1507,20 +1508,19 @@ export default function App() {
       (isNarrowSheet ? isOverviewFloating : !overviewCollapse.isCollapsed(activeSession.id)),
   );
   useEffect(() => {
-    const node = sheetBodyRef.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
+    if (!sheetBody || typeof ResizeObserver === "undefined") return;
     const sync = (width: number) => {
       const narrow = width > 0 && width < 900;
       setNarrowSheet(narrow);
       if (!narrow) setOverviewFloating(false);
     };
-    sync(node.clientWidth);
+    sync(sheetBody.clientWidth);
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) sync(entry.contentRect.width);
     });
-    observer.observe(node);
+    observer.observe(sheetBody);
     return () => observer.disconnect();
-  }, []);
+  }, [sheetBody]);
   useEffect(() => {
     setOverviewFloating(false);
   }, [activeSession?.id]);
@@ -1834,7 +1834,7 @@ export default function App() {
               planSource={activeAgent?.name}
             />
             {/* Measured so narrow sheets (< 900px) float the overview over the chat when toggled from the top bar. */}
-            <div ref={sheetBodyRef} className="@container relative flex min-h-0 flex-1">
+            <div ref={setSheetBody} className="@container relative flex min-h-0 flex-1">
               <ErrorBoundary resetKey={activeSessionId ?? activeRun?.id} fallback={() => <SessionProblem />}>
               {/* A still frame: the drop overlay is placed against it and the update banner sits on it, so both stay on
                   screen whatever the column under them is scrolled to. */}

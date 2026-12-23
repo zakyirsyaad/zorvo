@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight, Maximize2, RefreshCw, Undo2 } from "lucide-react";
 import { formatLineCount, type DiffTargets, type FileStat } from "../../lib/diff-stats";
-import { CHANGES_NOT_READ, NO_COMMIT, commitPathsOf, stillChanged, type ChangeKind, type CommitDraft, type CommitEnd, type CommitState, type FileChange } from "../../lib/git-changes";
+import { CHANGES_NOT_READ, NO_COMMIT, commitBlockedReason, commitPathsOf, stillChanged, type ChangeKind, type CommitDraft, type CommitEnd, type CommitState, type FileChange } from "../../lib/git-changes";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { FileDiff } from "./FileDiff";
@@ -64,6 +64,7 @@ const KIND_LABEL: Record<ChangeKind, { letter: string; name: string; style: stri
   untracked: { letter: "U", name: "Untracked", style: "text-status-running" },
   deleted: { letter: "D", name: "Deleted", style: "text-danger" },
   renamed: { letter: "R", name: "Renamed", style: "text-fg-secondary" },
+  conflicted: { letter: "!", name: "Conflicted", style: "text-danger" },
 };
 
 /** How long Discard/Delete waits for its confirming second click. */
@@ -92,7 +93,7 @@ function DiscardFileButton({
     return () => clearTimeout(timer);
   }, [isConfirming]);
 
-  if (change.path.endsWith("/")) return null;
+  if (commitBlockedReason(change)) return null;
 
   const isRemoval = change.kind === "untracked" || change.kind === "added";
   const idleLabel = isRemoval ? `Delete ${change.path}` : `Discard changes to ${change.path}`;
@@ -150,6 +151,8 @@ function ChangeCard({ change, stat, commentCount, isChecked, isOpen, isDiscardDi
   children?: ReactNode;
 }) {
   const kind = KIND_LABEL[change.kind];
+  const blockedReason = commitBlockedReason(change);
+  const reasonId = useId();
   const Chevron = isOpen ? ChevronDown : ChevronRight;
   return (
     <li className="min-w-0 overflow-hidden rounded-lg border border-border bg-surface-2">
@@ -157,10 +160,12 @@ function ChangeCard({ change, stat, commentCount, isChecked, isOpen, isDiscardDi
       <div className={`relative flex items-center gap-2 px-2.5 py-2 ${isOpen ? "border-b border-border" : ""}`}>
         <input
           type="checkbox"
-          checked={isChecked}
+          checked={isChecked && !blockedReason}
+          disabled={blockedReason !== null}
           onChange={(e) => onCheck(e.target.checked)}
           aria-label={`Include ${change.path} in the commit`}
-          className="relative z-10 size-3.5 shrink-0 accent-primary focus-ring"
+          aria-describedby={blockedReason ? reasonId : undefined}
+          className="relative z-10 size-3.5 shrink-0 accent-primary focus-ring disabled:cursor-not-allowed disabled:opacity-40"
         />
         <button
           type="button"
@@ -184,6 +189,11 @@ function ChangeCard({ change, stat, commentCount, isChecked, isOpen, isDiscardDi
         <DiscardFileButton change={change} disabled={isDiscardDisabled} onDiscard={onDiscard} />
         <Chevron size={12} aria-hidden="true" className="shrink-0 text-fg-muted" />
       </div>
+      {blockedReason && (
+        <p id={reasonId} className={`px-2.5 text-caption text-fg-muted ${isOpen ? "border-b border-border py-2" : "pb-2"}`}>
+          {blockedReason}
+        </p>
+      )}
       {/* A long line scrolls here, never widening the inspector. */}
       {isOpen && <div className="overflow-x-auto">{children}</div>}
     </li>
@@ -268,11 +278,13 @@ export function ChangesPanel({
   // Another target's comments belong to the full review, which can show that target.
   const onHead = useMemo(() => checked.filter(({ comment }) => comment.target === TARGET), [checked]);
   const list = changes ?? [];
-  const chosen = list.filter((change) => !excluded.has(change.path));
+  const isChosen = (change: FileChange) => !excluded.has(change.path) && commitBlockedReason(change) === null;
+  const chosen = list.filter(isChosen);
   const query = fileFilter.trim().toLowerCase();
   const shown = list.filter((change) => change.path.toLowerCase().includes(query));
-  const shownChosenCount = shown.filter((change) => !excluded.has(change.path)).length;
-  const isEveryShownChosen = shown.length > 0 && shownChosenCount === shown.length;
+  const shownCommittable = shown.filter((change) => commitBlockedReason(change) === null);
+  const shownChosenCount = shownCommittable.filter(isChosen).length;
+  const isEveryShownChosen = shownCommittable.length > 0 && shownChosenCount === shownCommittable.length;
   const hiddenChosenCount = chosen.length - shownChosenCount;
   const isBusy = commit.status === "committing" || discardingPath !== null;
   const canCommit = chosen.length > 0 && message.trim() !== "" && !isBusy;
@@ -289,7 +301,7 @@ export function ChangesPanel({
   const setShownIncluded = (isIncluded: boolean) =>
     setExcluded((prev) => {
       const next = new Set(prev);
-      for (const { path } of shown) {
+      for (const { path } of shownCommittable) {
         if (isIncluded) next.delete(path);
         else next.add(path);
       }
@@ -406,7 +418,7 @@ export function ChangesPanel({
               <input
                 type="checkbox"
                 checked={isEveryShownChosen}
-                disabled={shown.length === 0}
+                disabled={shownCommittable.length === 0}
                 onChange={() => setShownIncluded(!isEveryShownChosen)}
                 className="focus-ring accent-fg"
               />

@@ -478,3 +478,310 @@ fn refuses_invalid_or_unchanged_paths_on_discard() {
 
     fs::remove_dir_all(repo).ok();
 }
+
+/// Two branches that changed `src/app.ts` in different ways, with a merge of one into the other
+/// stopped on the conflict.
+fn repo_with_a_conflict(tag: &str) -> PathBuf {
+    let repo = repo(tag);
+    git(&repo, &["switch", "-q", "-c", "other"]);
+    fs::write(repo.join("src/app.ts"), "theirs\n").expect("write theirs");
+    git(&repo, &["commit", "-q", "-am", "theirs"]);
+    git(&repo, &["switch", "-q", "main"]);
+    fs::write(repo.join("src/app.ts"), "ours\n").expect("write ours");
+    git(&repo, &["commit", "-q", "-am", "ours"]);
+    stops(&repo, &["merge", "other"]);
+    repo
+}
+
+/// Runs a git command that is meant to stop half-way.
+fn stops(dir: &Path, args: &[&str]) {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(!output.status.success(), "git {args:?} did not stop");
+}
+
+fn status(repo: &Path) -> String {
+    git(repo, &["status", "--porcelain=v1"])
+}
+
+#[test]
+fn commits_a_deletion_that_is_already_staged_with_the_other_files() {
+    let repo = repo("staged-deletion");
+    git(&repo, &["rm", "-q", "gone.txt"]);
+    fs::write(repo.join("src/app.ts"), "edited\n").expect("edit");
+
+    commit_files(
+        &git_path(),
+        &repo,
+        &["gone.txt".to_string(), "src/app.ts".to_string()],
+        "Remove it",
+    )
+    .expect("commit");
+
+    assert_eq!(status(&repo), "");
+    assert_eq!(
+        git(&repo, &["show", "--name-status", "--format=", "HEAD"]),
+        "D\tgone.txt\nM\tsrc/app.ts"
+    );
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn lists_a_file_git_could_not_merge_as_a_conflict() {
+    let repo = repo_with_a_conflict("conflict-kind");
+
+    assert_eq!(
+        list_changes(&git_path(), &repo).expect("list changes"),
+        vec![change("src/app.ts", ChangeKind::Conflicted)]
+    );
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn refuses_to_commit_during_a_merge_and_leaves_the_conflict_as_it_was() {
+    let repo = repo_with_a_conflict("conflict-commit");
+    fs::write(repo.join("gone.txt"), "edited\n").expect("edit");
+
+    for file in ["src/app.ts", "gone.txt"] {
+        let error = commit_files(&git_path(), &repo, &[file.to_string()], "Merge").unwrap_err();
+        assert!(error.contains("merge"), "{error}");
+        assert!(error.contains("git merge --abort"), "{error}");
+    }
+
+    // Staging it would tell git the markers are the resolution.
+    assert!(status(&repo).contains("UU src/app.ts"), "{}", status(&repo));
+
+    // Resolved, git still takes no commit of chosen files alone: it says how to finish instead.
+    fs::write(repo.join("src/app.ts"), "both\n").expect("resolve");
+    git(&repo, &["add", "src/app.ts"]);
+    let error = commit_files(&git_path(), &repo, &["src/app.ts".to_string()], "Merge").unwrap_err();
+    assert!(error.contains("git commit"), "{error}");
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn refuses_to_commit_during_a_cherry_pick_or_a_rebase() {
+    for (tag, args, finish) in [
+        (
+            "cherry",
+            ["cherry-pick", "other"],
+            "git cherry-pick --abort",
+        ),
+        ("rebase", ["rebase", "other"], "git rebase --abort"),
+    ] {
+        let repo = repo_with_a_conflict(tag);
+        git(&repo, &["merge", "--abort"]);
+        stops(&repo, &args);
+        fs::write(repo.join("gone.txt"), "edited\n").expect("edit");
+        let before = status(&repo);
+
+        let error = commit_files(&git_path(), &repo, &["gone.txt".to_string()], "x").unwrap_err();
+
+        assert!(error.contains(finish), "{error}");
+        assert_eq!(status(&repo), before);
+        fs::remove_dir_all(repo).ok();
+    }
+}
+
+#[test]
+fn refuses_to_discard_a_file_both_sides_of_a_merge_added() {
+    let repo = repo("conflict-discard");
+    git(&repo, &["switch", "-q", "-c", "other"]);
+    fs::write(repo.join("config.json"), "theirs\n").expect("write theirs");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "theirs"]);
+    git(&repo, &["switch", "-q", "main"]);
+    fs::write(repo.join("config.json"), "ours\n").expect("write ours");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "ours"]);
+    stops(&repo, &["merge", "other"]);
+    let resolving = "half resolved\n";
+    fs::write(repo.join("config.json"), resolving).expect("resolve");
+
+    let error = discard_file(&git_path(), &repo, "config.json").unwrap_err();
+
+    assert!(error.contains("conflict"), "{error}");
+    assert_eq!(
+        fs::read_to_string(repo.join("config.json")).expect("still there"),
+        resolving
+    );
+    assert_eq!(status(&repo), "AA config.json");
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn refuses_to_discard_a_rename_over_a_new_file_at_the_old_path() {
+    let repo = repo("discard-rename-taken");
+    git(&repo, &["mv", "old.md", "new.md"]);
+    fs::write(repo.join("old.md"), "written since\n").expect("new file at the old path");
+    let before = status(&repo);
+
+    let error = discard_file(&git_path(), &repo, "new.md").unwrap_err();
+
+    assert!(error.contains("old.md"), "{error}");
+    assert_eq!(
+        fs::read_to_string(repo.join("old.md")).expect("read"),
+        "written since\n"
+    );
+    assert!(repo.join("new.md").exists());
+    assert_eq!(status(&repo), before);
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn discarding_a_case_only_rename_keeps_the_file() {
+    let repo = repo("discard-case");
+    if !repo.join("OLD.MD").exists() {
+        // A case-sensitive volume has two files here, as any rename does.
+        fs::remove_dir_all(repo).ok();
+        return;
+    }
+    git(&repo, &["mv", "old.md", "Old.md"]);
+
+    discard_file(&git_path(), &repo, "Old.md").expect("discard");
+
+    let names: Vec<String> = fs::read_dir(&repo)
+        .expect("list folder")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.eq_ignore_ascii_case("old.md"))
+        .collect();
+    assert_eq!(names, ["old.md"]);
+    assert_eq!(status(&repo), "");
+    fs::remove_dir_all(repo).ok();
+}
+
+/// A repository inside `repo`, with one commit.
+fn nested_repository(repo: &Path, name: &str) -> PathBuf {
+    let nested = repo.join(name);
+    fs::create_dir_all(&nested).expect("create nested");
+    git(&nested, &["init", "-q", "-b", "main"]);
+    git(&nested, &["config", "user.email", "test@example.com"]);
+    git(&nested, &["config", "user.name", "Test"]);
+    fs::write(nested.join("lib.ts"), "lib\n").expect("write nested");
+    git(&nested, &["add", "."]);
+    git(&nested, &["commit", "-q", "-m", "lib"]);
+    nested
+}
+
+#[test]
+fn refuses_to_commit_or_show_a_repository_inside_this_one() {
+    let repo = repo("nested-commit");
+    nested_repository(&repo, "vendor");
+    fs::write(repo.join("src/app.ts"), "edited\n").expect("edit");
+
+    let error = commit_files(
+        &git_path(),
+        &repo,
+        &["src/app.ts".to_string(), "vendor/".to_string()],
+        "x",
+    )
+    .unwrap_err();
+    assert!(error.contains("another git repository"), "{error}");
+    assert_eq!(status(&repo), "M src/app.ts\n?? vendor/");
+
+    let error = file_diff(&git_path(), &repo, "vendor/", DiffTarget::Head).unwrap_err();
+    assert!(error.contains("another git repository"), "{error}");
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn says_a_submodules_own_changes_are_committed_inside_it() {
+    let repo = repo("submodule");
+    let nested = nested_repository(&repo, "vendor");
+    git(&repo, &["add", "vendor"]);
+    git(&repo, &["commit", "-q", "-m", "submodule"]);
+    fs::write(nested.join("lib.ts"), "edited\n").expect("edit inside");
+
+    let error = commit_files(&git_path(), &repo, &["vendor".to_string()], "x").unwrap_err();
+    assert!(error.contains("vendor"), "{error}");
+    assert!(error.contains("Commit them inside it"), "{error}");
+
+    // Discarding it from here would do nothing, so it says where to.
+    let error = discard_file(&git_path(), &repo, "vendor").unwrap_err();
+    assert!(error.contains("another git repository"), "{error}");
+    assert_eq!(
+        fs::read_to_string(nested.join("lib.ts")).expect("read"),
+        "edited\n"
+    );
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn shows_gits_words_when_it_explains_a_failed_commit_on_its_output() {
+    let repo = repo("words");
+    fs::write(repo.join("staged.txt"), "x\n").expect("write");
+    git(&repo, &["add", "staged.txt"]);
+    fs::remove_file(repo.join("staged.txt")).expect("remove");
+
+    // Staged as new and gone from disk: there is nothing left to commit.
+    let error = commit_files(&git_path(), &repo, &["staged.txt".to_string()], "x").unwrap_err();
+
+    assert!(error.contains("nothing to commit"), "{error}");
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn reads_a_moved_file_marked_with_intent_to_add_as_one_rename() {
+    let repo = repo("intent");
+    fs::rename(repo.join("old.md"), repo.join("new.md")).expect("move");
+    git(&repo, &["add", "-N", "new.md"]);
+
+    assert_eq!(
+        list_changes(&git_path(), &repo).expect("list changes"),
+        vec![FileChange {
+            path: "new.md".to_string(),
+            old_path: Some("old.md".to_string()),
+            kind: ChangeKind::Renamed,
+        }]
+    );
+    commit_files(
+        &git_path(),
+        &repo,
+        &["new.md".to_string(), "old.md".to_string()],
+        "Move",
+    )
+    .expect("commit");
+    assert_eq!(status(&repo), "");
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn commits_the_rest_when_a_staged_new_file_was_deleted_again() {
+    let repo = repo("staged-gone");
+    fs::write(repo.join("brief.txt"), "x\n").expect("write");
+    git(&repo, &["add", "brief.txt"]);
+    fs::remove_file(repo.join("brief.txt")).expect("remove");
+    fs::write(repo.join("src/app.ts"), "edited\n").expect("edit");
+
+    commit_files(
+        &git_path(),
+        &repo,
+        &["brief.txt".to_string(), "src/app.ts".to_string()],
+        "Edit",
+    )
+    .expect("commit");
+
+    assert_eq!(status(&repo), "");
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn discards_a_new_file_that_is_only_in_the_index() {
+    let repo = repo("discard-index-only");
+    fs::write(repo.join("brief.txt"), "x\n").expect("write");
+    git(&repo, &["add", "brief.txt"]);
+    fs::remove_file(repo.join("brief.txt")).expect("remove");
+    fs::write(repo.join("intended.txt"), "x\n").expect("write");
+    git(&repo, &["add", "-N", "intended.txt"]);
+
+    discard_file(&git_path(), &repo, "brief.txt").expect("discard a staged file deleted again");
+    discard_file(&git_path(), &repo, "intended.txt").expect("discard an intent to add");
+
+    assert_eq!(status(&repo), "");
+    assert!(!repo.join("intended.txt").exists());
+    fs::remove_dir_all(repo).ok();
+}

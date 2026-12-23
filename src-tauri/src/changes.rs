@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::thread;
@@ -16,7 +17,7 @@ use tauri::State;
 use crate::diff_stats::{base_commit, changes_since, checked_commit, DiffTarget};
 use crate::files::ensure_known_workspace;
 use crate::git_command::{change_git, literal, output_of, read_command};
-use crate::git_info::git_binary;
+use crate::git_info::{git_binary, git_dir_of};
 use crate::store::AppStore;
 
 /// The longest diff sent to the UI, in characters; a bigger one is cut.
@@ -33,6 +34,8 @@ pub enum ChangeKind {
     Deleted,
     Renamed,
     Untracked,
+    /// Both sides of a merge changed it, and nobody has resolved it yet.
+    Conflicted,
 }
 
 /// One changed file, its path relative to the repository's root.
@@ -112,23 +115,20 @@ pub(crate) fn toplevel_of(git: &Path, dir: &Path) -> Result<PathBuf, String> {
         .map_err(|_| format!("{} is not a git repository", dir.display()))
 }
 
-/// What a porcelain status code says about a file.
+/// What a porcelain status code says about a file: one letter for the index, one for the working
+/// tree. `git add -N` puts a new or moved file's letter in the second.
 fn kind_of(code: &str) -> ChangeKind {
-    let (index, worktree) = code.split_at(1);
-    if code == "??" {
-        ChangeKind::Untracked
-    } else if index == "R" {
-        ChangeKind::Renamed
-    } else if index == "D" || worktree == "D" {
-        ChangeKind::Deleted
-    } else if index == "A" {
-        ChangeKind::Added
-    } else {
-        ChangeKind::Modified
+    match code {
+        "??" => ChangeKind::Untracked,
+        "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU" => ChangeKind::Conflicted,
+        _ if code.contains('R') => ChangeKind::Renamed,
+        _ if code.contains('D') => ChangeKind::Deleted,
+        _ if code.contains(['A', 'C']) => ChangeKind::Added,
+        _ => ChangeKind::Modified,
     }
 }
 
-/// Parses `git status --porcelain=v1 -z`: `XY path\0`, and for a rename
+/// Parses `git status --porcelain=v1 -z`: `XY path\0`, and for a rename or a copy
 /// `XY new\0old\0`.
 fn parse_status(output: &str) -> Vec<FileChange> {
     let mut changes = Vec::new();
@@ -140,11 +140,11 @@ fn parse_status(output: &str) -> Vec<FileChange> {
         }
         let (code, path) = entry.split_at(3);
         let kind = kind_of(&code[..2]);
-        let old_path = if matches!(kind, ChangeKind::Renamed) {
-            entries.next().map(str::to_string)
-        } else {
-            None
-        };
+        let source = code.contains(['R', 'C']).then(|| entries.next()).flatten();
+        // A copy's source did not change, so only a rename names its old path.
+        let old_path = source
+            .filter(|_| matches!(kind, ChangeKind::Renamed))
+            .map(str::to_string);
         changes.push(FileChange {
             path: path.to_string(),
             old_path,
@@ -232,6 +232,11 @@ fn diff_of_change(
         .find(|change| change.path == path)
         .ok_or_else(|| format!("{path} is not a changed file in this repository"))?;
     let (diff, is_cut) = match change.kind {
+        ChangeKind::Untracked if change.path.ends_with('/') => {
+            return Err(format!(
+                "{path} is another git repository, so its files are not shown here"
+            ));
+        }
         ChangeKind::Untracked => {
             // A new link shows where it points, as git stores it; its target,
             // which may be missing or outside the repository, is never opened.
@@ -298,6 +303,48 @@ pub(crate) fn is_inside(path: &str) -> bool {
     !path.as_os_str().is_empty() && path.components().all(|c| matches!(c, Component::Normal(_)))
 }
 
+/// What to do about a merge, rebase or cherry-pick that stopped half-way in `toplevel`, during which
+/// git commits no chosen files alone; `None` when none did.
+fn unfinished_operation(toplevel: &Path) -> Option<&'static str> {
+    let git_dir = git_dir_of(toplevel)?;
+    let has = |name: &str| git_dir.join(name).exists();
+    // `git am` keeps its state in `rebase-apply` too, marked with `applying`.
+    let is_rebasing = has("rebase-merge") || (has("rebase-apply") && !has("rebase-apply/applying"));
+    if is_rebasing {
+        Some("A rebase is under way. Resolve its conflicts and run git rebase --continue in a terminal, or undo it with git rebase --abort.")
+    } else if has("MERGE_HEAD") {
+        Some("A merge is under way. Resolve its conflicts and run git commit in a terminal, or undo it with git merge --abort.")
+    } else if has("CHERRY_PICK_HEAD") {
+        Some("A cherry-pick is under way. Resolve its conflicts and run git cherry-pick --continue in a terminal, or undo it with git cherry-pick --abort.")
+    } else {
+        None
+    }
+}
+
+/// True for a folder in `toplevel` that is the checkout of another repository, such as a submodule.
+fn is_other_repository(toplevel: &Path, path: &str) -> bool {
+    toplevel.join(path).join(".git").exists()
+}
+
+/// True for a submodule that differs from the last commit only by what is uncommitted inside it,
+/// which this repository cannot commit.
+fn is_changed_only_inside(git: &Path, toplevel: &Path, path: &str) -> bool {
+    is_other_repository(toplevel, path)
+        && run_git(
+            git,
+            toplevel,
+            &[
+                "diff",
+                "--quiet",
+                "--ignore-submodules=dirty",
+                "HEAD",
+                "--",
+                path,
+            ],
+        )
+        .is_ok()
+}
+
 /// Commits `files` (paths from `list_changes`, a rename's old path included)
 /// with `message`, leaving every other change uncommitted; returns the new
 /// commit's short hash.
@@ -315,6 +362,10 @@ pub fn commit_files(
         return Err("No files are chosen to commit".to_string());
     }
     let toplevel = toplevel_of(git, dir)?;
+    // Before anything is staged: `git add` would mark a conflict as resolved.
+    if let Some(unfinished) = unfinished_operation(&toplevel) {
+        return Err(unfinished.to_string());
+    }
     let changes = changes_at(git, &toplevel)?;
     // Only files git itself reports as changed can be committed, which also
     // keeps out paths outside the repository and anything git could read as an option.
@@ -327,18 +378,44 @@ pub fn commit_files(
         return Err(format!("{bad} is not a changed file in this repository"));
     }
 
-    // A rename's old path is already staged as removed; `git add` would find
-    // nothing there and fail, but the commit still needs it.
-    let staged_removals: Vec<&String> =
-        changes.iter().filter_map(|c| c.old_path.as_ref()).collect();
-    let to_add: Vec<String> = files
+    let chosen = |change: &&FileChange| files.contains(&change.path);
+    if let Some(conflict) = changes
         .iter()
-        .filter(|f| !staged_removals.contains(f))
-        .map(|file| literal(file))
+        .filter(chosen)
+        .find(|c| matches!(c.kind, ChangeKind::Conflicted))
+    {
+        return Err(format!(
+            "{} has a merge conflict. Resolve it and run git add on it in a terminal first.",
+            conflict.path
+        ));
+    }
+    // git would record a link to it that nobody else can check out.
+    if let Some(nested) = files.iter().find(|f| f.ends_with('/')) {
+        return Err(format!(
+            "{nested} is another git repository, so it cannot be committed from here"
+        ));
+    }
+    if files
+        .iter()
+        .all(|file| is_changed_only_inside(git, &toplevel, file))
+    {
+        return Err(format!(
+            "{} is another git repository with changes of its own. Commit them inside it.",
+            files.join(", ")
+        ));
+    }
+
+    // The commit takes tracked files as they are, a deletion or a rename's old path included; only
+    // a file git does not know yet has to be added first.
+    let untracked: Vec<String> = changes
+        .iter()
+        .filter(chosen)
+        .filter(|c| matches!(c.kind, ChangeKind::Untracked))
+        .map(|c| literal(&c.path))
         .collect();
-    if !to_add.is_empty() {
-        let mut add = vec!["add", "-A", "--"];
-        add.extend(to_add.iter().map(String::as_str));
+    if !untracked.is_empty() {
+        let mut add = vec!["add", "--"];
+        add.extend(untracked.iter().map(String::as_str));
         change_git(git, &toplevel, &add).map_err(|e| format!("Could not stage the files: {e}"))?;
     }
     let pathspecs: Vec<String> = files.iter().map(|file| literal(file)).collect();
@@ -444,29 +521,11 @@ pub fn discard_file(git: &Path, dir: &Path, file: &str) -> Result<(), String> {
     )
     .is_ok();
 
-    let pathspec = literal(&change.path);
     match change.kind {
+        ChangeKind::Conflicted => Err(format!(
+            "{file} has a merge conflict. Resolve it, or undo the merge in a terminal."
+        )),
         ChangeKind::Untracked => remove_worktree_file(&toplevel, &change.path),
-        ChangeKind::Added => {
-            if has_head {
-                change_git(git, &toplevel, &["reset", "-q", "HEAD", "--", &pathspec])
-                    .map_err(|e| format!("Could not unstage {file}: {e}"))?;
-            } else {
-                change_git(git, &toplevel, &["rm", "--cached", "-f", "--", &pathspec])
-                    .map_err(|e| format!("Could not unstage {file}: {e}"))?;
-            }
-            remove_worktree_file(&toplevel, &change.path)
-        }
-        ChangeKind::Modified | ChangeKind::Deleted => {
-            if !has_head {
-                return Err("Cannot restore a file before the first commit".to_string());
-            }
-            change_git(git, &toplevel, &["reset", "-q", "HEAD", "--", &pathspec])
-                .map_err(|e| format!("Could not unstage {file}: {e}"))?;
-            change_git(git, &toplevel, &["checkout", "-q", "--", &pathspec])
-                .map_err(|e| format!("Could not discard changes to {file}: {e}"))?;
-            Ok(())
-        }
         ChangeKind::Renamed => {
             if !has_head {
                 return Err("Cannot restore a renamed file before the first commit".to_string());
@@ -475,24 +534,76 @@ pub fn discard_file(git: &Path, dir: &Path, file: &str) -> Result<(), String> {
                 .old_path
                 .as_deref()
                 .ok_or_else(|| format!("Renamed file {file} is missing its original path"))?;
-            if !is_inside(old_path) {
-                return Err(format!("{old_path} is not a file in this repository"));
+            discard_rename(git, &toplevel, old_path, &change.path)
+        }
+        ChangeKind::Added | ChangeKind::Modified | ChangeKind::Deleted => {
+            if is_other_repository(&toplevel, file) {
+                return Err(format!(
+                    "{file} is another git repository. Discard its changes inside it."
+                ));
             }
-            let old_pathspec = literal(old_path);
-            change_git(
-                git,
-                &toplevel,
-                &["reset", "-q", "HEAD", "--", &old_pathspec, &pathspec],
-            )
-            .map_err(|e| format!("Could not unstage {file}: {e}"))?;
-            change_git(git, &toplevel, &["checkout", "-q", "--", &old_pathspec])
-                .map_err(|e| format!("Could not restore {old_path}: {e}"))?;
-            if change.path != old_path {
-                remove_worktree_file(&toplevel, &change.path)?;
+            let committed = format!("HEAD:{file}");
+            let is_committed =
+                has_head && run_git(git, &toplevel, &["cat-file", "-e", &committed]).is_ok();
+            let pathspec = literal(file);
+            let unstage: &[&str] = if has_head {
+                &["reset", "-q", "HEAD", "--", &pathspec]
+            } else {
+                &["rm", "--cached", "-f", "--", &pathspec]
+            };
+            change_git(git, &toplevel, unstage)
+                .map_err(|e| format!("Could not unstage {file}: {e}"))?;
+            if !is_committed {
+                return remove_worktree_file(&toplevel, file);
             }
+            change_git(git, &toplevel, &["checkout", "-q", "--", &pathspec])
+                .map_err(|e| format!("Could not discard changes to {file}: {e}"))?;
             Ok(())
         }
     }
+}
+
+/// Puts a renamed file back at `old_path` with its committed content, and removes `new_path`.
+fn discard_rename(
+    git: &Path,
+    toplevel: &Path,
+    old_path: &str,
+    new_path: &str,
+) -> Result<(), String> {
+    if !is_inside(old_path) {
+        return Err(format!("{old_path} is not a file in this repository"));
+    }
+    let (old, new) = (toplevel.join(old_path), toplevel.join(new_path));
+    let is_one_file = is_case_only_rename(&old, &new);
+    if !is_one_file && old.symlink_metadata().is_ok() {
+        return Err(format!(
+            "{old_path} is a new file now, and discarding this rename would overwrite it. Commit, move or delete {old_path} first."
+        ));
+    }
+    let (old_spec, new_spec) = (literal(old_path), literal(new_path));
+    change_git(
+        git,
+        toplevel,
+        &["reset", "-q", "HEAD", "--", &old_spec, &new_spec],
+    )
+    .map_err(|e| format!("Could not unstage {new_path}: {e}"))?;
+    change_git(git, toplevel, &["checkout", "-q", "--", &old_spec])
+        .map_err(|e| format!("Could not restore {old_path}: {e}"))?;
+    if is_one_file {
+        return fs::rename(&new, &old)
+            .map_err(|e| format!("Could not rename {new_path} back to {old_path}: {e}"));
+    }
+    remove_worktree_file(toplevel, new_path)
+}
+
+/// True when both paths name one file that differs only by case, as a Mac volume allows: removing
+/// one removes the other.
+fn is_case_only_rename(old: &Path, new: &Path) -> bool {
+    let (Ok(at_old), Ok(at_new)) = (old.symlink_metadata(), new.symlink_metadata()) else {
+        return false;
+    };
+    (at_old.dev(), at_old.ino()) == (at_new.dev(), at_new.ino())
+        && old.to_string_lossy().to_lowercase() == new.to_string_lossy().to_lowercase()
 }
 
 /// Discards uncommitted changes to one file (or deletes an untracked/newly-added file).

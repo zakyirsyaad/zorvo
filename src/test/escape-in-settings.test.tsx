@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { PrivateDialog } from "../components/private/PrivateDialog";
+import { DelegateDialog } from "../components/delegation/DelegateDialog";
 import { TerminalSignInDialog } from "../components/TerminalSignInDialog";
 import { Popover, PopoverOption } from "../components/ui/Popover";
 import { useAppShortcuts } from "../hooks/useAppShortcuts";
@@ -55,10 +56,23 @@ describe("Escape in something open over Settings", () => {
     ],
     ["a Private mode dialog", (close) => <PrivateDialog title="Use your own key" footer={null} onEscape={close}>Key</PrivateDialog>],
     [
+      "the delegate dialog, back with a refused task",
+      (close) => (
+        <DelegateDialog
+          agents={[]}
+          sourceAgentName="Claude Code"
+          isSourceRunning
+          controlsFor={() => ({ agentName: "Codex", onOpen: () => {} })}
+          onDelegate={() => {}}
+          onCancel={close}
+        />
+      ),
+    ],
+    [
       "the sign-in dialog",
       (close) => (
         <TerminalSignInDialog
-          state={{ terminalId: "signin-1", agentName: "Codex", phase: "failed" }}
+          state={{ terminalId: "signin-1", agentName: "Codex", methodName: "ChatGPT", phase: "failed" }}
           output={createPtyOutputStore()}
           onClose={close}
           onInput={() => {}}

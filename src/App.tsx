@@ -1345,6 +1345,7 @@ export default function App() {
     delegationSummary,
     delegationSendLabel,
     delegateAgents,
+    delegateSource,
     delegationEnds,
     onDelegate,
     openerSession,
@@ -2419,12 +2420,14 @@ export default function App() {
       {delegateDialog.dialog !== null && (
         <DelegateDialog
           agents={delegateAgents}
-          sourceAgentName={activeAgent?.name ?? "The agent"}
-          isSourceRunning={isActiveRunning}
+          sourceAgentName={agents.find((agent) => agent.id === delegateSource?.profileId)?.name ?? "The agent"}
+          isSourceRunning={delegateSource?.status === "running"}
           initialAgentId={delegateDialog.dialog.initialAgentId}
           initialTask={delegateDialog.dialog.initialTask}
+          isStarting={delegateDialog.dialog.isStarting}
+          refusal={delegateDialog.dialog.refusal}
           controlsFor={delegateDialog.controlsFor}
-          onDelegate={delegateDialog.delegate}
+          onDelegate={(agentId, task, choices) => void delegateDialog.delegate(agentId, task, choices)}
           onCancel={delegateDialog.close}
         />
       )}

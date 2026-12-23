@@ -203,7 +203,7 @@ export interface DelegationUiDeps {
   isInCompareRun: (sessionId: string) => boolean;
   isSessionBusy: (sessionId: string) => boolean;
   delegationMention: { agentId: string; task: string } | null;
-  delegation: Pick<ReturnType<typeof useDelegation>, 'start' | 'end' | 'delegateBlockedReason' | 'sendBlockedReason' | 'viewsFor'>;
+  delegation: Pick<ReturnType<typeof useDelegation>, 'giveTask' | 'end' | 'delegateBlockedReason' | 'sendBlockedReason' | 'viewsFor'>;
   compareModelProbe: DelegateDialogDeps['probe'];
   composerRef: RefObject<ComposerHandle | null>;
   menuButtonRef: RefObject<HTMLButtonElement | null>;
@@ -270,7 +270,7 @@ export function useDelegationUi(deps: DelegationUiDeps) {
     agentOptions,
     probe: compareModelProbe,
     sourceId: activeSession?.id,
-    start: delegation.start,
+    start: delegation.giveTask,
     composerRef,
     menuButtonRef,
   });
@@ -312,11 +312,13 @@ export function useDelegationUi(deps: DelegationUiDeps) {
   const delegationSendLabel =
     delegationMention !== null && mentionedAgent !== undefined ? `Delegate to ${mentionedAgent.name}` : undefined;
 
+  // The dialog's own session, which may no longer be the one on screen.
+  const delegateSource = sessions.find((session) => session.id === delegateDialog.dialog?.sourceId);
   const delegateAgents: readonly DelegateAgentChoice[] = agentsInUse.map((agent) => ({
     profile: agent,
     status: delegationStatusOf(agent),
     // Its task would go to its one worker here, which keeps its own model and mode.
-    ...(activeSession !== undefined && soleOpenDelegateOf(activeSession.id, agent.id, sessions) !== undefined
+    ...(delegateSource !== undefined && soleOpenDelegateOf(delegateSource.id, agent.id, sessions) !== undefined
       ? { hasDelegate: true }
       : {}),
   }));
@@ -369,6 +371,7 @@ export function useDelegationUi(deps: DelegationUiDeps) {
     delegationSummary,
     delegationSendLabel,
     delegateAgents,
+    delegateSource,
     delegationEnds,
     onDelegate,
     openerSession,

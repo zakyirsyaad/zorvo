@@ -372,6 +372,51 @@ describe("delegating from the app", () => {
     expect(String(report?.[1]?.text)).toContain("Reports from your workers");
   });
 
+  it("Cmd+N behind the dialog does nothing, and a refused task stays in it with the reason", async () => {
+    seedSourceSession();
+    realInvoke = tauriInternals().invoke;
+    let isDiskFull = true;
+    const spy = vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd, args) => {
+      if (cmd === "get_agent_profiles") return Promise.resolve(agentProfiles());
+      if (cmd === "write_fork_handoff" && isDiskFull) return Promise.reject("The disk is full.");
+      return realInvoke(cmd, args);
+    });
+    await act(async () => {
+      render(<App />);
+    });
+    await screen.findByText("Refactor the parser");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: /Delegate to another agent/ }));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Delegate to another agent" });
+    const task = within(dialog).getByRole("textbox", { name: "Task" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("radio", { name: /Codex/ }));
+      fireEvent.change(task, { target: { value: "Implement step 2" } });
+    });
+
+    await act(async () => {
+      fireEvent.keyDown(task, { key: "n", metaKey: true });
+    });
+    expect(screen.getByText("Refactor the parser")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delegate" }));
+    });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Could not delegate. The disk is full.");
+    expect(task).toHaveValue("Implement step 2");
+
+    isDiskFull = false;
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delegate" }));
+    });
+    await waitFor(() => expect(callsTo(spy, "acp_start_session")).toHaveLength(1));
+    expect(screen.queryByRole("dialog", { name: "Delegate to another agent" })).toBeNull();
+  });
+
   it("a config-mode agent starts in its safe mode when the dialog's mode is untouched", async () => {
     seedSourceSession();
     fakeStore().state.agentOptions = { "claude-acp": structuredClone(CLAUDE_CONFIG_OPTIONS) };

@@ -100,7 +100,7 @@ function makeUiDeps(overrides: Partial<DelegationUiDeps> = {}): DelegationUiDeps
     isSessionBusy: () => false,
     delegationMention: null,
     delegation: {
-      start: vi.fn().mockResolvedValue(true),
+      giveTask: vi.fn(),
       end: vi.fn(),
       delegateBlockedReason: () => null,
       sendBlockedReason: () => null,
@@ -254,7 +254,7 @@ describe('useDelegationWiring', () => {
         activeSession: child,
         sessionOfItsOwn: child,
         delegation: {
-          start: vi.fn().mockResolvedValue(true),
+          giveTask: vi.fn(),
           end: endMock,
           delegateBlockedReason: () => null,
           sendBlockedReason: () => null,
@@ -276,7 +276,7 @@ describe('useDelegationWiring', () => {
         sessionOfItsOwn: workerSession,
         isSessionBusy: (id) => id === 's-worker',
         delegation: {
-          start: vi.fn().mockResolvedValue(true),
+          giveTask: vi.fn(),
           end: endMock,
           delegateBlockedReason: () => null,
           sendBlockedReason: () => null,

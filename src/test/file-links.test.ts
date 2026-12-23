@@ -21,6 +21,21 @@ describe("fileLinkPath", () => {
     expect(fileLinkPath("tel:5550100")).toBeNull();
   });
 
+  it("drops a range of lines", () => {
+    expect(fileLinkPath("src/App.tsx:12-20")).toBe("src/App.tsx");
+    expect(fileLinkPath("/Users/me/project/src/App.tsx:12:3-20:5")).toBe("/Users/me/project/src/App.tsx");
+    expect(fileLinkPath("App.tsx:12-20")).toBe("App.tsx");
+  });
+
+  it("drops the heading of a link into a document, and keeps a # that is part of a name", () => {
+    expect(fileLinkPath("docs/x.md#usage")).toBe("docs/x.md");
+    expect(fileLinkPath("docs/x.md#L12")).toBe("docs/x.md");
+    expect(fileLinkPath("site/index.html#top")).toBe("site/index.html");
+    expect(fileLinkPath("notes/C#basics.txt")).toBe("notes/C#basics.txt");
+    expect(fileLinkPath("notes/a.md%23old")).toBe("notes/a.md#old");
+    expect(fileLinkPath("notes.md#old/plan.txt")).toBe("notes.md#old/plan.txt");
+  });
+
   it("is not a file link for another scheme, an anchor, nothing, or a control character", () => {
     for (const href of [undefined, "", "   ", "#section", "https://example.com/a.md", "mailto:me@example.com", "vscode://file/a", "javascript:alert(1)", "file://server-without-path", "a\nb.md", "a%00b.md"]) {
       expect(fileLinkPath(href), String(href)).toBeNull();

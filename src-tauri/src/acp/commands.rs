@@ -11,7 +11,7 @@ use tauri::State;
 
 use super::manager::{AcpEvent, AcpLaunch, AcpManager, ReopenPurpose, StartedSession};
 use super::pool::{TOOLS_SCOPE_AGENT_TOOLS, TOOLS_SCOPE_MCP, TOOLS_SCOPE_NONE};
-use super::private_sessions::{note_if_private, open_session, without_private};
+use super::private_sessions::{fork_private, note_if_private, open_session, without_private};
 use super::probe::{ProbedAgent, SignInProbe};
 use super::protocol::AcpVersion;
 use super::qwen_log::{self, QwenApiError};
@@ -910,20 +910,23 @@ pub fn acp_fork_session(
     agent_tools: bool,
 ) -> Result<StartedSession, String> {
     let source_is_private = manager.is_private_session(&source_session_id);
-    // A private source's fork gets no agent tools, as a private session does.
-    let result = fork_in_workspace(
-        &manager,
-        &store,
-        &tools,
-        &source_session_id,
-        &session_id,
-        &cwd,
-        agent_tools && !source_is_private,
-    );
-    if source_is_private && result.is_ok() {
-        // The fork lives in the source's process: it must keep that process's token alive.
-        private.share_proxy_token(&source_session_id, &session_id);
-    }
+    let open = || {
+        fork_in_workspace(
+            &manager,
+            &store,
+            &tools,
+            &source_session_id,
+            &session_id,
+            &cwd,
+            // A private source's fork gets no agent tools, as a private session does.
+            agent_tools && !source_is_private,
+        )
+    };
+    let result = if source_is_private {
+        fork_private(&private, &source_session_id, &session_id, open)
+    } else {
+        open()
+    };
     note_if_private(&private, source_is_private, result)
 }
 

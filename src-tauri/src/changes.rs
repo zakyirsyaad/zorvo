@@ -4,6 +4,7 @@
 //! Every path the UI sends back is checked against what `git status` reports,
 //! and git reads paths literally, so a file named `*.txt` is that file alone.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
@@ -303,13 +304,23 @@ pub(crate) fn is_inside(path: &str) -> bool {
     !path.as_os_str().is_empty() && path.components().all(|c| matches!(c, Component::Normal(_)))
 }
 
-/// What to do about a merge, rebase or cherry-pick that stopped half-way in `toplevel`, during which
-/// git commits no chosen files alone; `None` when none did.
-fn unfinished_operation(toplevel: &Path) -> Option<&'static str> {
+/// What to do about a merge, rebase or cherry-pick that stopped half-way through a commit in
+/// `toplevel`, which a commit of chosen files alone would not finish; `None` when none did.
+fn unfinished_operation(toplevel: &Path, changes: &[FileChange]) -> Option<&'static str> {
     let git_dir = git_dir_of(toplevel)?;
     let has = |name: &str| git_dir.join(name).exists();
-    // `git am` keeps its state in `rebase-apply` too, marked with `applying`.
-    let is_rebasing = has("rebase-merge") || (has("rebase-apply") && !has("rebase-apply/applying"));
+    // A rebase also stops between two commits: to edit one, at a `break` or after a failed command.
+    // git keeps `stopped-sha` for a commit it could not apply, with `amend` for one it only stopped at.
+    let is_mid_commit = has("CHERRY_PICK_HEAD")
+        || has("MERGE_HEAD")
+        || (has("rebase-merge/stopped-sha") && !has("rebase-merge/amend"))
+        || changes
+            .iter()
+            .any(|c| matches!(c.kind, ChangeKind::Conflicted));
+    // The apply backend stops on conflicts only. `git am` keeps its state in `rebase-apply` too,
+    // marked with `applying`.
+    let is_rebasing = (has("rebase-merge") && is_mid_commit)
+        || (has("rebase-apply") && !has("rebase-apply/applying"));
     if is_rebasing {
         Some("A rebase is under way. Resolve its conflicts and run git rebase --continue in a terminal, or undo it with git rebase --abort.")
     } else if has("MERGE_HEAD") {
@@ -345,6 +356,43 @@ fn is_changed_only_inside(git: &Path, toplevel: &Path, path: &str) -> bool {
         .is_ok()
 }
 
+/// One of `files` that git was told to forget (`git rm --cached`) while it stays in the folder, where
+/// only an ignore rule hides it. `git commit` takes a chosen path from the folder, so it would add
+/// the file again. One listed as untracked too was chosen as it is now.
+fn forgotten_but_present(
+    git: &Path,
+    toplevel: &Path,
+    files: &[String],
+    changes: &[FileChange],
+) -> Result<Option<String>, String> {
+    let chosen: HashSet<&str> = files.iter().map(String::as_str).collect();
+    let untracked: HashSet<&str> = changes
+        .iter()
+        .filter(|c| matches!(c.kind, ChangeKind::Untracked))
+        .map(|c| c.path.as_str())
+        .collect();
+    let removed: HashSet<&str> = changes
+        .iter()
+        .filter_map(|c| match c.kind {
+            ChangeKind::Deleted => Some(c.path.as_str()),
+            _ => c.old_path.as_deref(),
+        })
+        .filter(|path| chosen.contains(path) && !untracked.contains(path))
+        .collect();
+    if removed.is_empty() {
+        return Ok(None);
+    }
+    let mut args = vec!["ls-files", "-z", "--others", "--"];
+    args.extend(&removed);
+    let present = run_git(git, toplevel, &args)?;
+    // A repository inside this one is listed as a folder.
+    Ok(present
+        .split('\0')
+        .map(|path| path.trim_end_matches('/'))
+        .find(|path| removed.contains(path))
+        .map(str::to_string))
+}
+
 /// Commits `files` (paths from `list_changes`, a rename's old path included)
 /// with `message`, leaving every other change uncommitted; returns the new
 /// commit's short hash.
@@ -362,11 +410,11 @@ pub fn commit_files(
         return Err("No files are chosen to commit".to_string());
     }
     let toplevel = toplevel_of(git, dir)?;
+    let changes = changes_at(git, &toplevel)?;
     // Before anything is staged: `git add` would mark a conflict as resolved.
-    if let Some(unfinished) = unfinished_operation(&toplevel) {
+    if let Some(unfinished) = unfinished_operation(&toplevel, &changes) {
         return Err(unfinished.to_string());
     }
-    let changes = changes_at(git, &toplevel)?;
     // Only files git itself reports as changed can be committed, which also
     // keeps out paths outside the repository and anything git could read as an option.
     let is_changed = |file: &String| {
@@ -402,6 +450,12 @@ pub fn commit_files(
         return Err(format!(
             "{} is another git repository with changes of its own. Commit them inside it.",
             files.join(", ")
+        ));
+    }
+
+    if let Some(forgotten) = forgotten_but_present(git, &toplevel, files, &changes)? {
+        return Err(format!(
+            "{forgotten} is staged as removed but is still in the folder, so a commit from here would add it back. Untick it, or run git commit in a terminal."
         ));
     }
 

@@ -53,6 +53,7 @@ fn changed_after(checkpoint: &str, list: &[&str]) -> Vec<ReportedFile> {
             path: path.to_string(),
             first_checkpoint: Some(checkpoint.to_string()),
             is_new_file: None,
+            moved_from: None,
         })
         .collect()
 }
@@ -358,6 +359,7 @@ fn report(path: &str, first_checkpoint: Option<&str>, is_new_file: Option<bool>)
         path: path.to_string(),
         first_checkpoint: first_checkpoint.map(str::to_string),
         is_new_file,
+        moved_from: None,
     }
 }
 
@@ -522,5 +524,68 @@ fn gives_back_the_users_own_file_when_the_agent_moved_or_deleted_it() {
         "mine too\n"
     );
     assert!(!dir.join("archive/notes.md").exists());
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn gives_back_the_users_own_file_when_nothing_else_differs_from_the_checkpoint() {
+    let dir = repo("only-deleted");
+    let first = checkpoint(&dir);
+    fs::write(dir.join("notes.md"), "mine\n").expect("user note");
+    let second = checkpoint(&dir);
+    fs::remove_file(dir.join("notes.md")).expect("agent delete");
+    // The folder is the first checkpoint again, without the note.
+    assert_eq!(checkpoint(&dir), first);
+
+    let done = restore_checkpoint(
+        &git_path(),
+        &dir,
+        &first,
+        &[report("notes.md", Some(&second), Some(false))],
+    )
+    .expect("restore");
+
+    assert_eq!(done, restored(1));
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).expect("the user's note"),
+        "mine\n"
+    );
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn undoes_a_move_only_when_the_file_can_go_back_to_where_it_was() {
+    let dir = repo("moved");
+    fs::create_dir_all(dir.join("ignored")).expect("ignored folder");
+    fs::write(dir.join("ignored/notes.md"), "the only copy\n").expect("write notes");
+    let before = checkpoint(&dir);
+    fs::rename(dir.join("keep.txt"), dir.join("moved.txt")).expect("move a tracked file");
+    fs::rename(dir.join("ignored/notes.md"), dir.join("notes.md")).expect("move an ignored file");
+    let moved = |path: &str, from: &str| ReportedFile {
+        moved_from: Some(from.to_string()),
+        ..report(path, Some(&before), None)
+    };
+
+    let result = restore_checkpoint(
+        &git_path(),
+        &dir,
+        &before,
+        &[
+            moved("moved.txt", "keep.txt"),
+            report("keep.txt", Some(&before), None),
+            moved("notes.md", "ignored/notes.md"),
+            report("ignored/notes.md", Some(&before), None),
+        ],
+    )
+    .expect("restore");
+
+    assert_eq!(result.kept, vec!["notes.md".to_string()]);
+    assert_eq!(result.changed, 2);
+    assert!(!dir.join("moved.txt").exists());
+    assert_eq!(fs::read_to_string(dir.join("keep.txt")).unwrap(), "keep\n");
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).unwrap(),
+        "the only copy\n"
+    );
     fs::remove_dir_all(dir).ok();
 }

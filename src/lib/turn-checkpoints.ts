@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { activityOf } from './activity';
-import type { ChatMessage } from '../types';
+import type { ChatMessage, ToolDetail } from '../types';
 
 const CHECKPOINT_SHA = /^[0-9a-f]{40,64}$/;
 
@@ -27,6 +27,8 @@ export interface ReportedFile {
   firstCheckpoint: string | null;
   /** False when that change was to a file that was already there; null when the agent's report does not say. */
   isNewFile: boolean | null;
+  /** Where that change moved the file from, unless the agent had made it: deleting it then needs its source back. */
+  movedFrom?: string;
 }
 
 export interface RestoredFiles {
@@ -48,14 +50,23 @@ export function restoreTurnCheckpoint(
   return invoke<RestoredFiles>('restore_turn_checkpoint', { path, checkpoint, files });
 }
 
-/** Whether the agent's first finished change to `path` in `message` made the file, when its report says. */
-function wasNewFile(message: ChatMessage, path: string): boolean | null {
-  const details = (message.tools ?? []).filter((tool) => tool.status === 'completed').flatMap((tool) => tool.details ?? []);
-  const detail = details.find((item) => item.kind !== 'text' && item.path === path);
-  if (!detail || detail.kind === 'text') return null;
-  if (detail.isNewFile) return true;
+type FileDetail = Exclude<ToolDetail, { kind: 'text' }>;
+
+/** The file changes the finished tools of `message` reported, in order. */
+const finishedChanges = (message: ChatMessage): FileDetail[] =>
+  (message.tools ?? [])
+    .filter((tool) => tool.status === 'completed')
+    .flatMap((tool) => tool.details ?? [])
+    .filter((detail): detail is FileDetail => detail.kind !== 'text');
+
+/** Whether `change` made its file, when it says. */
+function madeFile(change: FileDetail | undefined): boolean | null {
+  if (!change) return null;
+  if (change.isNewFile) return true;
+  // The lines of a moved or copied file were there before, but at its old path.
+  if (change.operation === 'move' || change.operation === 'copy') return null;
   // Some agents send an empty old text for a new file, so only a line that was there says it is not one.
-  return detail.kind === 'diff' && detail.rows.every((row) => row.kind === 'added') ? null : false;
+  return change.kind === 'diff' && change.rows.every((row) => row.kind === 'added') ? null : false;
 }
 
 /** The files the agent reported changing in `messages`, each once, in the order first reported. */
@@ -64,13 +75,21 @@ export function changedFilesOf(messages: readonly ChatMessage[]): ReportedFile[]
   let firstCheckpoint: string | null = null;
   for (const message of messages) {
     if (message.role === 'user') firstCheckpoint = message.checkpoint ?? null;
+    const changes = finishedChanges(message);
     for (const entry of activityOf([message]).entries) {
       // Only a finished change: a refused, failed or still-running edit changed nothing,
       // and restoring its file would overwrite work the agent never touched.
       const isChange =
         entry.kind === 'file' && entry.isNamed && entry.action !== 'read' && !entry.isSearch && entry.status === 'completed';
       if (!isChange || files.has(entry.path)) continue;
-      files.set(entry.path, { path: entry.path, firstCheckpoint, isNewFile: wasNewFile(message, entry.path) });
+      const change = changes.find((item) => item.path === entry.path);
+      const source = change?.operation === 'move' ? change.oldPath : undefined;
+      const movedFrom = source && !files.get(source)?.isNewFile ? { movedFrom: source } : {};
+      files.set(entry.path, { path: entry.path, firstCheckpoint, isNewFile: madeFile(change), ...movedFrom });
+    }
+    // A move also took the file from its old path, which the tool may not name.
+    for (const { operation, oldPath } of changes) {
+      if (operation === 'move' && oldPath && !files.has(oldPath)) files.set(oldPath, { path: oldPath, firstCheckpoint, isNewFile: null });
     }
   }
   return [...files.values()];

@@ -261,6 +261,8 @@ pub struct ReportedFile {
     pub first_checkpoint: Option<String>,
     /// False when the agent's first change was to a file that was already there.
     pub is_new_file: Option<bool>,
+    /// Where the agent moved it from, when that file may be the user's.
+    pub moved_from: Option<String>,
 }
 
 /// What a restore did.
@@ -312,6 +314,15 @@ fn is_tree(git: &Path, toplevel: &Path, sha: &str) -> bool {
         && run_git(git, toplevel, &["cat-file", "-t", sha]).is_ok_and(|kind| kind.trim() == "tree")
 }
 
+fn has_file(git: &Path, toplevel: &Path, tree: &str, path: &str) -> bool {
+    run_git(
+        git,
+        toplevel,
+        &["cat-file", "-e", &format!("{tree}:{path}")],
+    )
+    .is_ok()
+}
+
 /// What a restore does with each file. One the checkpoint lacks can still be the user's: they made
 /// it after that checkpoint, or it was too large for one.
 #[derive(Default)]
@@ -331,6 +342,7 @@ fn plan_restore(
     toplevel: &Path,
     (tree_sha, current_tree): (&str, &str),
     reports: &BTreeMap<String, &ReportedFile>,
+    dir: &Path,
 ) -> Result<RestorePlan, String> {
     let mut plan = RestorePlan::default();
     let reported: Vec<&str> = reports.keys().map(String::as_str).collect();
@@ -370,7 +382,15 @@ fn plan_restore(
             let was_made = reports
                 .get(&path)
                 .is_some_and(|report| report.is_new_file != Some(false));
-            if status == 'A' && was_made && missing.remove(&path) {
+            // A moved file is the only copy when the checkpoint has none at its old path.
+            let has_source = reports
+                .get(&path)
+                .and_then(|report| report.moved_from.as_deref())
+                .is_none_or(|from| {
+                    repo_path(toplevel, dir, from)
+                        .is_some_and(|from| has_file(git, toplevel, before, &from))
+                });
+            if status == 'A' && was_made && has_source && missing.remove(&path) {
                 plan.remove.push(path);
             }
         }
@@ -445,19 +465,15 @@ pub fn restore_checkpoint(
             reports.entry(path).or_insert(file);
         }
     }
-    let nothing = Restored {
-        changed: 0,
-        kept: Vec::new(),
-    };
     if reports.is_empty() {
-        return Ok(nothing);
+        return Ok(Restored {
+            changed: 0,
+            kept: Vec::new(),
+        });
     }
+    // Even a folder that equals the checkpoint can miss a file the user made after it.
     let current_tree = snapshot_tree(git, &toplevel, RESTORE_BUDGET)?;
-    if current_tree == tree_sha {
-        return Ok(nothing);
-    }
-
-    let plan = plan_restore(git, &toplevel, (tree_sha, &current_tree), &reports)?;
+    let plan = plan_restore(git, &toplevel, (tree_sha, &current_tree), &reports, dir)?;
     let mut failed: Vec<String> = Vec::new();
     let mut done = 0usize;
     let mut removed: Vec<&str> = Vec::new();

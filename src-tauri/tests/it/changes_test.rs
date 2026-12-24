@@ -785,3 +785,142 @@ fn discards_a_new_file_that_is_only_in_the_index() {
     assert!(!repo.join("intended.txt").exists());
     fs::remove_dir_all(repo).ok();
 }
+
+#[test]
+fn refuses_to_commit_a_file_git_was_told_to_forget_while_it_is_still_in_the_folder() {
+    let repo = repo("forgotten");
+    git(&repo, &["rm", "-q", "--cached", "gone.txt"]);
+    fs::write(repo.join(".gitignore"), "gone.txt\n").expect("ignore");
+    fs::write(repo.join("gone.txt"), "a new secret\n").expect("edit");
+    let before = status(&repo);
+
+    let error = commit_files(
+        &git_path(),
+        &repo,
+        &[".gitignore".to_string(), "gone.txt".to_string()],
+        "Stop tracking it",
+    )
+    .unwrap_err();
+
+    assert!(error.contains("gone.txt"), "{error}");
+    assert!(error.contains("git commit"), "{error}");
+    assert_eq!(git(&repo, &["show", "HEAD:gone.txt"]), "bye");
+    assert_eq!(status(&repo), before);
+
+    // Left out, it stays staged as removed and the rest is committed.
+    commit_files(&git_path(), &repo, &[".gitignore".to_string()], "Ignore it").expect("commit");
+    assert_eq!(status(&repo), "D  gone.txt");
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn refuses_to_commit_a_forgotten_file_that_git_reads_as_renamed() {
+    let repo = repo("forgotten-rename");
+    git(&repo, &["rm", "-q", "--cached", "old.md"]);
+    fs::write(repo.join(".git/info/exclude"), "old.md\n").expect("ignore");
+    fs::copy(repo.join("old.md"), repo.join("example.md")).expect("copy");
+    git(&repo, &["add", "example.md"]);
+    let before = status(&repo);
+    assert_eq!(before, "R  old.md -> example.md");
+
+    let error = commit_files(
+        &git_path(),
+        &repo,
+        &["example.md".to_string(), "old.md".to_string()],
+        "x",
+    )
+    .unwrap_err();
+
+    assert!(error.contains("old.md"), "{error}");
+    assert_eq!(status(&repo), before);
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn refuses_to_commit_a_submodule_git_was_told_to_forget_while_it_is_still_there() {
+    let repo = repo("forgotten-submodule");
+    nested_repository(&repo, "vendor");
+    git(&repo, &["add", "vendor"]);
+    git(&repo, &["commit", "-q", "-m", "submodule"]);
+    git(&repo, &["rm", "-q", "--cached", "vendor"]);
+    let before = status(&repo);
+
+    let error = commit_files(&git_path(), &repo, &["vendor".to_string()], "x").unwrap_err();
+
+    assert!(error.contains("vendor"), "{error}");
+    assert_eq!(status(&repo), before);
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn commits_a_moved_file_and_the_new_one_written_in_its_place() {
+    let repo = repo("moved-and-replaced");
+    git(&repo, &["mv", "old.md", "new.md"]);
+    fs::write(repo.join("old.md"), "see new.md\n").expect("write in its place");
+
+    commit_files(
+        &git_path(),
+        &repo,
+        &[
+            "new.md".to_string(),
+            "old.md".to_string(),
+            "old.md".to_string(),
+        ],
+        "Move the notes",
+    )
+    .expect("commit");
+
+    assert_eq!(status(&repo), "");
+    assert_eq!(git(&repo, &["show", "HEAD:old.md"]), "see new.md");
+    assert_eq!(git(&repo, &["show", "HEAD:new.md"]), "moving");
+    fs::remove_dir_all(repo).ok();
+}
+
+#[test]
+fn commits_during_a_rebase_that_stopped_between_two_commits() {
+    // Each stops after the commit is made: at an `edit`, at a `break`.
+    for (tag, script) in [
+        ("edit", "s/^pick/edit/"),
+        ("break", "s/$/\\nbreak/ if /^pick/"),
+    ] {
+        let repo = repo(&format!("rebase-{tag}"));
+        fs::write(repo.join("src/app.ts"), "edited\n").expect("edit");
+        git(&repo, &["commit", "-q", "-am", "second"]);
+        let editor = format!("sequence.editor=perl -pi -e '{script}'");
+        git(&repo, &["-c", &editor, "rebase", "-q", "-i", "HEAD~1"]);
+        assert!(repo.join(".git/rebase-merge").exists(), "{tag} stopped it");
+        fs::write(repo.join("gone.txt"), "split off\n").expect("edit");
+
+        commit_files(&git_path(), &repo, &["gone.txt".to_string()], "Split").expect(tag);
+
+        git(&repo, &["rebase", "--continue"]);
+        assert_eq!(status(&repo), "");
+        assert_eq!(
+            git(&repo, &["log", "--format=%s"]),
+            "Split\nsecond\ninit",
+            "the commit is part of the rebased branch"
+        );
+        fs::remove_dir_all(repo).ok();
+    }
+}
+
+#[test]
+fn refuses_to_commit_while_a_rebase_waits_for_its_resolved_step() {
+    for (tag, backend) in [("rebase-merge", "--merge"), ("rebase-apply", "--apply")] {
+        let repo = repo_with_a_conflict(tag);
+        git(&repo, &["merge", "--abort"]);
+        stops(&repo, &["rebase", backend, "other"]);
+        fs::write(repo.join("gone.txt"), "edited\n").expect("edit");
+
+        let error = commit_files(&git_path(), &repo, &["gone.txt".to_string()], "x").unwrap_err();
+        assert!(error.contains("git rebase --continue"), "{tag}: {error}");
+
+        // Resolved, the step is still open: a commit from here would take the place of the one the
+        // rebase is making, message and author included.
+        fs::write(repo.join("src/app.ts"), "both\n").expect("resolve");
+        git(&repo, &["add", "src/app.ts"]);
+        let error = commit_files(&git_path(), &repo, &["src/app.ts".to_string()], "x").unwrap_err();
+        assert!(error.contains("git rebase --continue"), "{tag}: {error}");
+        fs::remove_dir_all(repo).ok();
+    }
+}

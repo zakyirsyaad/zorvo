@@ -280,6 +280,63 @@ describe('restore scope', () => {
   });
 });
 
+describe('files an agent moved or copied (ACP v2)', () => {
+  type Details = NonNullable<NonNullable<ChatMessage['tools']>[number]['details']>;
+  const turn = (...tools: Details[]): ChatMessage[] => [
+    { id: 'u', role: 'user', content: 'x', timestamp: 1, checkpoint: VALID_SHA },
+    {
+      id: 'a',
+      role: 'agent',
+      content: '',
+      timestamp: 1,
+      tools: tools.map((details, index) => ({ id: `${index}`, name: 'Edit', kind: 'edit', status: 'completed', details })),
+    },
+  ];
+  const rows = [{ kind: 'context', text: 'same' }, { kind: 'added', text: 'more' }] as const;
+
+  it.each<[string, Details[number]]>([
+    ['without lines', { kind: 'changed', path: 'b.ts', oldPath: 'a.ts', operation: 'move' }],
+    ['with an edit', { kind: 'diff', path: 'b.ts', oldPath: 'a.ts', operation: 'move', isNewFile: false, rows: [...rows] }],
+  ])('names both ends of a move %s, and never says the new one was there before', (_, detail) => {
+    expect(changedFilesOf(turn([detail]))).toEqual([
+      { path: 'b.ts', firstCheckpoint: VALID_SHA, isNewFile: null, movedFrom: 'a.ts' },
+      { path: 'a.ts', firstCheckpoint: VALID_SHA, isNewFile: null },
+    ]);
+  });
+
+  it.each<[string, Details[number]]>([
+    ['without lines', { kind: 'changed', path: 'b.ts', oldPath: 'a.ts', operation: 'copy' }],
+    ['with an edit', { kind: 'diff', path: 'b.ts', oldPath: 'a.ts', operation: 'copy', isNewFile: false, rows: [...rows] }],
+  ])('names only the copy %s, since its source did not change', (_, detail) => {
+    expect(changedFilesOf(turn([detail]))).toEqual([{ path: 'b.ts', firstCheckpoint: VALID_SHA, isNewFile: null }]);
+  });
+
+  it('needs no source for a file the agent made itself before it moved it', () => {
+    expect(
+      changedFilesOf(
+        turn(
+          [{ kind: 'changed', path: 'draft.ts', operation: 'add', isNewFile: true }],
+          [{ kind: 'changed', path: 'final.ts', oldPath: 'draft.ts', operation: 'move' }],
+        ),
+      ),
+    ).toEqual([
+      { path: 'draft.ts', firstCheckpoint: VALID_SHA, isNewFile: true },
+      { path: 'final.ts', firstCheckpoint: VALID_SHA, isNewFile: null },
+    ]);
+  });
+
+  it('still says a modified or deleted file was there before', () => {
+    expect(
+      changedFilesOf(
+        turn([
+          { kind: 'changed', path: 'icon.png', operation: 'modify', fileType: 'binary' },
+          { kind: 'changed', path: 'gone.bin', operation: 'delete' },
+        ]),
+      ).map((file) => file.isNewFile),
+    ).toEqual([false, false]);
+  });
+});
+
 describe('ChatCanvas Rewind + files? confirmation', () => {
   it('offers both Rewind? and Rewind + files? only when a message has a checkpoint, and cancels on Escape', () => {
     const withCheckpoint: ChatMessage[] = [

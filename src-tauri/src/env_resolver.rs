@@ -9,9 +9,14 @@ use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 
 /// Longest we wait for the user's login shell to print its environment.
-const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(10);
+const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(15);
+/// The part of it kept for the shell's login files alone, when its interactive ones fail.
+const PLAIN_READ_RESERVE: Duration = Duration::from_secs(5);
+/// Printed before and after the environment, to tell it from what dotfiles print.
+const ENV_MARKER: &str = "__ZORVO_ENV__";
 /// How often a running login shell is polled for exit.
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 /// Longest stderr excerpt kept in an error message.
@@ -26,29 +31,116 @@ static USER_ENV: Mutex<Option<EnvResult>> = Mutex::new(None);
 ///
 /// On macOS and Unix systems, GUI applications launched from Finder / Dock do not
 /// inherit the user's login shell `$PATH` and environment (such as Homebrew, Cargo, NVM, etc.).
-/// This function launches the user's login shell with `$SHELL -l -c "env"` to read the authentic
-/// environment map. The shell gets no stdin and is killed after `LOGIN_SHELL_TIMEOUT`, so a
-/// dotfile that prompts or hangs cannot block the caller forever.
+/// This function launches the user's `$SHELL` as a terminal does, login and interactive, to read
+/// the authentic environment map, and falls back to a login shell alone. The shell gets no stdin
+/// and is killed at the latest after `LOGIN_SHELL_TIMEOUT`, so a dotfile that prompts or hangs
+/// cannot block the caller forever.
 pub fn resolve_user_env() -> Result<HashMap<String, String>, String> {
     #[cfg(unix)]
     {
         let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
-        let stdout = run_with_timeout(&shell, &["-l", "-c", "env"], LOGIN_SHELL_TIMEOUT)?;
-
-        let map = stdout
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .filter(|(k, _)| !k.is_empty())
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-
-        Ok(map)
+        read_shell_env(&shell, LOGIN_SHELL_TIMEOUT, PLAIN_READ_RESERVE)
     }
 
     #[cfg(not(unix))]
     {
         Ok(env::vars().collect())
     }
+}
+
+/// The environment `shell` sets up for the user's terminal, or, when that cannot be read, the
+/// one it sets up for a script. Both reads together take at most `timeout`; `reserve` is what the
+/// first leaves for the second.
+fn read_shell_env(shell: &str, timeout: Duration, reserve: Duration) -> EnvResult {
+    let started = Instant::now();
+    read_interactive_env(shell, started + timeout.saturating_sub(reserve)).or_else(|error| {
+        eprintln!("Reading only the login files of {shell}: {error}");
+        let left = timeout.saturating_sub(started.elapsed());
+        let stdout = run_with_timeout(shell, &["-l", "-c", "env"], left)?;
+        Ok(parse_env(stdout.lines()))
+    })
+}
+
+/// Reads the environment of an interactive login shell, the only kind for which zsh reads
+/// `~/.zshrc`: users keep their keys there, and nvm's installer its `PATH`.
+///
+/// An interactive shell takes over the terminal it was started from, which would suspend
+/// `tauri dev`, so it gets a session without one. The read ends at the second marker rather than
+/// at the end of the output, which a daemon started by a dotfile can hold open.
+fn read_interactive_env(shell: &str, deadline: Instant) -> EnvResult {
+    // `env -0` keeps a value of several lines whole; an older macOS does not have it.
+    let script =
+        format!("/bin/echo {ENV_MARKER}; /usr/bin/env -0 || /usr/bin/env; /bin/echo {ENV_MARKER}");
+    let mut command = crate::spawn::command(shell);
+    command
+        .args(["-l", "-i", "-c", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    // SAFETY: `setsid` may be called between fork and exec, and the closure does nothing else.
+    unsafe {
+        command.pre_exec(|| match libc::setsid() {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("Failed to execute interactive shell {shell}: {e}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("Failed to capture stdout of {shell}"))?;
+    let chunks = read_chunks_in_background(stdout);
+
+    let mut output = Vec::new();
+    let env = loop {
+        match chunks.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(chunk) => {
+                output.extend(chunk);
+                if let Some(env) = env_between_markers(&String::from_utf8_lossy(&output)) {
+                    break Ok(env);
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                break Err(format!("Interactive shell {shell} printed no environment"))
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                break Err(format!("Interactive shell {shell} timed out"))
+            }
+        }
+    };
+    if env.is_err() {
+        // SAFETY: a plain system call. The child is not reaped yet, so its pid, which is also
+        // its group's id since `setsid`, still names it.
+        unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+    }
+    // After the environment only the shell's own exit is left, which nobody waits for.
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    env
+}
+
+/// The environment printed between the two markers, or `None` until both are there.
+fn env_between_markers(output: &str) -> Option<HashMap<String, String>> {
+    let (_, after) = output.split_once(ENV_MARKER)?;
+    let (printed, _) = after.split_once(ENV_MARKER)?;
+    let printed = printed.strip_prefix('\n').unwrap_or(printed);
+    Some(if printed.contains('\0') {
+        parse_env(printed.split('\0'))
+    } else {
+        parse_env(printed.lines())
+    })
+}
+
+/// The `NAME=value` entries as a map; anything else is left out.
+fn parse_env<'a>(entries: impl Iterator<Item = &'a str>) -> HashMap<String, String> {
+    entries
+        .filter_map(|entry| entry.split_once('='))
+        .filter(|(name, _)| !name.is_empty())
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect()
 }
 
 /// Returns the user environment, resolved once and then reused.
@@ -180,6 +272,26 @@ pub(crate) fn drain_in_background<R: Read + Send + 'static>(
     rx
 }
 
+/// Reads `stream` on a helper thread and hands over each piece as it arrives. It reads to the end
+/// even when nobody listens any more: a daemon that holds the stream must not find it closed.
+fn read_chunks_in_background<R: Read + Send + 'static>(mut stream: R) -> mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut chunk = [0; 8 * 1024];
+        loop {
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => {
+                    let _ = tx.send(chunk[..read].to_vec());
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    });
+    rx
+}
+
 /// Receives a drained stream's bytes, returning `None` when `deadline` passes first.
 pub(crate) fn recv_by_deadline(
     rx: &mpsc::Receiver<std::io::Result<Vec<u8>>>,
@@ -271,6 +383,118 @@ mod tests {
 
         let nonexistent = PathBuf::from("/nonexistent/file/path");
         assert!(!is_executable(&nonexistent));
+    }
+
+    /// A home folder with its own zsh startup files, and a shell that starts zsh in it.
+    struct ZshHome(crate::artifacts::test_support::Temp);
+
+    impl ZshHome {
+        fn new(name: &str, zshrc: &str) -> Self {
+            let home = crate::artifacts::test_support::Temp::new(name);
+            let dir = home.0.display();
+            std::fs::write(home.0.join(".zprofile"), "export FROM_ZPROFILE=1\n").unwrap();
+            std::fs::write(home.0.join(".zshrc"), zshrc).unwrap();
+            let shell = home.0.join("shell");
+            std::fs::write(
+                &shell,
+                format!("#!/bin/sh\nHOME='{dir}' ZDOTDIR='{dir}' exec /bin/zsh \"$@\"\n"),
+            )
+            .unwrap();
+            std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+            Self(home)
+        }
+
+        fn read(&self, timeout: Duration, reserve: Duration) -> HashMap<String, String> {
+            let shell = self.0 .0.join("shell");
+            let env = read_shell_env(shell.to_str().unwrap(), timeout, reserve).unwrap();
+            assert_eq!(env.get("FROM_ZPROFILE").map(String::as_str), Some("1"));
+            env
+        }
+    }
+
+    const PLENTY: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn the_shell_environment_holds_what_zshrc_exports() {
+        let home = ZshHome::new(
+            "env-zshrc",
+            "export A_KEY=from-zshrc\nexport PATH=\"/scratch/nvm/bin:$PATH\"\n",
+        );
+
+        let env = home.read(PLENTY, PLENTY / 2);
+
+        assert_eq!(env.get("A_KEY").map(String::as_str), Some("from-zshrc"));
+        assert!(env["PATH"].starts_with("/scratch/nvm/bin:"));
+        assert!(env["PATH"].contains("/usr/bin"));
+    }
+
+    #[test]
+    fn what_zshrc_prints_and_a_value_of_several_lines_make_no_variables() {
+        let home = ZshHome::new(
+            "env-noise",
+            "echo 'BANNER=welcome'\nexport OPTIONS=$'--one\\n--color=always'\n",
+        );
+
+        let env = home.read(PLENTY, PLENTY / 2);
+
+        assert_eq!(
+            env.get("OPTIONS").map(String::as_str),
+            Some("--one\n--color=always")
+        );
+        assert!(!env.contains_key("BANNER") && !env.contains_key("--color"));
+    }
+
+    #[test]
+    fn a_daemon_zshrc_starts_does_not_hold_up_the_environment() {
+        let home = ZshHome::new("env-daemon", "sleep 8 &!\nexport A_KEY=1\n");
+        let started = Instant::now();
+
+        let env = home.read(PLENTY, PLENTY / 2);
+
+        assert!(env.contains_key("A_KEY"));
+        assert!(started.elapsed() < Duration::from_secs(6));
+    }
+
+    /// In the terminal's session, the shell would take the terminal away from `tauri dev`.
+    #[test]
+    fn the_interactive_shell_runs_in_a_session_of_its_own() {
+        let home = ZshHome::new(
+            "env-session",
+            "export SHELL_PID=$$\nexport SHELL_GROUP=$(ps -o pgid= -p $$ | tr -d ' ')\n\
+             export SHELL_TTY=$(ps -o tty= -p $$ | tr -d ' ')\n",
+        );
+
+        let env = home.read(PLENTY, PLENTY / 2);
+
+        assert!(env.contains_key("SHELL_PID"));
+        assert_eq!(env.get("SHELL_GROUP"), env.get("SHELL_PID"));
+        assert_eq!(env.get("SHELL_TTY").map(String::as_str), Some("??"));
+    }
+
+    #[test]
+    fn a_zshrc_that_starts_another_program_leaves_the_plain_environment() {
+        let home = ZshHome::new("env-exec", "export A_KEY=1\nexec /usr/bin/true\n");
+
+        assert!(!home.read(PLENTY, PLENTY / 2).contains_key("A_KEY"));
+    }
+
+    #[test]
+    fn a_zshrc_that_hangs_leaves_the_plain_environment_within_one_deadline() {
+        let home = ZshHome::new("env-hang", "echo $$ > \"$HOME/pid\"\nsleep 30\n");
+        let started = Instant::now();
+
+        home.read(Duration::from_secs(8), Duration::from_secs(6));
+
+        assert!(started.elapsed() < Duration::from_secs(8));
+        // Neither the shell nor what it was waiting for is left behind.
+        let pid = std::fs::read_to_string(home.0 .0.join("pid")).unwrap();
+        let group: libc::pid_t = pid.trim().parse().unwrap();
+        // SAFETY: signal 0 only asks whether the group still has a process.
+        let is_gone = || unsafe { libc::killpg(group, 0) } == -1;
+        while !is_gone() {
+            assert!(started.elapsed() < Duration::from_secs(12));
+            thread::sleep(EXIT_POLL_INTERVAL);
+        }
     }
 
     #[cfg(unix)]

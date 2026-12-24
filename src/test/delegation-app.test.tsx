@@ -372,6 +372,49 @@ describe("delegating from the app", () => {
     expect(String(report?.[1]?.text)).toContain("Reports from your workers");
   });
 
+  it("a worker is not closed while an agent it started in the background works", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      seedSourceSession();
+      const spy = await renderApp();
+      const fakeBackend = spy.getMockImplementation();
+      spy.mockImplementation(async (cmd, args) => {
+        const answer = await fakeBackend?.(cmd, args);
+        // An agent that can reopen its sessions: any other is never closed.
+        return cmd === "acp_start_session" ? { ...(answer as object), agentCapabilities: { loadSession: true } } : answer;
+      });
+      await screen.findByText("Refactor the parser");
+      const sessionId = await delegateToCodex(spy);
+      await waitFor(() => expect(callsTo(spy, "acp_prompt")).toHaveLength(1));
+      const childUpdate = (status: string) =>
+        acpEvent({
+          sessionId,
+          kind: "child-update",
+          childUpdate: { childSessionId: "child-1", title: "Read the tests", type: "status", status },
+        });
+      await childUpdate("running");
+      await acpEvent({ sessionId, kind: "turn-end", stopReason: "end_turn" });
+      const stops = () => callsTo(spy, "acp_stop_session").filter(([, args]) => args?.sessionId === sessionId);
+
+      await act(async () => {
+        vi.advanceTimersByTime(10 * 60_000);
+      });
+      expect(stops()).toHaveLength(0);
+
+      await childUpdate("completed");
+      await act(async () => {
+        vi.advanceTimersByTime(110_000);
+      });
+      expect(stops()).toHaveLength(0);
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+      expect(stops()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Cmd+N behind the dialog does nothing, and a refused task stays in it with the reason", async () => {
     seedSourceSession();
     realInvoke = tauriInternals().invoke;

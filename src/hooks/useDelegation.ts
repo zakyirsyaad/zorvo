@@ -30,7 +30,7 @@ import { createId } from '../lib/ids';
 import { createSessionWorktree } from '../lib/session-worktree';
 import { isArchived } from '../lib/session-helpers';
 import type { StartPlaces } from '../lib/start-places';
-import { atWorkCount, cleanFiles, isReportOwed, cleanSummary, isReportOf, issuedWorkerHandles, nextWorkerHandle, startRefusal, withNewTask, withOutcome, withTurnEnd, workerHandleOf } from '../lib/workers';
+import { atWorkCount, cleanFiles, hasNewOutcome, isReportOwed, cleanSummary, isReportOf, issuedWorkerHandles, nextWorkerHandle, startRefusal, withNewTask, withOutcome, withTurnEnd, workerHandleOf } from '../lib/workers';
 import type { SessionSpec, StartSessionOptions } from '../lib/session-start';
 import type { AgentProfile, ChatMessage, DelegationLink, Session, SessionWorktree, WorkerTurnEnd } from '../types';
 import type { AttentionReason, FirstMessage } from './session-engine/useAcpEngine';
@@ -372,10 +372,12 @@ export function useDelegation(deps: DelegationDeps): {
   const onTurnSettled = (sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }): void => {
     // Any route a turn settles by (a stop and a sign-in refusal send no attention) frees what a failed send held.
     reports.recheck(sessionId);
-    if (end.isBackgroundTurn) return;
     const current = latest.current;
     const session = current.sessions.find((candidate) => candidate.id === sessionId);
-    if (session === undefined || isArchived(session) || !isOpenLink(session.delegatedFrom)) return;
+    const link = session?.delegatedFrom;
+    if (session === undefined || isArchived(session) || link == null || !isOpenLink(link)) return;
+    // The agent woke up by itself: only a result it recorded then is news to its coordinator.
+    if (end.isBackgroundTurn && !hasNewOutcome(link)) return;
     const at = Date.now();
     settling.current.set(sessionId, at);
     // The link as it is when the write lands, so a `done` recorded just before is seen.

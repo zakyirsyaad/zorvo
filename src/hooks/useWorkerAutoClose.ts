@@ -15,7 +15,7 @@ export interface WorkerAutoCloseDeps {
   isTurnUnderWay: (id: string) => boolean;
   /** True while a task is being sent to the worker (a send or a reopen that has not landed). */
   isSendingTo: (id: string) => boolean;
-  /** The worker has a shell command Zorvo knows of; closing would end it with the agent's process tree. */
+  /** The worker has a shell command or a background agent Zorvo knows of; closing would end it with the agent's process tree. */
   hasLiveTasks: (id: string) => boolean;
   /** The worker's last turn failed and its banner (the error text, Try again) is still up; closing would clear it. */
   hasFailedTurn: (id: string) => boolean;
@@ -26,7 +26,8 @@ export interface WorkerAutoCloseDeps {
 }
 
 /**
- * Ends a worker's agent process `WORKER_CLOSE_MS` after its turn. The session and its history
+ * Ends a worker's agent process `WORKER_CLOSE_MS` after its turn, or after the background work or
+ * background turn that outlived it, since the agent may wake up for that. The session and its history
  * stay, and a further task reopens it. One timer per worker, keyed by the turn end it waits
  * for; a stop is tried once per turn end, so a failure is not retried in a loop.
  */
@@ -35,6 +36,9 @@ export function useWorkerAutoClose(deps: WorkerAutoCloseDeps): void {
   const timers = useRef(new Map<string, { endedAt: number; timer: ReturnType<typeof setTimeout> }>());
   // The turn (`lastTurn.endedAt`) a stop was tried for: a delivered report moves the timer key, not the turn.
   const attempted = useRef(new Map<string, number>());
+  // The workers at work as last rendered, and when each one's work was last seen to end.
+  const atWork = useRef(new Set<string>());
+  const workEndedAt = useRef(new Map<string, number>());
 
   /** The turn end a worker's agent is waiting to close after, or null when it must stay open. */
   const closableAfter = (session: Session): number | null => {
@@ -44,10 +48,8 @@ export function useWorkerAutoClose(deps: WorkerAutoCloseDeps): void {
     // A worker whose agent died has nothing left to close.
     if (!link.lastTurn || link.lastTurn.how === 'exited') return null;
     if (isBusy(session.id) || isWaiting(session.id) || !canReopen(session.id) || hasLiveTasks(session.id) || hasFailedTurn(session.id) || hasQueuedMessages?.(session.id)) return null;
-    // The two minutes count from the delivered report, else from the turn end.
-    const { endedAt } = link.lastTurn;
-    const reportedAt = link.reportedAt ?? 0;
-    return reportedAt >= endedAt ? reportedAt : endedAt;
+    // The two minutes count from the delivered report, else from the turn end, and never from before its work ended.
+    return Math.max(link.lastTurn.endedAt, link.reportedAt ?? 0, workEndedAt.current.get(session.id) ?? 0);
   };
 
   /** One timer per worker for the turn end `endedAt`; a skipped fire arms the same check again. */
@@ -72,6 +74,14 @@ export function useWorkerAutoClose(deps: WorkerAutoCloseDeps): void {
 
   // Every render: the timers follow the sessions, not a dependency list of their own.
   useEffect(() => {
+    const nowAtWork = deps.sessions
+      .filter((session) => session.delegatedFrom && (deps.isBusy(session.id) || deps.hasLiveTasks(session.id)))
+      .map((session) => session.id);
+    for (const id of atWork.current) {
+      if (!nowAtWork.includes(id)) workEndedAt.current.set(id, (deps.now ?? Date.now)());
+    }
+    atWork.current = new Set(nowAtWork);
+
     const live = new Set<string>();
     for (const session of deps.sessions) {
       const endedAt = closableAfter(session);

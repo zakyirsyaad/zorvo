@@ -2169,6 +2169,62 @@ describe("useDelegation onTurnSettled", () => {
   });
 });
 
+describe("useDelegation background turns", () => {
+  // The worker's own turn ended without a result, and its coordinator was told so.
+  const told = () =>
+    delegateSession({
+      id: "w-1",
+      delegatedFrom: link({ handle: "worker-1", lastTurn: { endedAt: 90, how: "finished" }, reportedAt: 100 }),
+    });
+  const base = () => ({ sessions: [sourceSession(), told()], transcripts: { "s-a": A_MESSAGES, "w-1": bMessages() } });
+
+  it("a result recorded in a background turn reaches the coordinator", async () => {
+    const env = setup(base());
+    await act(async () => {
+      env.result.current.delegation.recordDone("w-1", { result: "succeeded", summary: "All agents are done." });
+    });
+    expect(env.sends).toEqual([]);
+
+    await act(async () => {
+      env.result.current.delegation.onTurnSettled("w-1", { how: "finished", isBackgroundTurn: true });
+    });
+
+    expect(env.sends).toHaveLength(1);
+    expect(env.sends[0].sessionId).toBe("s-a");
+    expect(env.sends[0].text).toContain("succeeded");
+    expect(env.sends[0].text).toContain("> All agents are done.");
+  });
+
+  it("a background turn after that one sends nothing more", async () => {
+    const env = setup(base());
+    await act(async () => {
+      env.result.current.delegation.recordDone("w-1", { result: "succeeded", summary: "All agents are done." });
+    });
+    for (let turn = 0; turn < 2; turn += 1) {
+      await act(async () => {
+        env.result.current.delegation.onTurnSettled("w-1", { how: "finished", isBackgroundTurn: true });
+      });
+    }
+    expect(env.sends).toHaveLength(1);
+  });
+
+  it("a background turn without a new result leaves an owed report as it is", async () => {
+    const owed = delegateSession({
+      id: "w-1",
+      delegatedFrom: link({
+        handle: "worker-1",
+        lastTurn: { endedAt: 90, how: "finished" },
+        outcome: { result: "succeeded", summary: "Fixed", at: 80 },
+      }),
+    });
+    const env = setup({ ...base(), sessions: [sourceSession(), owed], busy: ["s-a"] });
+    await act(async () => {
+      env.result.current.delegation.onTurnSettled("w-1", { how: "finished", isBackgroundTurn: true });
+    });
+    expect(env.patches).toEqual([]);
+  });
+});
+
 describe("useDelegation owed reports", () => {
   const owedWorker = (id: string, n: number, extra: Partial<DelegationLink> = {}) =>
     delegateSession({

@@ -166,6 +166,11 @@ export function isReportOwed(link: DelegationLink | null | undefined): boolean {
   return link.lastTurn.endedAt > (link.reportedAt ?? 0);
 }
 
+/** The worker recorded a result after its last turn ended and after its last report: no turn end speaks for it yet. */
+export function hasNewOutcome(link: DelegationLink): boolean {
+  return link.outcome != null && link.outcome.at > Math.max(link.reportedAt ?? 0, link.lastTurn?.endedAt ?? 0);
+}
+
 /** The coordinator's workers that owe it a report, the oldest turn end first. */
 export function owedWorkersOf(coordinatorId: string, sessions: readonly Session[]): Session[] {
   const endedAt = (worker: Session) => worker.delegatedFrom?.lastTurn?.endedAt ?? 0;
@@ -236,9 +241,12 @@ export function withNewTask(link: DelegationLink, task: string, sentAt?: number)
   return { ...link, task, outcome: answersThis ? link.outcome : null };
 }
 
-/** Marks the report as delivered. Its words are not kept: only the result and its time. */
+/**
+ * Marks the report as delivered. Its words are not kept: only the result and its time. A result
+ * recorded after the report was built is not in it, so that one keeps its words.
+ */
 export function withReported(link: DelegationLink, at: number): DelegationLink {
-  if (!link.outcome) return { ...link, reportedAt: at };
+  if (!link.outcome || link.outcome.at > at) return { ...link, reportedAt: at };
   return { ...link, reportedAt: at, outcome: { result: link.outcome.result, at: link.outcome.at } };
 }
 

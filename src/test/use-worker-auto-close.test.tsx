@@ -129,14 +129,27 @@ describe("useWorkerAutoClose", () => {
     expect(stop).not.toHaveBeenCalled();
   });
 
-  it("leaves a worker with a live background task alone and closes it when the task ends", () => {
+  it("leaves a worker with a live background task alone and closes it two minutes after the task ends", () => {
     const { stop, rerender } = render({ sessions: [worker()], liveTasks: true });
     vi.advanceTimersByTime(600_000);
     expect(stop).not.toHaveBeenCalled();
-    // More than two minutes have passed: it closes at once.
+    // The agent wakes up to use what its task left: the time counts from the task's end.
     rerender({ sessions: [worker()], liveTasks: false, now: 700_000 });
-    vi.advanceTimersByTime(0);
+    vi.advanceTimersByTime(119_999);
+    expect(stop).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
     expect(stop).toHaveBeenCalledWith("w1");
+  });
+
+  it("counts the two minutes from the end of a background turn too", () => {
+    const { stop, rerender } = render({ sessions: [worker()], busy: true });
+    vi.advanceTimersByTime(600_000);
+    // The turn went quiet and left the worker's last turn as it was: the agent may still be at work.
+    rerender({ sessions: [worker()], busy: false, now: 700_000 });
+    vi.advanceTimersByTime(119_999);
+    expect(stop).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 
   it("checks again after another two minutes when a fire was skipped, and stops once", () => {

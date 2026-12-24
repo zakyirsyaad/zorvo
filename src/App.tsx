@@ -1109,8 +1109,7 @@ export default function App() {
     resumeAgent: acp.resume,
     canReopen: (sessionId) => acp.info[sessionId]?.canReopen === true,
     isTurnUnderWay: acp.isTurnUnderWay,
-    hasLiveTasks: (sessionId) =>
-      backgroundTasks.tasks.some((task) => task.kind === "shell" && task.sessionId === sessionId),
+    hasLiveTasks: hasBackgroundTasks,
     hasFailedTurn: (sessionId) => Boolean(failedTurns[sessionId]),
     hasQueuedMessages: (sessionId) => queue.queueOf(sessionId).length > 0,
     ensureLoaded,

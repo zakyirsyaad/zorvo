@@ -399,9 +399,42 @@ describe("useSessionActions workspace helpers", () => {
       }),
     );
 
-    await result.current.archiveWorkspaceSessions("/tmp/proj-a", (id) => id === "s-busy");
+    const left = await result.current.archiveWorkspaceSessions(
+      "/tmp/proj-a",
+      (id) => id === "s-busy",
+      (id) => result.current.archiveSession(id, true),
+    );
 
     expect(patchSession).toHaveBeenCalledTimes(1);
     expect(patchSession).toHaveBeenCalledWith("s-idle", expect.objectContaining({ archivedAt: expect.any(Number) }));
+    expect(left).toBe(1);
+  });
+
+  it("archiveWorkspaceSessions asks again before each session, so one that starts working meanwhile is left alone", async () => {
+    const busy = new Set<string>();
+    const archive = vi.fn((id: string) => {
+      // While the first agent is stopped, a queued message goes out in the second session.
+      if (id === "s-1") busy.add("s-2");
+      return Promise.resolve();
+    });
+    const { result } = renderHook(() =>
+      useSessionActions({
+        sessions: ["s-1", "s-2", "s-3"].map((id) => makeSession({ id, cwd: "/tmp/proj-a" })),
+        setActiveSessionId: vi.fn(),
+        patchSession: vi.fn(),
+        updateState: vi.fn(),
+        saveNow: vi.fn().mockResolvedValue(undefined),
+        updateMessages: vi.fn(),
+        removeTranscript: vi.fn(),
+        navigation: { remove: vi.fn() },
+        acp: { stop: vi.fn().mockResolvedValue(true) },
+        onNotice: vi.fn(),
+      }),
+    );
+
+    const left = await result.current.archiveWorkspaceSessions("/tmp/proj-a", (id) => busy.has(id), archive);
+
+    expect(archive.mock.calls).toEqual([["s-1"], ["s-3"]]);
+    expect(left).toBe(1);
   });
 });

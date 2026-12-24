@@ -6,6 +6,7 @@ import { AgentTile } from "../ui/AgentTile";
 import { IconButton } from "../ui/IconButton";
 import { RenameField } from "../ui/RenameField";
 import type { PullRequestStatus } from "../../hooks/usePullRequest";
+import { useRenameFocus } from "../../hooks/useRenameFocus";
 import { LOOK_STYLE, pullRequestLabel, pullRequestLine, pullRequestLook, type PullRequestLook } from "../../lib/pull-request-look";
 import type { SessionListContext } from "./SessionList";
 import { SessionMenu } from "./SessionMenu";
@@ -56,6 +57,7 @@ function titleClass(isActive: boolean, isUnread: boolean): string {
  */
 export function SessionRow({ session, context, isInRun = false }: SessionRowProps) {
   const [isRenaming, setIsRenaming] = useState(false);
+  const renameFocus = useRenameFocus<HTMLButtonElement>(isRenaming);
   // Held here so a right-click anywhere on the row opens the same ⋯ menu.
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { onStopSession, onRenameSession } = context;
@@ -108,7 +110,8 @@ export function SessionRow({ session, context, isInRun = false }: SessionRowProp
             <RenameField
               value={session.name}
               label={`Rename ${session.name}`}
-              onDone={(name) => {
+              onDone={(name, isByKey) => {
+                renameFocus.noteEnd(isByKey);
                 setIsRenaming(false);
                 const trimmed = name?.trim();
                 if (trimmed && trimmed !== session.name) onRenameSession?.(session.id, trimmed);
@@ -134,7 +137,9 @@ export function SessionRow({ session, context, isInRun = false }: SessionRowProp
       }`}
     >
       <button
+        ref={renameFocus.targetRef}
         type="button"
+        aria-current={isActive ? "true" : undefined}
         onClick={() => context.onSelectSession(session.id)}
         title={[
           // The whole line a shortened name was cut from; a name you gave is shown as you wrote it.

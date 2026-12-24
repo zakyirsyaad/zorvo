@@ -44,6 +44,7 @@ async function openFolderFromDraft() {
 describe("First run and project folders", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     openDialog.mockReset();
     // Installs live in a module-level store: one test's pending install must not reach the next.
     resetAgentInstalls();
@@ -131,6 +132,35 @@ describe("First run and project folders", () => {
 
     await click(general.getByRole("button", { name: "Run setup again" }));
     expect(screen.getByRole("heading", { name: "Every coding agent. One desktop." })).toBeDefined();
+  });
+
+  it("measures the sheet that is on screen after setup, not the one setup replaced", async () => {
+    const observed = new Set<Element>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        targets = new Set<Element>();
+        observe(node: Element) {
+          this.targets.add(node);
+          observed.add(node);
+        }
+        unobserve() {}
+        disconnect() {
+          this.targets.forEach((node) => observed.delete(node));
+        }
+      },
+    );
+    const sheetBody = () => document.querySelector('[data-sheet="main"] article')?.parentElement ?? null;
+    await renderApp();
+    expect(observed).toContain(sheetBody());
+
+    await click(screen.getByRole("button", { name: /^Settings/ }));
+    await click(within(screen.getByRole("region", { name: "About" })).getByRole("button", { name: "Run setup again" }));
+    expect(sheetBody()).toBeNull();
+    await click(screen.getByRole("button", { name: "Start" }));
+
+    expect(sheetBody()).not.toBeNull();
+    expect(observed).toContain(sheetBody());
   });
 
   it("Run setup again picks the most recent folder", async () => {

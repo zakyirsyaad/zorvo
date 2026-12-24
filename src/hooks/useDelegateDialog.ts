@@ -3,8 +3,11 @@ import type { ComposerHandle } from '../components/ComposerDock';
 import type { DraftControls } from '../components/delegation/DelegateDialog';
 import { NO_CHOICES, draftInfo, type AcpChoices, type AgentOptions } from '../lib/acp-draft';
 import { acpControls } from '../lib/composer-controls';
+import { couldNotDelegate } from '../lib/delegation-helpers';
 import { delegationChoicesFor, mergeChoices } from '../lib/delegation-start';
 import type { AgentProfile } from '../types';
+import type { GiveTaskResult } from './useDelegation';
+import { useLatest } from './useLatest';
 
 /** How the delegate dialog was opened, and what it carries. */
 export interface DelegateDialogState {
@@ -20,6 +23,16 @@ export interface DelegateDialogState {
   returnsFocusToMenu: boolean;
 }
 
+/** The dialog on screen: how it was opened, and how its last Delegate stands. */
+export interface OpenDelegateDialog extends DelegateDialogState {
+  /** The session that delegates: the one on screen when the dialog opened, whatever is on screen since. */
+  sourceId: string | undefined;
+  /** Delegate was pressed and the task is being handed over. */
+  isStarting: boolean;
+  /** Why the last Delegate started nothing. */
+  refusal?: string;
+}
+
 export interface DelegateDialogDeps {
   agents: readonly AgentProfile[];
   agentOptions: Readonly<Record<string, AgentOptions>> | undefined;
@@ -32,7 +45,7 @@ export interface DelegateDialogDeps {
     agentId: string,
     task: string,
     options?: { attachments?: readonly string[]; choices?: AcpChoices },
-  ) => Promise<boolean>;
+  ) => Promise<GiveTaskResult>;
   composerRef: RefObject<ComposerHandle | null>;
   menuButtonRef: RefObject<HTMLButtonElement | null>;
 }
@@ -42,7 +55,10 @@ export interface DelegateDialogDeps {
  * made per agent, the chips themselves, and the Delegate that starts B with them.
  */
 export function useDelegateDialog(deps: DelegateDialogDeps) {
-  const [dialog, setDialog] = useState<DelegateDialogState | null>(null);
+  // Hidden: closed while its task is handed over (reopening a worker can take a while), kept in case it is refused.
+  const [kept, setKept] = useState<(OpenDelegateDialog & { isHidden?: boolean }) | null>(null);
+  const latestKept = useLatest(kept);
+  const dialog = kept?.isHidden ? null : kept;
   // The chips' picks per agent; a ref, since a pick re-renders the dialog, which reads them back.
   const picksRef = useRef<Readonly<Record<string, AcpChoices>>>({});
 
@@ -57,15 +73,20 @@ export function useDelegateDialog(deps: DelegateDialogDeps) {
   };
 
   const open = (state: DelegateDialogState) => {
+    if (kept?.isStarting) {
+      setKept({ ...kept, isHidden: false });
+      return;
+    }
     // The chips' picks belong to the dialog that made them.
     picksRef.current = {};
-    setDialog(state);
+    setKept({ ...state, sourceId: deps.sourceId, isStarting: false });
   };
 
   /** Closes the dialog; Cancel from the ⋯ item puts focus back on its button. */
   const close = () => {
     const isReturningToMenu = dialog?.returnsFocusToMenu === true;
-    setDialog(null);
+    // The composer is the user's again from here on, so a start that lands later leaves it alone.
+    setKept(kept?.isStarting ? { ...kept, isHidden: true, clearsComposer: false } : null);
     if (isReturningToMenu) requestAnimationFrame(() => deps.menuButtonRef.current?.focus());
   };
 
@@ -93,19 +114,26 @@ export function useDelegateDialog(deps: DelegateDialogDeps) {
     };
   };
 
-  /** Starts B with the dialog's picks, then clears the composer when Change opened it. */
-  const delegate = (agentId: string, task: string, choices: AcpChoices) => {
-    const { sourceId } = deps;
-    const isFromChange = dialog?.clearsComposer === true;
-    // Change carried what the composer held: B's first message keeps the attachments.
-    const attachments = dialog?.attachments;
-    const merged = mergeChoices(picksFor(agentId), choices);
-    setDialog(null);
+  /** Starts B with the dialog's picks; the dialog goes once B has the task, and stays with the reason when it has not. */
+  const delegate = async (agentId: string, task: string, choices: AcpChoices): Promise<void> => {
+    if (dialog === null || dialog.isStarting) return;
+    const { sourceId, attachments } = dialog;
     if (sourceId === undefined) return;
-    const startChoices = delegationChoicesFor(deps.agentOptions?.[agentId], merged);
-    void deps.start(sourceId, agentId, task, { choices: startChoices, attachments }).then((isStarted) => {
-      if (isStarted && isFromChange) deps.composerRef.current?.clear();
-    });
+    const startChoices = delegationChoicesFor(deps.agentOptions?.[agentId], mergeChoices(picksFor(agentId), choices));
+    // What was asked is kept with the dialog: it may be closed, and opened again, before the answer.
+    const asked = { ...dialog, refusal: undefined, initialAgentId: agentId, initialTask: task };
+    setKept({ ...asked, isStarting: true });
+    const result = await deps
+      // Change carried what the composer held: B's first message keeps the attachments.
+      .start(sourceId, agentId, task, { choices: startChoices, attachments })
+      .catch((error: unknown): GiveTaskResult => ({ ok: false, reason: String(error) }));
+    const clearsComposer = latestKept.current?.clearsComposer === true;
+    if (!result.ok) {
+      setKept({ ...asked, clearsComposer, isStarting: false, refusal: couldNotDelegate(result) });
+      return;
+    }
+    setKept(null);
+    if (clearsComposer) deps.composerRef.current?.clear();
   };
 
   return { dialog, open, close, controlsFor, delegate };

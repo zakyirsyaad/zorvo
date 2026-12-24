@@ -70,6 +70,12 @@ export function handoverPendingReason(agentName: string): string {
   return `${agentName}'s last answer has not reached this session yet. Give it the next task after its report arrives.`;
 }
 
+/** A refused task in the user's words: the error itself when Zorvo has one, since only the user reads this. */
+export function couldNotDelegate({ reason, detail }: { reason: string; detail?: string }): string {
+  const why = detail ?? reason;
+  return why === '' ? 'Could not delegate.' : `Could not delegate. ${why}`;
+}
+
 /** A worker's session name: the agent and the title, else the agent and the task's first line. */
 export function workerNameOf(agentName: string, task: string, title?: string): string {
   return title ? `${agentName}: ${title}` : delegateSessionName(agentName, task);

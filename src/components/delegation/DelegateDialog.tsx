@@ -48,12 +48,16 @@ export interface DelegateDialogProps {
   agents: readonly DelegateAgentChoice[];
   /** A's agent, which the hint names and whose own agent the first pick skips. */
   sourceAgentName: string;
-  /** A's agent is running: its reports reach it rather than waiting in its composer. */
+  /** A's agent is running: the answers reach it at once rather than when the session continues. */
   isSourceRunning: boolean;
-  /** From Change: the agent picked when the dialog opens. */
+  /** The agent picked when the dialog opens: Change's, or the one a refused task was for. */
   initialAgentId?: string;
-  /** From Change: the task filled in when the dialog opens. */
+  /** The task filled in when the dialog opens: Change's, or a refused one. */
   initialTask?: string;
+  /** The task is being handed over: it takes no second press and no edit. */
+  isStarting?: boolean;
+  /** Why the last Delegate started nothing. */
+  refusal?: string;
   controlsFor: (agentId: string) => DraftControls;
   onDelegate: (agentId: string, task: string, choices: AcpChoices) => void;
   onCancel: () => void;
@@ -147,6 +151,8 @@ export function DelegateDialog({
   isSourceRunning,
   initialAgentId,
   initialTask,
+  isStarting = false,
+  refusal,
   controlsFor,
   onDelegate,
   onCancel,
@@ -157,6 +163,7 @@ export function DelegateDialog({
   const errorId = useId();
   const hintId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const taskRef = useRef<HTMLTextAreaElement>(null);
   useFocusTrap(dialogRef);
 
   const [agentId, setAgentId] = useState<string | null>(() =>
@@ -172,9 +179,16 @@ export function DelegateDialog({
     dialogRef.current?.focus();
   }, []);
 
+  // The pressed Delegate was disabled meanwhile, which drops the focus.
+  useEffect(() => {
+    if (refusal !== undefined) taskRef.current?.focus();
+  }, [refusal]);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // Used here: Settings, under a dialog that came back with a refusal, must not close on the same press.
+      event.preventDefault();
       // An open chip's menu closes on the same keypress; only a second Escape discards the dialog.
       if (openChip !== null) {
         setOpenChip(null);
@@ -266,7 +280,7 @@ export function DelegateDialog({
   );
 
   const hint = `${agentName} reads this conversation first and works in the same folder. Each answer it gives is sent to ${sourceAgentName}.${
-    isSourceRunning ? "" : ` ${sourceAgentName} isn't running, so its reports wait in its composer.`
+    isSourceRunning ? "" : ` ${sourceAgentName} isn't running, so the answers wait until you continue this session.`
   }`;
 
   const handleDelegate = () => {
@@ -350,9 +364,11 @@ export function DelegateDialog({
             Task
           </label>
           <textarea
+            ref={taskRef}
             id={taskId}
             rows={3}
             value={task}
+            readOnly={isStarting}
             onChange={(event) => {
               setTask(event.target.value);
               setIsTaskMissing(false);
@@ -380,12 +396,18 @@ export function DelegateDialog({
           </p>
         </div>
 
+        {refusal !== undefined && (
+          <p role="alert" className="text-ui-sm text-danger [overflow-wrap:anywhere]">
+            {refusal}
+          </p>
+        )}
         <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <Button variant="ghost" tone="secondary" onClick={onCancel}>
+          {/* A task on its way is not taken back: the dialog can still be closed from its X. */}
+          <Button variant="ghost" tone="secondary" onClick={onCancel} disabled={isStarting}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={handleDelegate}>
-            Delegate
+          <Button variant="primary" onClick={handleDelegate} disabled={isStarting}>
+            {isStarting ? "Delegating…" : "Delegate"}
           </Button>
         </div>
       </div>

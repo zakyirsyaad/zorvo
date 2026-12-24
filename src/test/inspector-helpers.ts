@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 
-export type InspectorTabLabel = "Changes" | "Activity" | "Files" | "Terminal";
+export type InspectorTabLabel = "Changes" | "Activity" | "Files" | "Terminal" | "Browser";
 
 /** The top bar's Inspector button. */
 export function inspectorButton(): HTMLElement {

@@ -14,6 +14,7 @@ import { buildForkHandoff } from '../lib/fork-handoff';
 import {
   agentNameIn,
   blockedReasonFor,
+  couldNotDelegate,
   HANDOFF_NOTE,
   HANDOFF_TITLE,
   lastMessage,
@@ -730,7 +731,7 @@ export function useDelegation(deps: DelegationDeps): {
     return { ok: true, kind: 'started', sessionId: started.sessionId, sessionName: started.sessionName, handle: started.handle };
   };
 
-  /** The dialog's and the mention's way in: a refusal is a notice. */
+  /** The mention's way in: a refusal is a notice (the dialog says its own). */
   const start = async (
     sourceId: string,
     agentId: string,
@@ -739,8 +740,7 @@ export function useDelegation(deps: DelegationDeps): {
   ): Promise<boolean> => {
     const result = await giveTask(sourceId, agentId, task, options);
     if (result.ok) return true;
-    const why = result.detail ?? result.reason;
-    latest.current.onNotice(why === '' ? 'Could not delegate.' : `Could not delegate. ${why}`);
+    latest.current.onNotice(couldNotDelegate(result));
     return false;
   };
 

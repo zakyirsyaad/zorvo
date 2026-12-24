@@ -31,7 +31,10 @@ export function PrivateDialog({ title, children, footer, onEscape, initialFocusR
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onEscapeRef.current?.();
+      if (event.key !== "Escape" || !onEscapeRef.current) return;
+      // Used here: Settings, under the dialog, must not close on the same press.
+      event.preventDefault();
+      onEscapeRef.current();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);

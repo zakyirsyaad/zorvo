@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 export interface AppShortcutHandlers {
-  /** Disable shortcuts while a modal dialog or onboarding blocks the main shell. */
+  /** Disable shortcuts while onboarding blocks the main shell; a modal dialog on screen does so by itself. */
   disabled?: boolean;
   onNewSession: () => void;
   onSearchSessions: () => void;
@@ -46,6 +46,8 @@ export function useAppShortcuts(handlers: AppShortcutHandlers): void {
       }
 
       if (!event.metaKey || event.ctrlKey || event.altKey) return;
+      // A modal holds the window: nothing behind it may move, nor Settings open or close under it.
+      if (document.querySelector('[aria-modal="true"]') !== null) return;
       const key = event.key.toLowerCase();
       // A terminal owns its keyboard: Cmd+K clears it, Cmd+N opens a shell tab, Cmd+. is typed at the prompt.
       const isInTerminal =

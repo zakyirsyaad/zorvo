@@ -32,8 +32,16 @@ export interface SessionActions {
   renameSession: (sessionId: string, name: string) => void;
   pinSession: (sessionId: string, isPinned: boolean) => void;
   archiveSession: (sessionId: string, isArchived: boolean) => Promise<void>;
-  /** Archives every unarchived, non-busy session belonging to a workspace folder. */
-  archiveWorkspaceSessions: (workspacePath: string, isBusy: (sessionId: string) => boolean) => Promise<void>;
+  /**
+   * Archives a workspace folder's sessions one at a time through `archive`, and resolves with how many it left
+   * because they were working. `isBusy` is asked right before each one: a stop can take a while, and a session
+   * can start a turn meanwhile.
+   */
+  archiveWorkspaceSessions: (
+    workspacePath: string,
+    isBusy: (sessionId: string) => boolean,
+    archive: (sessionId: string) => Promise<void>,
+  ) => Promise<number>;
 }
 
 /** What can be done to a session: the sidebar's delete, rename, pin and archive, and an import's discard. */
@@ -220,13 +228,16 @@ export function useSessionActions(deps: SessionActionsDeps): SessionActions {
     );
   };
 
-  const archiveWorkspaceSessions = async (workspacePath: string, isBusy: (sessionId: string) => boolean) => {
-    const targets = sessions.filter(
-      (s) => workspacePathOf(s) === workspacePath && !isArchived(s) && !isBusy(s.id),
-    );
-    for (const session of targets) {
-      await archiveSession(session.id, true);
+  const archiveWorkspaceSessions: SessionActions['archiveWorkspaceSessions'] = async (workspacePath, isBusy, archive) => {
+    const targets = sessions.filter((s) => workspacePathOf(s) === workspacePath && !isArchived(s));
+    let left = 0;
+    for (const { id } of targets) {
+      const current = sessionsRef.current.find((s) => s.id === id);
+      if (!current || isArchived(current)) continue;
+      if (isBusy(id)) left += 1;
+      else await archive(id);
     }
+    return left;
   };
 
   return {

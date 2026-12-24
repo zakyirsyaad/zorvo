@@ -270,7 +270,27 @@ describe("the delegate dialog", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("says reports wait in the composer when the source is not running", () => {
+  it("keeps the task and says why it was refused, and Delegate can be pressed again", () => {
+    renderDialog({ initialTask: "Fix the parser", refusal: "Could not delegate. 4 are running." });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not delegate. 4 are running.");
+    // Delegate was disabled while it ran, which drops the focus: it goes to the task.
+    expect(screen.getByRole("textbox", { name: "Task" })).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Task" })).toHaveValue("Fix the parser");
+    expect(screen.getByRole("button", { name: "Delegate" })).toBeEnabled();
+  });
+
+  it("takes no second press, no edit and no Cancel while the task is handed over, but can be closed", () => {
+    const { onCancel } = renderDialog({ initialTask: "Fix the parser", isStarting: true });
+
+    expect(screen.getByRole("button", { name: "Delegating…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Task" })).toHaveAttribute("readonly");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the answers wait for the session to continue when the source is not running", () => {
     const { unmount } = render(
       <DelegateDialog
         agents={AGENTS}
@@ -282,7 +302,7 @@ describe("the delegate dialog", () => {
       />,
     );
     expect(
-      screen.getByText(/Claude Code isn't running, so its reports wait in its composer\./),
+      screen.getByText(/Claude Code isn't running, so the answers wait until you continue this session\./),
     ).toBeInTheDocument();
     unmount();
 

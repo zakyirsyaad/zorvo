@@ -103,11 +103,6 @@ export function useTranscripts(onError: (message: string) => void): TranscriptsH
   // When each waiting timer fires (Date.now() time), so saveSoon never pushes a nearer one back.
   const dueRef = useRef(new Map<string, number>());
 
-  useEffect(() => {
-    const timers = timersRef.current;
-    return () => timers.forEach((timer) => clearTimeout(timer));
-  }, []);
-
   // Writes in progress, so a flush can wait for the ones a timer started a moment ago.
   const writesRef = useRef(new Set<Promise<void>>());
   // Sessions whose latest write failed: their timer is gone, so a flush writes them again.
@@ -236,15 +231,22 @@ export function useTranscripts(onError: (message: string) => void): TranscriptsH
   }, [write, scheduleSaveRef]);
 
   // Write what is still pending when the window goes away. A restart from the backend does not
-  // close the window, so it calls `flush` itself and learns whether it worked.
+  // close the window, so it calls `flush` itself and learns whether it worked. The window's error
+  // screen takes the app's place in a page that stays, so an unmount writes too.
   useEffect(() => {
-    const onPageHide = () => {
+    const timers = timersRef.current;
+    const writeWaiting = () => {
       flush().catch((error) => {
         onErrorRef.current(transcriptSaveFailure(error));
       });
     };
-    window.addEventListener('pagehide', onPageHide);
-    return () => window.removeEventListener('pagehide', onPageHide);
+    window.addEventListener('pagehide', writeWaiting);
+    return () => {
+      window.removeEventListener('pagehide', writeWaiting);
+      writeWaiting();
+      // A transcript still loading was given a new timer, which nobody is left to wait for.
+      timers.forEach((timer) => clearTimeout(timer));
+    };
   }, [flush, onErrorRef]);
 
   const ensureLoaded = useCallback(

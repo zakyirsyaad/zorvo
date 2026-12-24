@@ -122,6 +122,25 @@ describe("useTranscripts", () => {
     expect((fakeStore().transcripts["s-1"] as ChatMessage[]).map((m) => m.id)).toEqual(["m-old", "m-new"]);
   });
 
+  it("leaves no save behind when it goes away while a transcript still loads", () => {
+    vi.useFakeTimers();
+    try {
+      fakeStore().transcripts["s-1"] = [saved];
+      const { result, unmount } = renderHook(() => useTranscripts(() => {}));
+      act(() => {
+        result.current.ensureLoaded("s-1");
+        result.current.updateMessages("s-1", (prev) => [...prev, live]);
+      });
+
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(fakeStore().transcripts["s-1"]).toEqual([saved]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   /** Holds back load_transcript, so a test answers it with the file as it was when the read began. */
   function holdLoad() {
     const real = tauriInternals().invoke;

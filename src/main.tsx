@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { installContextMenuGuard } from "./lib/context-menu";
 import { loadAppFonts } from "./lib/fonts";
 import { readWindowMode } from "./lib/window-mode";
+import { WindowBoundary, WindowProblem } from "./components/WindowProblem";
 import "@fontsource-variable/geist-mono";
 import "./styles/globals.css";
 
@@ -26,32 +27,26 @@ if (rootElement) {
         </React.StrictMode>,
       );
     });
-  } else if (mode.kind === "popout") {
-    const { sessionId } = mode;
-    void Promise.all([
-      loadAppFonts(),
-      import("./components/PopoutApp"),
-      import("./components/LinkMenuLayer"),
-    ]).then(([, { PopoutApp }, { LinkMenuLayer }]) => {
-      root.render(
-        <React.StrictMode>
-          <PopoutApp sessionId={sessionId} />
-          <LinkMenuLayer />
-        </React.StrictMode>,
-      );
-    });
   } else {
-    void Promise.all([
-      loadAppFonts(),
-      import("./App"),
-      import("./components/LinkMenuLayer"),
-    ]).then(([, { default: App }, { LinkMenuLayer }]) => {
-      root.render(
-        <React.StrictMode>
-          <App />
-          <LinkMenuLayer />
-        </React.StrictMode>,
-      );
-    });
+    const isPopout = mode.kind === "popout";
+    const drawWindow =
+      mode.kind === "popout"
+        ? import("./components/PopoutApp").then(({ PopoutApp }) => <PopoutApp sessionId={mode.sessionId} />)
+        : import("./App").then(({ default: App }) => <App />);
+    Promise.all([drawWindow, import("./components/LinkMenuLayer"), loadAppFonts()])
+      .then(([app, { LinkMenuLayer }]) => {
+        root.render(
+          <React.StrictMode>
+            <WindowBoundary isPopout={isPopout}>
+              {app}
+              <LinkMenuLayer />
+            </WindowBoundary>
+          </React.StrictMode>,
+        );
+      })
+      .catch((error: unknown) => {
+        console.error("Zorvo's window could not be loaded", error);
+        root.render(<WindowProblem isPopout={isPopout} />);
+      });
   }
 }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEventHandler, type ReactNode, type Ref } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type KeyboardEventHandler, type ReactNode, type Ref } from "react";
 import { Check, Search } from "lucide-react";
 import { useDismiss } from "../../hooks/useDismiss";
 import { clippingBounds, fitAlign, fitPanel, type PanelFit, type PopoverAlign } from "../../lib/popover-fit";
@@ -39,9 +39,30 @@ const SIDES = { bottom: "top-full mt-1 origin-top", top: "bottom-full mb-1 origi
 const ALIGNS = { start: "left-0", end: "right-0" } as const;
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
+const MENU_ITEM = '[role^="menuitem"]:not([disabled])';
+
+/** The menu item a key moves to from `current`, round the ends; undefined for any other key. */
+function menuItemFor(key: string, items: readonly HTMLElement[], current: Element | null): HTMLElement | undefined {
+  const at = items.findIndex((item) => item === current);
+  switch (key) {
+    case "ArrowDown":
+      return items[(at + 1) % items.length];
+    case "ArrowUp":
+      return items[at <= 0 ? items.length - 1 : at - 1];
+    case "Home":
+      return items[0];
+    case "End":
+      return items[items.length - 1];
+  }
+}
+
 const PopoverRoleContext = createContext<PopoverRole>("menu");
 
-/** The one popover style: a panel under (or above) its trigger, closed by Escape or a click outside. */
+/**
+ * The one popover style: a panel under (or above) its trigger, closed by Escape or a click outside. A menu takes
+ * the arrow keys, Home and End, and the focus when it was opened from the keyboard; a panel with fields of its own
+ * is a `dialog` and keeps both.
+ */
 export function Popover({
   isOpen,
   onClose,
@@ -59,6 +80,7 @@ export function Popover({
   const triggerRef = useRef<HTMLSpanElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const hasFocusInside = useRef(false);
+  const isOpenedByKey = useRef(false);
   const [fit, setFit] = useState<PanelFit | null>(null);
   // The edge the panel shares with its trigger when the asked-for one would be cut off.
   const [fittedAlign, setFittedAlign] = useState<PopoverAlign | null>(null);
@@ -95,6 +117,21 @@ export function Popover({
   }, [isOpen, panelClassName, side, align, role]);
 
   useEffect(() => {
+    if (!isOpen || role !== "menu" || !isOpenedByKey.current) return;
+    isOpenedByKey.current = false;
+    panelRef.current?.querySelector<HTMLElement>(MENU_ITEM)?.focus();
+  }, [isOpen, role]);
+
+  const handleMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!isOpen || role !== "menu" || event.defaultPrevented) return;
+    const items = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(MENU_ITEM) ?? []);
+    const next = menuItemFor(event.key, items, document.activeElement);
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  };
+
+  useEffect(() => {
     if (isOpen || !hasFocusInside.current) return;
     hasFocusInside.current = false;
     // Only focus that the closing lost goes back: a choice that moved it (a rename field) keeps it.
@@ -117,8 +154,9 @@ export function Popover({
   const panelClasses = [PANEL, placement, capped, className].filter(Boolean).join(" ");
   return (
     // With its own placement the panel is positioned against a box further out, so the wrapper is not one.
-    <div ref={wrapperRef} data-popover="" className={[panelClassName ? undefined : "relative", wrapperClassName].filter(Boolean).join(" ") || undefined}>
-      <span ref={triggerRef} className="contents">
+    <div ref={wrapperRef} data-popover="" onKeyDown={handleMenuKey} className={[panelClassName ? undefined : "relative", wrapperClassName].filter(Boolean).join(" ") || undefined}>
+      {/* A click by Return, Space or VoiceOver has no pointer press behind it: its `detail` is 0. */}
+      <span ref={triggerRef} className="contents" onClickCapture={(event) => (isOpenedByKey.current = event.detail === 0)}>
         {trigger}
       </span>
       {isOpen && (

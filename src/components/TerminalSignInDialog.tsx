@@ -87,6 +87,8 @@ export function TerminalSignInDialog({
       // Escape belongs to the terminal while it has focus: it leaves vim, less, a picker, a prompt.
       const target = event.target;
       if (target instanceof Element && target.closest("[data-sign-in-terminal]") !== null) return;
+      // Used here: Settings, under the dialog, must not close on the same press.
+      event.preventDefault();
       onClose();
     };
     document.addEventListener("keydown", handleKeyDown);

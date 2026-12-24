@@ -32,6 +32,7 @@ function renderDrawer(tabs: WorkspaceTerminalTab[]) {
       activeTabFor: () => (selectedId ? tabs.find((t) => t.id === selectedId) : undefined) ?? tabs[tabs.length - 1],
       selectTab: (_folder, tabId) => setSelectedId(tabId),
       hasBracketedPaste: () => false,
+      hasPendingInput: () => false,
       waitForOutput: async () => {},
       waitForBracketedPaste: async () => false,
       liveCount: tabs.length,

@@ -46,6 +46,25 @@ export function formatTerminalPayload(command: string, execute: boolean): string
   return `${BRACKETED_PASTE_START}${normalized}${BRACKETED_PASTE_END}`;
 }
 
+/* eslint-disable no-control-regex */
+const PASTE_RE = /\x1b\[200~[\s\S]*?(?:\x1b\[201~|$)/g;
+/** What a terminal sends by itself: cursor position, device attributes, modes, focus, and answers to colour queries. */
+const AUTOMATIC_REPLY_RE =
+  /\x1b\[[?>]?[\d;]*(?:[Rcn]|\$y)|\x1b\[[IO]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\/g;
+/** Enter, Ctrl-C and Ctrl-U: what leaves the prompt empty. */
+const LINE_END_RE = /[\r\n\x03\x15]/;
+/* eslint-enable no-control-regex */
+
+/**
+ * Whether text may wait at the shell's prompt after `data` was sent to it, given that some did
+ * before. A paste's own line breaks run nothing, and a recalled command counts like a typed one.
+ */
+export function hasInputAfter(data: string, hadInput: boolean): boolean {
+  const keys = data.replace(PASTE_RE, "p").replace(AUTOMATIC_REPLY_RE, "");
+  const lines = keys.split(LINE_END_RE);
+  return lines[lines.length - 1] !== "" || (hadInput && lines.length === 1);
+}
+
 export function requestTerminalRun(
   command: string,
   options: { execute: boolean; onLaunched?: (terminalId: string) => void },

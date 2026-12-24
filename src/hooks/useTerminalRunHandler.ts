@@ -27,8 +27,9 @@ export interface UseTerminalRunHandlerInput {
 
 /**
  * Listens for chat shell-block Run (`▷`) and Show terminal (`>_`) events in the main window.
- * Reuses the active live shell when idle at its prompt, or opens a fresh shell when none exists
- * or a foreground process is running.
+ * Reuses the active live shell when idle at an empty prompt, or opens a fresh shell when none
+ * exists, a foreground process is running, or text waits at the prompt: a command sent there
+ * would join that text and run it.
  */
 export function useTerminalRunHandler({
   folderPath,
@@ -66,21 +67,20 @@ export function useTerminalRunHandler({
         let terminalId: string | null = null;
         let isNewShell = false;
 
-        if (active && active.status === "live") {
-          const isBusy = await invoke<boolean>("workspace_terminal_is_busy", { id: active.id }).catch(() => true);
-          if (!isBusy) terminalId = active.id;
-        }
+        const canTake = async (id: string) => {
+          const isBusy = await invoke<boolean>("workspace_terminal_is_busy", { id }).catch(() => true);
+          return !isBusy && !terms.hasPendingInput(id);
+        };
+
+        if (active && active.status === "live" && (await canTake(active.id))) terminalId = active.id;
 
         if (!terminalId) {
           terminalId = existingTabs.length === 0 ? await startFirst(folder) : await terms.open(folder);
           isNewShell = true;
-        } else {
-          // A job may have started between the check and the send: a shell that is busy now gets a fresh one.
-          const isBusyNow = await invoke<boolean>("workspace_terminal_is_busy", { id: terminalId }).catch(() => true);
-          if (isBusyNow) {
-            terminalId = await terms.open(folder);
-            isNewShell = true;
-          }
+        } else if (!(await canTake(terminalId))) {
+          // A job or typing may have started between the check and the send: that shell is left alone too.
+          terminalId = await terms.open(folder);
+          isNewShell = true;
         }
         if (!terminalId) return;
 

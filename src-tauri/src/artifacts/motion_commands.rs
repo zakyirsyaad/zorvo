@@ -12,6 +12,7 @@ use super::canvas_export::COULD_NOT_SAVE;
 use super::commands::{bounds_in_window, changed, clean_file_stem, now_ms};
 use super::motion::{read_motion, render_key, resolve_motion, Motion};
 use super::motion_capture::CaptureView;
+use super::motion_encode::audio_tracks;
 use super::motion_protocol::{apply_script, command_script, motion_page_url, shell_state};
 use super::motion_render::{is_up_to_date, Destination, JobView, MotionRenderer};
 use super::motion_store::{MotionEntry, ShownMotion, VideoEntry};
@@ -188,7 +189,12 @@ pub fn motion_show(
         now_ms(),
     )?;
     changed(&app, &session_id);
-    let warnings = check_moves(&app, &served, &session_id, &entry, &motion);
+    let mut warnings = check_moves(&app, &served, &session_id, &entry, &motion);
+    warnings.extend(
+        audio_tracks(&found.root, &motion)
+            .into_iter()
+            .filter_map(Result::err),
+    );
     Ok(read_of(
         &session_id,
         entry,

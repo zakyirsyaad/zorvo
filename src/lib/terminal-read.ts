@@ -1,4 +1,4 @@
-import { findSecretSpans, type SecretSpan } from "./secret-guard";
+import { entropyBitsPerChar, findSecretSpans, isExpressionValue, type SecretSpan } from "./secret-guard";
 import { tabLabel } from "./terminal-labels";
 import type { WorkspaceTerminalTab } from "../hooks/useWorkspaceTerminals";
 
@@ -14,29 +14,43 @@ const SINGLE_ESC_RE = /\x1b[@-Z\\-_]|\x1b[()][A-Za-z0-9]/g;
 const CONTROL_RE = /[\x00-\x07\x0b\x0c\x0e-\x1f\x7f]/g;
 /* eslint-enable no-control-regex */
 
+/** How zsh goes on to the next row when a typed line reaches the window's edge: a space, then the next row's first character twice. */
+const ZSH_WRAP_RE = / \r([^\r])\r\1/gu;
+/** How bash does it. A progress line drawn again can look the same. */
+const POSSIBLE_WRAP_RE = / \r|([^\r])\r\1/gu;
+
+function eraseBackspaces(line: string): string {
+  if (!line.includes("\b")) return line;
+  const chars: string[] = [];
+  for (const ch of line) {
+    if (ch !== "\b") chars.push(ch);
+    else if (chars[chars.length - 1] !== "\r") chars.pop();
+  }
+  return chars.join("");
+}
+
+/** What a line shows once its carriage returns are done. */
+function shownLine(raw: string): string {
+  // The `\r`s that end a line overwrite nothing: zsh ends an entered line with `\r\r\n`.
+  const line = eraseBackspaces(raw).replace(/\r+$/, "").replace(ZSH_WRAP_RE, "$1");
+  if (!line.includes("\r")) return line;
+  // A secret typed over the window's edge must be seen whole: its last row alone has no name to redact it by.
+  const joined = line.replace(POSSIBLE_WRAP_RE, "$1");
+  const kept = redactTerminalSecrets(joined).redactedCount > 0 ? joined : line;
+  // Any other `\r` rewrites the line from column 0 (progress bars, spinners).
+  return kept.slice(kept.lastIndexOf("\r") + 1);
+}
+
 /** Strips ANSI/VT escape sequences and normalizes carriage-return overwrites and backspaces. */
 export function stripTerminalAnsi(raw: string): string {
-  const cleaned = raw
+  return raw
     .replace(OSC_RE, "")
     .replace(DCS_APC_PM_RE, "")
     .replace(CSI_RE, "")
     .replace(SINGLE_ESC_RE, "")
-    .replace(/\r\n/g, "\n")
-    .replace(CONTROL_RE, "");
-
-  return cleaned
+    .replace(CONTROL_RE, "")
     .split("\n")
-    .map((line) => {
-      // A bare `\r` rewrites the current line from column 0 (progress bars, spinners).
-      const afterCr = line.includes("\r") ? line.slice(line.lastIndexOf("\r") + 1) : line;
-      if (!afterCr.includes("\b")) return afterCr;
-      const chars: string[] = [];
-      for (const ch of afterCr) {
-        if (ch === "\b") chars.pop();
-        else chars.push(ch);
-      }
-      return chars.join("");
-    })
+    .map(shownLine)
     .join("\n");
 }
 
@@ -53,6 +67,8 @@ interface RedactSpan {
  * - JSON secret fields (`"api_key"`, `"token"`, `"secret"`, `"password"`, `"private_key"`)
  * - Labeled 64-hex private keys (`Private Key: 0x...`) without touching 40-hex public addresses
  * - All patterns from `secret-guard.ts` (`findSecretSpans`)
+ * - `NAME=value` anywhere on a line, for names ending in KEY, SECRET, TOKEN or PASSWORD
+ * - The password in a `scheme://user:password@host` URL
  */
 export function redactTerminalSecrets(text: string): { text: string; redactedCount: number } {
   const spans: RedactSpan[] = [];
@@ -90,6 +106,25 @@ export function redactTerminalSecrets(text: string): { text: string; redactedCou
   // 5. All shared patterns from secret-guard.ts.
   for (const span of findSecretSpans(text) as SecretSpan[]) {
     spans.push({ start: span.start, end: span.end, kind: span.kind });
+  }
+
+  // 6. NAME=value anywhere on a line: the shared rule reads .env files, so it wants the name at the
+  // start of the line, where a terminal has its prompt.
+  const assignedRe =
+    /(?<![A-Za-z0-9_])([A-Za-z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD))=(?![=>])(?:"([^"\n]{8,})|'([^'\n]{8,})|(\S{8,}))/gi;
+  for (const m of text.matchAll(assignedRe)) {
+    const value = m[2] ?? m[3] ?? m[4] ?? "";
+    if (isExpressionValue(value) || value.startsWith("$(")) continue;
+    // `key="row-title"` and `sortKey=name` are code, not a shell variable.
+    if (/[kK]ey$/.test(m[1]) && entropyBitsPerChar(value) < 3.5) continue;
+    const end = (m.index ?? 0) + m[0].length;
+    spans.push({ start: end - value.length, end, kind: "Secret" });
+  }
+
+  // 7. The password in a connection URL.
+  for (const m of text.matchAll(/(:\/\/[^\s:/@]*:)([^\s/"'<>`]+)(?=@)/g)) {
+    const start = (m.index ?? 0) + m[1].length;
+    spans.push({ start, end: start + m[2].length, kind: "Password" });
   }
 
   if (spans.length === 0) return { text, redactedCount: 0 };

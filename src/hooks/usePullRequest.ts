@@ -14,6 +14,8 @@ export interface PullRequestStatus {
   checks: { passing: number; failing: number; pending: number; skipped: number };
   /** GitHub's `mergeStateStatus` (`CLEAN`, `BLOCKED`, `DIRTY`, …), when gh gave one. */
   mergeState?: string;
+  /** Its head is in a fork the folder has no remote for, so its branch's name says nothing about this folder. */
+  isForeign?: boolean;
   /** True when the last read failed: this is the last known status, not a current one. */
   stale?: boolean;
 }

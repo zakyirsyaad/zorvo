@@ -2,7 +2,7 @@
 export const CHANGES_NOT_READ = 'The changes could not be read.';
 
 /** How a file differs from the last commit, as the backend's `ChangeKind`. */
-export type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked';
+export type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
 
 /** How a commit ended. */
 export type CommitEnd = { status: 'done'; hash: string } | { status: 'failed'; error: string };
@@ -27,6 +27,13 @@ export interface FileChange {
   /** Where a renamed file came from. */
   oldPath: string | null;
   kind: ChangeKind;
+}
+
+/** Why a listed change cannot be part of a commit from here, or null when it can. */
+export function commitBlockedReason(change: FileChange): string | null {
+  // git lists a repository inside this one as its folder, never as its files.
+  if (change.path.endsWith('/')) return 'This is another git repository. Commit its files there.';
+  return change.kind === 'conflicted' ? 'Resolve the merge conflict before you commit this file.' : null;
 }
 
 /**

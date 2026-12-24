@@ -179,3 +179,25 @@ describe("which pull request a session shows", () => {
     expect(sessionPullRequestOf(plain, folder, newest)?.number).toBe(9);
   });
 });
+
+describe("a stranger's fork", () => {
+  const fork = pr({ number: 99, branch: "main", url: "https://github.com/o/r/pull/99", isForeign: true });
+  const own = pr({ number: 90, branch: "main", url: "https://github.com/o/r/pull/90" });
+  const folder = (...pullRequests: PullRequestStatus[]): FolderPullRequests => ({ branch: "main", pullRequests });
+  const onMain = { id: "s1", cwd: "/w/r", createdAt: 1 } as Session;
+  const newest = new Map([["/w/r", "s1"]]);
+
+  it("is never this folder's pull request because its branch has the same name", () => {
+    expect(pullRequestOnBranch(folder(fork), "main")).toBeNull();
+    expect(pullRequestsOfWork(folder(fork), { branches: ["main"], pullRequestUrls: [] })).toEqual([]);
+    expect(sessionPullRequestOf(onMain, folder(fork), newest)).toBeNull();
+    // The folder's own one behind it is still found.
+    expect(pullRequestOnBranch(folder(fork, own), "main")).toBe(own);
+    expect(sessionPullRequestOf(onMain, folder(fork, own), newest)).toBe(own);
+  });
+
+  it("still counts when the agent opened it and printed its address", () => {
+    const work = { branches: [], pullRequestUrls: ["https://github.com/O/R/pull/99"] };
+    expect(pullRequestsOfWork(folder(fork, own), work)).toEqual([fork]);
+  });
+});

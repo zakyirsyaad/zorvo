@@ -51,6 +51,64 @@ describe("ChangesPanel", () => {
     expect(screen.getByRole("button", { name: "Commit 3 files" })).toBeDefined();
   });
 
+  describe("files that cannot be committed from here", () => {
+    const WITH_BLOCKED: FileChange[] = [
+      { path: "src/app.ts", oldPath: null, kind: "modified" },
+      { path: ".qwen/worktrees/x/", oldPath: null, kind: "untracked" },
+      { path: "src/both.ts", oldPath: null, kind: "conflicted" },
+    ];
+    const include = (path: string) =>
+      screen.getByRole("checkbox", { name: `Include ${path} in the commit` }) as HTMLInputElement;
+
+    it("leaves another repository and a conflicted file unticked, and says why", () => {
+      renderPanel({ changes: WITH_BLOCKED });
+
+      expect(include("src/app.ts").checked).toBe(true);
+      for (const [path, why] of [
+        [".qwen/worktrees/x/", "This is another git repository. Commit its files there."],
+        ["src/both.ts", "Resolve the merge conflict before you commit this file."],
+      ]) {
+        const box = include(path);
+        expect(box.checked).toBe(false);
+        expect(box.disabled).toBe(true);
+        expect(document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent).toBe(why);
+      }
+      expect(screen.getByLabelText("Conflicted")).toBeDefined();
+      expect(screen.getByRole("button", { name: "Commit 1 file" })).toBeDefined();
+    });
+
+    it("commits only the others, after Select all too", async () => {
+      const spy = vi.spyOn(tauriInternals(), "invoke").mockResolvedValue("abc1234");
+      renderPanel({ changes: WITH_BLOCKED });
+
+      const all = screen.getByRole("checkbox", { name: "Deselect all" }) as HTMLInputElement;
+      expect(all.checked).toBe(true);
+      fireEvent.click(all);
+      expect(screen.getByRole("button", { name: "Commit 0 files" })).toBeDefined();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+      fireEvent.change(screen.getByLabelText("Commit message"), { target: { value: "Edit" } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Commit 1 file" }));
+      });
+
+      const call = spy.mock.calls.find(([cmd]) => cmd === "commit_session_changes");
+      expect(call?.[1]).toMatchObject({ files: ["src/app.ts"] });
+    });
+
+    it("offers no Discard for a conflicted file", () => {
+      renderPanel({ changes: WITH_BLOCKED });
+
+      expect(screen.getByRole("button", { name: "Discard changes to src/app.ts" })).toBeDefined();
+      expect(screen.queryByRole("button", { name: "Discard changes to src/both.ts" })).toBeNull();
+    });
+
+    it("has nothing to select when no file can be committed", () => {
+      renderPanel({ changes: WITH_BLOCKED.slice(1) });
+
+      expect((screen.getByRole("checkbox", { name: "Select all" }) as HTMLInputElement).disabled).toBe(true);
+    });
+  });
+
   describe("when pull requests cannot be read because of GitHub", () => {
     it("says the GitHub CLI is missing and opens Settings", () => {
       const onOpenGithubSettings = vi.fn();

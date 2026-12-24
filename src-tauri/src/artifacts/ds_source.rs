@@ -1,7 +1,7 @@
 //! Whether the code a design system was made from changed since: read-only git in the repository
-//! that holds the system, with every path and commit from `tokens.json` checked first. A cloned
-//! repository's `.git/config` is not trusted, so no call can run its fsmonitor, external diff or
-//! textconv program. Design: `docs/superpowers/specs/2026-11-26-design-system-design.md`, section 5.
+//! that holds the system, with every path and commit from `tokens.json` checked first. The
+//! repository's own `.git/config` is not trusted, so no call can run a program it names. Design:
+//! `docs/superpowers/specs/2026-11-26-design-system-design.md`, section 5.
 
 use std::path::{Path, PathBuf};
 
@@ -12,14 +12,6 @@ use crate::changes::{run_git, run_git_with};
 
 /// At most this many changed paths are named.
 const MAX_CHANGED_PATHS: usize = 5;
-/// A cloned or downloaded repository's config is not trusted: no fsmonitor, no signature check
-/// (`log.showSignature` would run `gpg.program`).
-const NO_FSMONITOR: [&str; 4] = [
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "log.showSignature=false",
-];
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", tag = "state")]
@@ -72,10 +64,27 @@ fn checked_source(source: &DsSource) -> Result<Option<(String, Vec<String>)>, ()
     Ok(Some((commit.clone(), paths.clone())))
 }
 
-fn git_args<'a>(rest: &[&'a str]) -> Vec<&'a str> {
-    let mut args: Vec<&str> = NO_FSMONITOR.to_vec();
-    args.extend_from_slice(rest);
-    args
+/// Whether the repository's own config, an included file or the worktree's config defines a
+/// `filter.<driver>`: a program of its choosing, which comparing the working tree would run. The
+/// user's global config (git-lfs, say) is theirs and trusted. Reading the config runs nothing; an
+/// answer git could not give counts as a filter.
+fn defines_filter(git: &Path, top: &Path) -> bool {
+    run_git_with(
+        git,
+        top,
+        &[
+            "config",
+            "--show-scope",
+            "--name-only",
+            "--get-regexp",
+            r"^filter\.",
+        ],
+        &[0, 1],
+    )
+    .map_or(true, |out| {
+        out.lines()
+            .any(|line| line.starts_with("local") || line.starts_with("worktree"))
+    })
 }
 
 /// The state of `source` for a system whose folder is `system_root`.
@@ -88,22 +97,18 @@ pub fn source_state(git: &Path, system_root: &Path, source: Option<&DsSource>) -
         Ok(None) => return SourceState::None,
         Err(()) => return SourceState::Unreadable,
     };
-    let Ok(top) = run_git(
-        git,
-        system_root,
-        &git_args(&["rev-parse", "--show-toplevel"]),
-    ) else {
+    let Ok(top) = run_git(git, system_root, &["rev-parse", "--show-toplevel"]) else {
         return SourceState::Unreadable;
     };
     let top = PathBuf::from(top.trim());
     let object = format!("{commit}^{{commit}}");
-    if run_git(git, &top, &git_args(&["cat-file", "-e", &object])).is_err() {
+    if run_git(git, &top, &["cat-file", "-e", &object]).is_err() {
         return SourceState::UnknownCommit { commit };
     }
     let path_args: Vec<&str> = paths.iter().map(String::as_str).collect();
     let range = format!("{commit}..HEAD");
     let with_paths = |head: &[&str]| -> Vec<String> {
-        let mut args: Vec<&str> = git_args(head);
+        let mut args: Vec<&str> = head.to_vec();
         args.push("--");
         args.extend_from_slice(&path_args);
         args.into_iter().map(str::to_string).collect()
@@ -127,41 +132,23 @@ pub fn source_state(git: &Path, system_root: &Path, source: Option<&DsSource>) -
     };
     let commits = u32::try_from(log.lines().filter(|line| !line.trim().is_empty()).count())
         .unwrap_or(u32::MAX);
-    // Comparing the working tree runs the clean filter of any `filter.<driver>` the repository's
-    // own config defines, a program of its choosing: with one defined there, uncommitted changes
-    // are not looked for. The user's global config (git-lfs, say) is theirs and trusted. Reading
-    // the config runs nothing.
-    let defines_filter = run_git_with(
-        git,
-        &top,
-        &git_args(&["config", "--local", "--get-regexp", r"^filter\."]),
-        &[0, 1],
-    )
-    .map_or(true, |out| !out.trim().is_empty());
-    let uncommitted = if defines_filter {
-        false
-    } else {
-        let Ok((_, quiet)) = run(
-            with_paths(&["diff", "--no-ext-diff", "--no-textconv", "--quiet", "HEAD"]),
-            &[0, 1],
-        ) else {
+    let reads_worktree = !defines_filter(git, &top);
+    let uncommitted = if reads_worktree {
+        let Ok((_, quiet)) = run(with_paths(&["diff", "--quiet", "HEAD"]), &[0, 1]) else {
             return SourceState::Unreadable;
         };
         quiet == 1
+    } else {
+        false
     };
     if commits == 0 && !uncommitted {
         return SourceState::Current { commit };
     }
-    let Ok((names, _)) = run(
-        with_paths(&[
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--name-only",
-            &commit,
-        ]),
-        &[0],
-    ) else {
+    let mut compared = vec!["diff", "--name-only", &commit];
+    if !reads_worktree {
+        compared.push("HEAD");
+    }
+    let Ok((names, _)) = run(with_paths(&compared), &[0]) else {
         return SourceState::Unreadable;
     };
     let changed: Vec<String> = names
@@ -411,5 +398,57 @@ mod tests {
         let _ = state(&temp, &code(&["src/styles/globals.css"], &commit));
         assert!(!filter.exists());
         assert!(!gpg.exists());
+    }
+
+    /// Every text file goes through `filter.x`, which leaves a marker when it runs.
+    fn filtered(name: &str) -> (Temp, String, PathBuf) {
+        let (temp, commit) = repo(name);
+        let marker = marker_script(&temp, "filter");
+        fs::write(temp.0.join("src/styles/globals.css"), ":root{--a:#222}").unwrap();
+        git(&temp.0, &["commit", "-q", "-am", "two"]);
+        fs::write(temp.0.join("src/styles/globals.css"), "uncommitted").unwrap();
+        fs::write(temp.0.join(".gitattributes"), "* filter=x\n").unwrap();
+        (temp, commit, marker)
+    }
+
+    #[test]
+    fn a_later_commit_is_compared_without_the_working_tree_when_a_filter_is_defined() {
+        let (temp, commit, marker) = filtered("ds-src-filter-commit");
+        let program = temp.0.join("filter.sh").to_string_lossy().into_owned();
+        git(&temp.0, &["config", "filter.x.clean", &program]);
+
+        assert_eq!(
+            state(&temp, &code(&["src/styles/globals.css"], &commit)),
+            SourceState::Changed {
+                commit,
+                paths: vec!["src/styles/globals.css".into()],
+                commits: 1,
+                uncommitted: false,
+            }
+        );
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_filter_behind_an_include_or_in_a_worktrees_config_never_runs() {
+        let (temp, commit, marker) = filtered("ds-src-filter-include");
+        let program = temp.0.join("filter.sh").to_string_lossy().into_owned();
+        fs::write(
+            temp.0.join(".git/extra"),
+            format!("[filter \"x\"]\n\tclean = {program}\n"),
+        )
+        .unwrap();
+        git(&temp.0, &["config", "include.path", "extra"]);
+        let _ = state(&temp, &code(&["src/styles/globals.css"], &commit));
+        assert!(!marker.exists(), "the included filter ran");
+
+        git(&temp.0, &["config", "--unset", "include.path"]);
+        git(&temp.0, &["config", "extensions.worktreeConfig", "true"]);
+        git(
+            &temp.0,
+            &["config", "--worktree", "filter.x.clean", &program],
+        );
+        let _ = state(&temp, &code(&["src/styles/globals.css"], &commit));
+        assert!(!marker.exists(), "the worktree's filter ran");
     }
 }

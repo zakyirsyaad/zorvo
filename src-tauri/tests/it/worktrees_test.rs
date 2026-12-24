@@ -354,3 +354,99 @@ fn leaves_no_new_branch_behind_when_the_worktree_cannot_be_made() {
     drop(read_only);
     fs::remove_dir_all(base).ok();
 }
+
+fn remove(repo: &Path, root: &Path, path: &str) -> Result<(), String> {
+    remove_worktree(
+        &git_path(),
+        repo,
+        std::slice::from_ref(&root.to_path_buf()),
+        Path::new(path),
+    )
+}
+
+#[test]
+fn keeps_a_worktree_with_new_files_git_is_set_not_to_show() {
+    let (base, repo, root) = repo("hidden-untracked");
+    let worktree = create_worktree(&git_path(), &repo, &root, "Work").expect("create");
+    git(&repo, &["config", "status.showUntrackedFiles", "no"]);
+    fs::write(Path::new(&worktree.path).join("new.ts"), "draft\n").expect("write");
+
+    let error = remove(&repo, &root, &worktree.path).unwrap_err();
+
+    assert!(error.contains("uncommitted"), "{error}");
+    assert!(Path::new(&worktree.path).join("new.ts").is_file());
+    fs::remove_dir_all(base).ok();
+}
+
+#[test]
+fn keeps_a_worktree_with_an_ignored_file_the_user_made_and_names_it() {
+    let (base, repo, root) = repo("ignored");
+    fs::write(repo.join(".gitignore"), ".env*\n*.db\nnode_modules/\n").expect("ignore");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "ignore"]);
+    let worktree = create_worktree(&git_path(), &repo, &root, "Work").expect("create");
+    let path = Path::new(&worktree.path);
+    fs::write(path.join(".env.local"), "PORT=1\n").expect("write");
+    fs::write(path.join("packages/web/app.db"), "rows").expect("write");
+
+    let error = remove(&repo, &root, &worktree.path).unwrap_err();
+
+    assert!(error.contains(".env.local"), "{error}");
+    assert!(error.contains("packages/web/app.db"), "{error}");
+    assert!(path.join(".env.local").is_file());
+    fs::remove_dir_all(base).ok();
+}
+
+#[test]
+fn removes_a_worktree_that_only_holds_dependencies_and_build_output() {
+    let (base, repo, root) = repo("ignored-builds");
+    fs::write(
+        repo.join(".gitignore"),
+        "node_modules\ndist\n/target\n.DS_Store\n*.tsbuildinfo\n",
+    )
+    .expect("ignore");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "ignore"]);
+    let worktree = create_worktree(&git_path(), &repo, &root, "Work").expect("create");
+    let path = Path::new(&worktree.path);
+    for file in [
+        "node_modules/left-pad/index.js",
+        "packages/web/node_modules/x/index.js",
+        "packages/web/dist/app.js",
+        "target/debug/app",
+        ".DS_Store",
+        "packages/web/tsconfig.tsbuildinfo",
+    ] {
+        let file = path.join(file);
+        fs::create_dir_all(file.parent().expect("parent")).expect("folder");
+        fs::write(file, "x").expect("write");
+    }
+
+    remove(&repo, &root, &worktree.path).expect("remove");
+
+    assert!(!path.exists());
+    fs::remove_dir_all(base).ok();
+}
+
+#[test]
+fn makes_a_worktree_when_a_hundred_branches_share_its_title() {
+    let (base, repo, root) = repo("many");
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let refs = repo.join(".git/refs/heads/agent");
+    fs::create_dir_all(&refs).expect("refs folder");
+    fs::write(refs.join("session"), format!("{head}\n")).expect("first branch");
+    for n in 2..=120 {
+        fs::write(refs.join(format!("session-{n}")), format!("{head}\n")).expect("branch");
+    }
+
+    // A title with no Latin letter gives every session the same name.
+    let worktree = create_worktree(&git_path(), &repo, &root, "ログインを直す").expect("create");
+
+    assert!(
+        worktree.branch.starts_with("agent/session-"),
+        "{}",
+        worktree.branch
+    );
+    assert!(Path::new(&worktree.path).is_dir());
+    fs::remove_dir_all(base).ok();
+}

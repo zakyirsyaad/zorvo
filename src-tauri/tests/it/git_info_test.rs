@@ -105,6 +105,27 @@ fn a_remote_on_github_com_is_found_in_every_url_form() {
 }
 
 #[test]
+fn an_ssh_alias_for_github_counts_as_github() {
+    // Two accounts on one Mac: `Host github.com-work` in ~/.ssh/config.
+    for url in [
+        "git@github.com-work:o/r.git",
+        "ssh://git@github.com-personal/o/r.git",
+        "git@github-work:o/r.git",
+    ] {
+        assert!(remotes_include_github(&config_with_url(url)), "{url}");
+    }
+    // Over https there are no aliases, and a real host has a dot.
+    for url in [
+        "https://github.com-work/o/r.git",
+        "https://github-work/o/r.git",
+        "git@github-mirror.example.org:o/r.git",
+        "git@github.com-work.example.org:o/r.git",
+    ] {
+        assert!(!remotes_include_github(&config_with_url(url)), "{url}");
+    }
+}
+
+#[test]
 fn other_hosts_and_other_config_lines_are_not_github() {
     for url in [
         "https://gitlab.com/o/r.git",

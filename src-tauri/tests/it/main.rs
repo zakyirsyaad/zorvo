@@ -37,6 +37,7 @@ mod diff_stats_test;
 mod e2e_integration_test;
 mod env_resolver_test;
 mod git_info_test;
+mod git_programs_test;
 mod installer_archive_test;
 mod installer_cleanup_test;
 mod installer_download_test;

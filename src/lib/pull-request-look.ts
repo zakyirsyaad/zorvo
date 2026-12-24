@@ -108,10 +108,10 @@ export function sessionBranchOf(
   return newestInFolder.get(workspacePathOf(session)) === session.id ? folder.branch : null;
 }
 
-/** The pull request whose head is `branch`, the newest first, as gh lists them. */
+/** The pull request whose head is `branch`, the newest first, as gh lists them; never one from a stranger's fork. */
 export function pullRequestOnBranch(folder: FolderPullRequests, branch: string | null): PullRequestStatus | null {
   if (!branch) return null;
-  return folder.pullRequests.find((pullRequest) => pullRequest.branch === branch) ?? null;
+  return folder.pullRequests.find((pullRequest) => pullRequest.branch === branch && !pullRequest.isForeign) ?? null;
 }
 
 /**
@@ -124,7 +124,10 @@ export function pullRequestsOfWork(folder: FolderPullRequests, work: AgentWork |
   const urls = new Set(work.pullRequestUrls.map((url) => url.toLowerCase()));
   const branches = new Set(work.branches);
   return folder.pullRequests
-    .filter((pullRequest) => urls.has(pullRequest.url.toLowerCase()) || branches.has(pullRequest.branch))
+    .filter(
+      (pullRequest) =>
+        urls.has(pullRequest.url.toLowerCase()) || (branches.has(pullRequest.branch) && !pullRequest.isForeign),
+    )
     .sort((a, b) => b.number - a.number);
 }
 

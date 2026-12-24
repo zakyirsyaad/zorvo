@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatCanvas } from '../components/ChatCanvas';
 import { useSessionRewind, type SessionRewindDeps } from '../hooks/useSessionRewind';
 import { NO_CHOICES } from '../lib/acp-draft';
-import { changedFilesOf, createTurnCheckpoint, isValidCheckpoint } from '../lib/turn-checkpoints';
+import { changedFilesOf, createTurnCheckpoint, isValidCheckpoint, type RestoredFiles } from '../lib/turn-checkpoints';
 import type { ChatMessage, Session } from '../types';
 
 type TauriInternals = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
@@ -52,7 +52,7 @@ describe('useSessionRewind file restore', () => {
     content: 'done',
     timestamp: 20,
     tools: [
-      { id: 't1', name: 'Edit', kind: 'edit', status: 'completed', details: [{ kind: 'diff', path: '/w/repo/src/app.ts', isNewFile: false, rows: [] }] },
+      { id: 't1', name: 'Edit', kind: 'edit', status: 'completed', details: [{ kind: 'diff', path: '/w/repo/src/app.ts', isNewFile: false, rows: [{ kind: 'removed', text: 'old' }] }] },
       { id: 't2', name: 'Read', kind: 'read', status: 'completed', details: [{ kind: 'changed', path: '/w/repo/README.md' }] },
     ],
   };
@@ -89,8 +89,8 @@ describe('useSessionRewind file restore', () => {
     const stopPromise = new Promise<boolean>((res) => {
       resolveStop = res;
     });
-    let resolveRestore!: (count: number) => void;
-    const restorePromise = new Promise<number>((res) => {
+    let resolveRestore!: (restored: RestoredFiles) => void;
+    const restorePromise = new Promise<RestoredFiles>((res) => {
       resolveRestore = res;
     });
 
@@ -117,7 +117,14 @@ describe('useSessionRewind file restore', () => {
     });
     expect(spy).toHaveBeenCalledWith(
       'restore_turn_checkpoint',
-      { path: '/w/repo', checkpoint: VALID_SHA, files: ['/w/repo/src/app.ts', '/w/repo/README.md'] },
+      {
+        path: '/w/repo',
+        checkpoint: VALID_SHA,
+        files: [
+          { path: '/w/repo/src/app.ts', firstCheckpoint: VALID_SHA, isNewFile: false },
+          { path: '/w/repo/README.md', firstCheckpoint: VALID_SHA, isNewFile: false },
+        ],
+      },
       undefined,
     );
 
@@ -135,13 +142,33 @@ describe('useSessionRewind file restore', () => {
     expect(restartDone).toBe(false);
 
     await act(async () => {
-      resolveRestore(3);
+      resolveRestore({ changed: 3, kept: [] });
       await restorePromise;
     });
 
     expect(deps.onFilesRestored).toHaveBeenCalledTimes(1);
     expect(deps.onNotice).toHaveBeenCalledWith('Rewound chat and restored 3 files.', 'info');
     expect(startMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ changed: 2, kept: ['notes.md'] }, 'Rewound chat and restored 2 files. Kept notes.md: it is not in the checkpoint and may be yours.'],
+    [{ changed: 0, kept: ['a.md', 'b.md'] }, 'Rewound chat. Kept a.md and b.md: they are not in the checkpoint and may be yours.'],
+    [
+      { changed: 1, kept: ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'] },
+      'Rewound chat and restored 1 file. Kept a.md, b.md, c.md and 2 more: they are not in the checkpoint and may be yours.',
+    ],
+  ])('names the files it kept because they may be the user\'s', async (restored, notice) => {
+    vi.spyOn(tauriInternals(), 'invoke').mockImplementation((cmd) =>
+      Promise.resolve(cmd === 'restore_turn_checkpoint' ? restored : undefined),
+    );
+    const { result, deps } = setup();
+
+    await act(async () => {
+      result.current.rewind(session, 'm1', { restoreFiles: true });
+    });
+
+    expect(deps.onNotice).toHaveBeenCalledWith(notice, 'warning');
   });
 
   it('keeps chat rewound and notifies with an error if restore fails', async () => {
@@ -195,7 +222,61 @@ describe('restore scope', () => {
         ],
       },
     ];
-    expect(changedFilesOf(messages)).toEqual(['new.ts']);
+    expect(changedFilesOf(messages)).toEqual([{ path: 'new.ts', firstCheckpoint: null, isNewFile: true }]);
+  });
+
+  it('says for each file which turn changed it first and whether it was there before', () => {
+    const LATER_SHA = 'b'.repeat(40);
+    const user = (id: string, checkpoint?: string): ChatMessage => ({ id, role: 'user', content: id, timestamp: 1, ...(checkpoint ? { checkpoint } : {}) });
+    const edits = (id: string, ...details: NonNullable<NonNullable<ChatMessage['tools']>[number]['details']>): ChatMessage => ({
+      id,
+      role: 'agent',
+      content: '',
+      timestamp: 1,
+      tools: details.map((detail, index) => ({ id: `${id}-${index}`, name: 'Edit', kind: 'edit', status: 'completed', details: [detail] })),
+    });
+    const added = { kind: 'added', text: 'x' } as const;
+
+    expect(
+      changedFilesOf([
+        user('u1', VALID_SHA),
+        edits('a1', { kind: 'diff', path: 'made.ts', isNewFile: true, rows: [added] }),
+        user('u2', LATER_SHA),
+        edits(
+          'a2',
+          // The agent changes its own file again: its first change still says it made it.
+          { kind: 'diff', path: 'made.ts', isNewFile: false, rows: [{ kind: 'removed', text: 'x' }] },
+          { kind: 'diff', path: 'notes.md', isNewFile: false, rows: [{ kind: 'context', text: 'mine' }, added] },
+          // Some agents send an empty old text for a new file, so nothing old in it says nothing.
+          { kind: 'diff', path: 'empty-before.md', isNewFile: false, rows: [added] },
+          // A change too large to keep was to a file that had text.
+          { kind: 'changed', path: 'large.csv' },
+          { kind: 'changed', path: 'large-new.csv', isNewFile: true },
+        ),
+        // A turn whose checkpoint could not be taken: nothing says what was there before it.
+        user('u3'),
+        edits('a3', { kind: 'diff', path: 'late.md', isNewFile: true, rows: [added] }),
+      ]),
+    ).toEqual([
+      { path: 'made.ts', firstCheckpoint: VALID_SHA, isNewFile: true },
+      { path: 'notes.md', firstCheckpoint: LATER_SHA, isNewFile: false },
+      { path: 'empty-before.md', firstCheckpoint: LATER_SHA, isNewFile: null },
+      { path: 'large.csv', firstCheckpoint: LATER_SHA, isNewFile: false },
+      { path: 'large-new.csv', firstCheckpoint: LATER_SHA, isNewFile: true },
+      { path: 'late.md', firstCheckpoint: null, isNewFile: true },
+    ]);
+  });
+
+  it('knows nothing about a file a tool named without a diff', () => {
+    expect(
+      changedFilesOf([
+        { id: 'u', role: 'user', content: 'x', timestamp: 1, checkpoint: VALID_SHA },
+        { id: 'a', role: 'agent', content: '', timestamp: 1, tools: [{ id: '1', name: 'Move', kind: 'move', status: 'completed', locations: ['a.md', 'b/a.md'] }] },
+      ]),
+    ).toEqual([
+      { path: 'a.md', firstCheckpoint: VALID_SHA, isNewFile: null },
+      { path: 'b/a.md', firstCheckpoint: VALID_SHA, isNewFile: null },
+    ]);
   });
 });
 

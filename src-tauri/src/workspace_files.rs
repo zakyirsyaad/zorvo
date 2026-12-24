@@ -12,6 +12,7 @@ use std::process::Stdio;
 use tauri::State;
 
 use crate::files::ensure_known_workspace;
+use crate::git_command::read_command;
 use crate::git_info::git_binary;
 use crate::store::AppStore;
 
@@ -39,16 +40,14 @@ fn is_plain_name(path: &str) -> bool {
 /// outside a repository. git's output is read as it comes and git is
 /// stopped at the limit, so a huge repository costs no more than that.
 fn git_files(git: &Path, root: &Path, limit: usize) -> Option<Vec<String>> {
-    let mut child = crate::spawn::command(git)
-        .arg("-C")
-        .arg(root)
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ])
+    let listing = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ];
+    let mut child = read_command(git, root, &listing)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()

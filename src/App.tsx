@@ -92,7 +92,7 @@ import { AppUpdateNotice } from "./components/AppUpdateNotice";
 import { restartWarning } from "./lib/app-update";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useAgentTools } from "./hooks/useAgentTools";
-import { withLinkChange, workerHandleOf, workerStateOf } from "./lib/workers";
+import { withLinkChange, workerHandleOf, workerStateOf, type NotStarted } from "./lib/workers";
 import { useComputerUse } from "./hooks/useComputerUse";
 import { isComputerUseCardId } from "./lib/computer-use-card";
 import { ComputerUseStatusLine } from "./components/chat/ComputerUseStatusLine";
@@ -231,6 +231,7 @@ export default function App() {
   const queueAgentEndedRef = useRef<(sessionId: string) => void>(() => {});
   const queueTurnSettledRef = useRef<(sessionId: string, end: { how: WorkerTurnEnd }) => void>(() => {});
   const delegationTurnSettledRef = useRef<(sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void>(() => {});
+  const delegationNotStartedRef = useRef<(sessionId: string, why: NotStarted) => void>(() => {});
   // Set once useDelegation is built: the engine's retries read why the pair blocks them, as it is built before the hook.
   const delegationBlockedRef = useRef<(sessionId: string) => string | null>(() => null);
 
@@ -652,6 +653,7 @@ export default function App() {
     onAgentEnded: (id) => queueAgentEndedRef.current(id),
     onPromptStarted: (id) => queuePromptStartedRef.current(id),
     onPromptUnsent: (id, how) => queuePromptUnsentRef.current(id, how),
+    onNotStarted: (id, why) => delegationNotStartedRef.current(id, why),
     onTurnFailed: (sessionId, error) =>
       error ? setFailedTurns((prev) => ({ ...prev, [sessionId]: error })) : clearFailedTurn(sessionId),
     // Read when a retry runs, long after the render that built the engine: the latest hook decides.
@@ -1122,6 +1124,7 @@ export default function App() {
     onNotice: setNotice,
     delegationTurnEndedRef,
     delegationTurnSettledRef,
+    delegationNotStartedRef,
     delegationBlockedRef,
   });
 

@@ -42,7 +42,7 @@ import {
   hasV2BackgroundWork,
   type V2SessionRuntime,
 } from '../../lib/acp-v2-state';
-import { AGENT_EXITED_REASON, cleanReason } from '../../lib/workers';
+import { AGENT_EXITED_REASON, cleanReason, type NotStarted } from '../../lib/workers';
 import { toCommands, useAcpSessions, type AcpOptions, type AcpSessionInfo, type TurnResult } from '../useAcpSessions';
 import { useLatest } from '../useLatest';
 import { useBatchedUpdates } from '../useBatchedUpdates';
@@ -123,6 +123,8 @@ interface LaunchOptions {
   onOpenError?: (error: unknown) => void;
   /** The user stopped the session before its first message went out: no refusal of the agent's. */
   onStopped?: () => void;
+  /** The agent would not open the session until the user signs in; the launch still resolves true. */
+  onSignInNeeded?: () => void;
 }
 
 export interface AcpEngineDeps extends EngineDeps {
@@ -136,6 +138,8 @@ export interface AcpEngineDeps extends EngineDeps {
   onPromptStarted?: (sessionId: string) => void;
   /** That prompt became no turn, so no turn end follows: stopped before it went out, or refused by the agent. */
   onPromptUnsent?: (sessionId: string, how: 'cancelled' | 'refused') => void;
+  /** A session was started, but its first message became no turn: no turn end follows for whoever waits on it. */
+  onNotStarted?: (sessionId: string, why: NotStarted) => void;
   /** The agent refused to start, or to answer, until the user signs in: the ways it offers and the unsent message. */
   onAuthRequired: (session: Pick<Session, 'id' | 'profileId' | 'cwd'>, methods: AuthMethod[], unsent?: FirstMessage) => void;
   /** Called with what an agent offers when one of its sessions opens or its commands change. */
@@ -183,6 +187,7 @@ export function useAcpEngine({
   onAgentEnded,
   onPromptStarted,
   onPromptUnsent,
+  onNotStarted,
   transcripts,
   onTurnFailed,
   saveSoon,
@@ -1000,6 +1005,7 @@ export function useAcpEngine({
         if (authMethods) {
           refusedChoicesRef.current.set(session.id, options.choices);
           onAuthRequired(session, authMethods, options.first);
+          options.onSignInNeeded?.();
           return true;
         }
         const name = agents.find((a) => a.id === session.profileId)?.name ?? session.profileId;
@@ -1057,14 +1063,24 @@ export function useAcpEngine({
     }
   };
 
-  const start = (session: Session, first?: FirstMessage, choices: AcpChoices = NO_CHOICES) =>
+  const start = async (session: Session, first?: FirstMessage, choices: AcpChoices = NO_CHOICES): Promise<boolean> => {
+    const end: { why?: NotStarted } = {};
     // A private session gets no agent tools: its launch already carries the credits server.
-    launch(session, () => acp.start(session.id, session.cwd, session.profileId, session.privateMode ? null : toolsRoleOf(session, sessions), privateModelIdOf(session), privateOwnKeyOf(session), privateSessionCapOf(session)), {
+    const isTaken = await launch(session, () => acp.start(session.id, session.cwd, session.profileId, session.privateMode ? null : toolsRoleOf(session, sessions), privateModelIdOf(session), privateOwnKeyOf(session), privateSessionCapOf(session)), {
       first,
       choices,
       applySafeMode: true,
       action: 'start',
+      onStopped: () => {
+        end.why = 'cancelled';
+      },
+      onSignInNeeded: () => {
+        end.why = 'sign-in';
+      },
     });
+    if (!isTaken || end.why === 'sign-in') onNotStarted?.(session.id, end.why ?? 'failed');
+    return isTaken;
+  };
 
   /** Continues an ended session in a fresh agent process through the agent's own session/resume or session/load. */
   const resume = (session: Session, acpSessionId: string, first?: FirstMessage, choices: AcpChoices = NO_CHOICES, onStopped?: () => void) =>

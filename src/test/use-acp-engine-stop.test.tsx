@@ -36,7 +36,15 @@ const emit = (payload: Record<string, unknown>) =>
     listeners.get("acp-event")?.({ payload: { sessionId: "s-1", ...payload } });
   });
 
-function renderEngine({ reportError = vi.fn(), onTurnSettled = vi.fn() }: { reportError?: (message: string) => void; onTurnSettled?: (id: string, end: unknown) => void } = {}) {
+function renderEngine({
+  reportError = vi.fn(),
+  onTurnSettled = vi.fn(),
+  onNotStarted = vi.fn(),
+}: {
+  reportError?: (message: string) => void;
+  onTurnSettled?: (id: string, end: unknown) => void;
+  onNotStarted?: (id: string, why: string) => void;
+} = {}) {
   let sessions: Session[] = [SESSION];
   let messages: ChatMessage[] = [];
   const hook = renderHook(() =>
@@ -53,6 +61,7 @@ function renderEngine({ reportError = vi.fn(), onTurnSettled = vi.fn() }: { repo
       rememberOptions: () => {},
       onAuthRequired: () => {},
       onTurnSettled,
+      onNotStarted,
     }),
   );
   return {
@@ -426,6 +435,22 @@ describe("useAcpEngine when Stop is pressed while the agent opens", () => {
     expect(onStopped).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["the agent opens", "acp_start_session"],
+    ["the picks are applied", "acp_set_mode"],
+    ["the checkpoint is taken", "create_turn_checkpoint"],
+  ])("says a new session was stopped before its first turn while %s", async (_when, command) => {
+    const { answers } = holdOpen(command);
+    const onNotStarted = vi.fn();
+    const engine = renderEngine({ onNotStarted });
+    await act(async () => void engine.result.current.start(SESSION, { text: "rename the files" }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => engine.result.current.interrupt("s-1", []));
+    await act(async () => answers[0].refuse());
+
+    await waitFor(() => expect(onNotStarted.mock.calls).toEqual([["s-1", "cancelled"]]));
+  });
+
   it("does not call a reopen the agent refused by itself a stop", async () => {
     const { answers } = holdOpen("acp_reopen_session");
     const engine = renderEngine();
@@ -438,5 +463,40 @@ describe("useAcpEngine when Stop is pressed while the agent opens", () => {
 
     await waitFor(() => expect(taken).toBe(false));
     expect(onStopped).not.toHaveBeenCalled();
+  });
+});
+
+describe("useAcpEngine when a new session gets no first turn", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const startRefusedBy = async (command: string, error: string) => {
+    const original = tauriInternals().invoke.bind(tauriInternals());
+    vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd, args) => (cmd === command ? Promise.reject(error) : original(cmd, args)));
+    const onNotStarted = vi.fn();
+    const onTurnSettled = vi.fn();
+    const engine = renderEngine({ onNotStarted, onTurnSettled });
+    await act(async () => void (await engine.result.current.start(SESSION, { text: "rename the files" })));
+    // No turn ran: what waits for a turn's end, the message queue among them, hears nothing.
+    expect(onTurnSettled).not.toHaveBeenCalled();
+    return onNotStarted;
+  };
+
+  it("says so when the agent cannot open the session", async () => {
+    expect((await startRefusedBy("acp_start_session", "Process exited")).mock.calls).toEqual([["s-1", "failed"]]);
+  });
+
+  it("says so when the agent does not take the message", async () => {
+    expect((await startRefusedBy("acp_prompt", "Busy")).mock.calls).toEqual([["s-1", "failed"]]);
+  });
+
+  it("says that the agent asks for a sign-in", async () => {
+    const onNotStarted = await startRefusedBy("acp_start_session", `ACP_AUTH_REQUIRED:${JSON.stringify([])}`);
+    expect(onNotStarted.mock.calls).toEqual([["s-1", "sign-in"]]);
+  });
+
+  it("says nothing when the first turn runs", async () => {
+    const onNotStarted = vi.fn();
+    await startTurn(renderEngine({ onNotStarted }));
+    expect(onNotStarted).not.toHaveBeenCalled();
   });
 });

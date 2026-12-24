@@ -70,6 +70,7 @@ function makeRuntimeDeps(overrides: Partial<DelegationRuntimeDeps> = {}): Delega
     onNotice: vi.fn(),
     delegationTurnEndedRef: { current: () => {} },
     delegationTurnSettledRef: { current: () => {} },
+    delegationNotStartedRef: { current: () => {} },
     delegationBlockedRef: { current: () => null },
     ...overrides,
   };

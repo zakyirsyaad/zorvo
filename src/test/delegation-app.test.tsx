@@ -647,6 +647,43 @@ describe("delegating from the app", () => {
     expect(callsTo(spy, "acp_start_session")).toHaveLength(1);
   });
 
+  it.each([
+    ["its agent cannot start", "Process exited", "The agent did not take the task, so none of it was done."],
+    ["its agent asks for a sign-in", `ACP_AUTH_REQUIRED:${JSON.stringify([])}`, "The agent needs a sign-in, so it has not started."],
+  ])("tells the agent that started a worker when %s", async (_when, refusal, words) => {
+    seedSourceSession();
+    const spy = await renderApp();
+    const fakeBackend = spy.getMockImplementation();
+    spy.mockImplementation((cmd, args) =>
+      cmd === "acp_start_session" ? Promise.reject(refusal) : (fakeBackend?.(cmd, args) ?? Promise.resolve()),
+    );
+    await screen.findByText("Refactor the parser");
+    await type("then have Codex review it");
+    await act(async () => {
+      fireEvent.keyDown(prompt(), { key: "Enter" });
+    });
+    await waitFor(() => expect(callsTo(spy, "acp_prompt")).toHaveLength(1));
+    await act(async () => {
+      listeners.get("agent-tool-call")?.({
+        payload: { callId: "c-1", sessionId: "s-a", tool: "start_worker", args: { agent: "Codex", task: "Review the parser split." } },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Allow for this session" }));
+    });
+    await waitFor(() => expect(callsTo(spy, "agent_tool_respond")).toHaveLength(1));
+
+    // The agent was told to end its turn and wait for the result.
+    await acpEvent({ sessionId: "s-a", kind: "turn-end", stopReason: "end_turn" });
+
+    await waitFor(() => expect(callsTo(spy, "acp_prompt")).toHaveLength(2));
+    const [, report] = callsTo(spy, "acp_prompt")[1];
+    expect(report?.sessionId).toBe("s-a");
+    expect(String(report?.text)).toContain("Reports from your workers");
+    expect(String(report?.text)).toContain(words);
+  });
+
   it("an agent's start_session call opens a session in the sidebar without leaving the current one", async () => {
     seedSourceSession();
     const spy = await renderApp();

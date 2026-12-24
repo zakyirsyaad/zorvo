@@ -296,6 +296,19 @@ export function withLinkChange(
   };
 }
 
+/** Why a new session's first message became no turn: the agent did not open or take it, the user stopped it, or it asks for a sign-in. */
+export type NotStarted = 'failed' | 'cancelled' | 'sign-in';
+
+/** How a worker that got no first turn reads on its link. Zorvo's words, never the agent's error: that one may hold a path. */
+export const NOT_STARTED_END: Record<NotStarted, { how: WorkerTurnEnd; reason?: string }> = {
+  failed: { how: 'failed', reason: 'The agent did not take the task, so none of it was done.' },
+  cancelled: { how: 'cancelled' },
+  'sign-in': {
+    how: 'failed',
+    reason: 'The agent needs a sign-in, so it has not started. Once the user signs in and sends it the task, its result still arrives.',
+  },
+};
+
 /** The longest reason a worker's failed turn carries, in code points. */
 export const TURN_REASON_MAX = 300;
 

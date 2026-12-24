@@ -46,7 +46,7 @@ function RenderedVideo({
   motionKey: string;
   format: string;
   title: string;
-  /** Moves when the render may have changed (a new render landed): the file is asked for again. */
+  /** Moves when a new render of this format was written: the file is asked for again. */
   revision: string;
   onError: (message: string) => void;
 }) {
@@ -72,7 +72,7 @@ function RenderedVideo({
 
 /** A motion an agent made: its live preview with a play head, its formats, its renders and Export. */
 export function MotionViewer({ sessionId, motionKey, title, turnsEnded, onBack, onView, isExpanded, onToggleExpanded, onError }: MotionViewerProps) {
-  const { read, error, jobs } = useMotion(sessionId, motionKey, turnsEnded);
+  const { read, error, jobs, writtenBy } = useMotion(sessionId, motionKey, turnsEnded);
   const [open, setOpen] = useState<Open>(null);
   const [format, setFormat] = useState<string | null>(null);
   const [shown, setShown] = useState<Shown>({ kind: "preview" });
@@ -197,7 +197,7 @@ export function MotionViewer({ sessionId, motionKey, title, turnsEnded, onBack, 
               motionKey={motionKey}
               format={shown.format}
               title={name}
-              revision={`${jobs.filter((job) => job.state === "done").length}:${formats.find((listed) => listed.id === shown.format)?.isUpToDate ?? false}`}
+              revision={writtenBy[shown.format] ?? ""}
               onError={onError}
             />
           )}

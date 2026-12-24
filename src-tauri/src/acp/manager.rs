@@ -447,6 +447,17 @@ struct Routes {
     cancellable: HashMap<(u64, String, String, String), String>,
 }
 
+impl Routes {
+    /// Whether a session runs on the connection or is still opening on it.
+    fn uses_connection(&self, connection_key: u64) -> bool {
+        self.opening.contains_key(&connection_key)
+            || self
+                .sessions
+                .values()
+                .any(|entry| entry.connection_key == connection_key)
+    }
+}
+
 /// A session already taken off the routes by `AcpManager::detach`: its open
 /// elicitations still to answer `cancel`, and any connections to kill off-lock.
 #[derive(Default)]
@@ -2013,12 +2024,7 @@ impl AcpManager {
                     entry.protocol,
                 )
             });
-        let unused = entry.filter(|entry| {
-            !routes
-                .sessions
-                .values()
-                .any(|e| e.connection_key == entry.connection_key)
-        });
+        let unused = entry.filter(|entry| !routes.uses_connection(entry.connection_key));
         let mut parked_any = false;
         let connections = match unused {
             Some(entry) => {
@@ -2085,6 +2091,8 @@ impl AcpManager {
             {
                 return false;
             }
+            // Parked when its other session stopped just before this one was marked opening.
+            routes.pool.remove_by_key(key);
             let route = (key, started.acp_session_id.clone());
             routes.replaying.remove(&route);
             routes.by_acp_id.insert(route, app_session_id.to_string());
@@ -2120,10 +2128,7 @@ impl AcpManager {
             .routes
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let shared = routes
-            .sessions
-            .values()
-            .any(|entry| entry.connection_key == connection_key);
+        let shared = routes.uses_connection(connection_key);
         drop(routes);
         if !shared {
             connection.kill();

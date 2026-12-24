@@ -393,7 +393,7 @@ export function lostStateNotice(fileName: string): string {
   return (
     `Zorvo could not read your saved sessions, so it started empty. ` +
     `Your old file is kept as ${fileName} in ${DATA_FOLDER}. ` +
-    `To get your sessions back, close Zorvo and save a repaired copy of it, or an older backup, there as state.json. ` +
+    `To get your sessions back, quit Zorvo and save a repaired copy of it, or an older backup, there as state.json. ` +
     `That replaces what you do in Zorvo from now on, so do it before you start new work.`
   );
 }

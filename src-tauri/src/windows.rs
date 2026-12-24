@@ -11,6 +11,8 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 #[cfg(target_os = "macos")]
 use tauri::TitleBarStyle;
 
+/// The window `tauri.conf.json` declares.
+const MAIN_WINDOW_LABEL: &str = "main";
 /// Longest session id accepted in a window label or a popout URL.
 pub const MAX_SESSION_ID_LEN: usize = 64;
 /// Prefix that turns a session id into a window label unique to that session.
@@ -129,6 +131,50 @@ fn reveal_selected(path: &Path) -> Result<(), String> {
 #[cfg(not(target_os = "macos"))]
 fn reveal_selected(_path: &Path) -> Result<(), String> {
     Err("not supported".to_string())
+}
+
+/// Whether closing the window `label` only takes it off the screen. The main window's page reads
+/// and saves what every agent says and feeds the popouts, so it runs until Zorvo quits. Only macOS
+/// has a way back to a hidden window, a click on the Dock icon.
+pub fn hides_on_close(label: &str) -> bool {
+    cfg!(target_os = "macos") && label == MAIN_WINDOW_LABEL
+}
+
+/// Takes the main window off the screen; its page goes on running.
+#[cfg(target_os = "macos")]
+pub fn hide_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
+        return;
+    };
+    // A full-screen window that is hidden leaves its empty Space on screen; hiding the app, as
+    // Cmd+H does, leaves the Space as well.
+    let hidden = if window.is_fullscreen().unwrap_or(false) {
+        app.hide()
+    } else {
+        window.hide()
+    };
+    if let Err(error) = hidden {
+        eprintln!("could not hide the main window: {error}");
+    }
+}
+
+/// Brings the main window back after a close, or out of the Dock.
+#[cfg(target_os = "macos")]
+pub fn show_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
+        return;
+    };
+    if window.is_visible().unwrap_or(false) {
+        return;
+    }
+    // `set_focus` does nothing to a window that is hidden or minimized, so it comes last.
+    let shown = window
+        .unminimize()
+        .and_then(|()| window.show())
+        .and_then(|()| window.set_focus());
+    if let Err(error) = shown {
+        eprintln!("could not show the main window: {error}");
+    }
 }
 
 /// Opens the session in its own window, focusing the existing one if it is open.
@@ -257,6 +303,13 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn closing_the_main_window_hides_it_and_a_popout_still_closes() {
+        assert_eq!(hides_on_close("main"), cfg!(target_os = "macos"));
+        assert!(!hides_on_close(&session_window_label("abc-123").unwrap()));
+        assert!(!hides_on_close(crate::computer_use::pill::LABEL));
+    }
 
     #[test]
     fn a_linked_file_is_shown_only_when_it_is_an_existing_absolute_or_home_path() {

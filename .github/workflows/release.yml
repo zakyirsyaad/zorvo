@@ -105,7 +105,7 @@ jobs:
       # Builds only: with no tagName the action uploads nothing, and no token is given to it. It
       # also sets TAURI_BUNDLER_DMG_IGNORE_CI, which the DMG needs on a runner.
       - id: tauri
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           # Not a secret: the public address of the Zorvo Credits server, compiled into the app
           # (`private_mode::CREDITS_BASE_URL`). Without it Private mode would ask 127.0.0.1.

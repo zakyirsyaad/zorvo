@@ -28,14 +28,30 @@ vi.mock("@tauri-apps/plugin-notification", () => ({
   },
 }));
 
-const windows = vi.hoisted(() => ({
-  focused: [] as boolean[],
-  setFocus: vi.fn(() => Promise.resolve()),
-  unminimize: vi.fn(() => Promise.resolve()),
-}));
+const windows = vi.hoisted(() => {
+  const steps: string[] = [];
+  // Window commands sent together run in any order, so each of these takes a moment.
+  const later = (step: string) => () =>
+    new Promise<void>((resolve) => {
+      setTimeout(() => {
+        steps.push(step);
+        resolve();
+      });
+    });
+  return {
+    focused: [] as boolean[],
+    steps,
+    unminimize: later("unminimize"),
+    show: later("show"),
+    setFocus: () => {
+      steps.push("setFocus");
+      return Promise.resolve();
+    },
+  };
+});
 vi.mock("@tauri-apps/api/window", () => ({
   getAllWindows: () => Promise.resolve(windows.focused.map((focused) => ({ isFocused: () => Promise.resolve(focused) }))),
-  getCurrentWindow: () => ({ unminimize: windows.unminimize, setFocus: windows.setFocus }),
+  getCurrentWindow: () => ({ unminimize: windows.unminimize, show: windows.show, setFocus: windows.setFocus }),
 }));
 
 import App from "../App";
@@ -71,8 +87,7 @@ describe("Notifications", () => {
     notifications.sent.length = 0;
     notifications.actionListeners.clear();
     windows.focused = [false, false];
-    windows.setFocus.mockClear();
-    windows.unminimize.mockClear();
+    windows.steps.length = 0;
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -124,8 +139,8 @@ describe("Notifications", () => {
       }
     });
 
-    await waitFor(() => expect(windows.setFocus).toHaveBeenCalledTimes(1));
-    expect(windows.unminimize).toHaveBeenCalledTimes(1);
+    // A closed window is only hidden, and focus does nothing to it until it is shown.
+    await waitFor(() => expect(windows.steps).toEqual(["unminimize", "show", "setFocus"]));
     expect(screen.getByPlaceholderText("Reply to Qwen Code")).toBeTruthy();
     // Clicking a notification for a deleted/unknown session is a safe no-op.
     await act(async () => {

@@ -74,6 +74,8 @@ describe("usePersistedState - a state file that was set aside", () => {
 
   it("says that putting an older state back replaces the work done since, and asks for a copy", () => {
     const message = lostStateNotice(KEPT);
+    // Closing the window leaves Zorvo running, and it would save over the repaired copy.
+    expect(message).toContain("quit Zorvo and save a repaired copy");
 
     // Zorvo has been saving a new state.json meanwhile, and nothing merges the two.
     expect(message).toMatch(/replaces/i);

@@ -918,16 +918,28 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| {
+        .run(|app, event| match event {
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } if windows::hides_on_close(&label) => {
+                api.prevent_close();
+                windows::hide_main_window(app);
+            }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => windows::show_main_window(app),
             // Workspace shells go with their whole process tree, so a `nohup`ed
             // job they started does not outlive Zorvo; other sessions are only killed.
-            if let tauri::RunEvent::Exit = event {
+            tauri::RunEvent::Exit => {
                 let pty = app.state::<PtySessionManager>();
                 workspace_terminal::end_all_sessions(&pty);
                 app.state::<Arc<agent_tools::AgentTools>>().shutdown();
                 app.state::<Arc<computer_use::ComputerUse>>().stop_driver();
                 close_native_views(app);
             }
+            _ => {}
         });
 }
 
@@ -967,6 +979,21 @@ mod native_view_tests {
                 closes.contains(call),
                 "close_native_views does not call {call}"
             );
+        }
+    }
+
+    /// The main window's page is what reads and saves every agent, so it outlives a close, and a
+    /// click on the Dock icon has to bring it back.
+    #[test]
+    fn the_run_handler_hides_the_main_window_and_shows_it_again() {
+        let run = body_of("run");
+        for call in [
+            "if windows::hides_on_close(&label)",
+            "api.prevent_close();",
+            "windows::hide_main_window(app);",
+            "tauri::RunEvent::Reopen { .. } => windows::show_main_window(app),",
+        ] {
+            assert!(run.contains(call), "run does not hold {call}");
         }
     }
 }

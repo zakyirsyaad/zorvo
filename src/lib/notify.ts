@@ -35,6 +35,18 @@ export async function notifyIfAway(notice: AttentionNotice): Promise<void> {
 }
 
 /**
+ * Brings this window to the front, also one that was minimized or closed (a
+ * close only hides the main window). Focus does nothing to a window that is
+ * not on screen, so it comes last.
+ */
+async function bringForward(): Promise<void> {
+  const win = windowApi.getCurrentWindow();
+  await win.unminimize().catch(() => {});
+  await win.show().catch(() => {});
+  await win.setFocus().catch(() => {});
+}
+
+/**
  * Listens for clicks on notifications that carry a `sessionId` payload,
  * brings this window forward, and hands the id to `onSession`.
  */
@@ -49,14 +61,7 @@ export function onNotificationSessionClick(onSession: (sessionId: string) => voi
   void registerAction((event) => {
     const raw = event.notification?.extra?.sessionId;
     if (typeof raw !== 'string' || raw.length === 0) return;
-    if (typeof windowApi === 'object' && windowApi !== null && 'getCurrentWindow' in windowApi) {
-      const currentWindow = windowApi.getCurrentWindow;
-      if (typeof currentWindow === 'function') {
-        const win = currentWindow();
-        void win.unminimize?.().catch(() => {});
-        void win.setFocus?.().catch(() => {});
-      }
-    }
+    void bringForward();
     onSession(raw);
   })
     .then((listener) => {

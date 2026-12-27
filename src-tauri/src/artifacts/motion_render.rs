@@ -16,7 +16,7 @@ use super::motion::{
     OUT_DIR,
 };
 use super::motion_capture::{fail, CaptureView, Cause};
-use super::motion_encode::{join, mix_audio, Track, VideoWriter};
+use super::motion_encode::{audio_tracks, join, mix_audio, Track, VideoWriter};
 use super::motion_pixels::{contact_sheet, png_of, sample_times, Accumulator, SheetCell};
 use super::motion_protocol::{motion_page_url, motion_root};
 use super::protocol::Served;
@@ -670,6 +670,10 @@ impl MotionRenderer {
         // every capture failure. A format id is 1 to 64 characters of a-z, 0-9 and -.
         let phase = std::cell::Cell::new(None::<u32>);
         let result = (|| {
+            // Before the frames, which can take minutes and are lost when the mix fails.
+            let tracks: Vec<Track> = audio_tracks(root, motion)
+                .into_iter()
+                .collect::<Result<_, _>>()?;
             let view = self.open_view(session_id, key, motion, format)?;
             let writer = VideoWriter::new(&video, format.width, format.height, motion.fps)?;
             let mut acc = Accumulator::new(format.width, format.height);
@@ -697,18 +701,9 @@ impl MotionRenderer {
             }
             drop(view);
             writer.finish()?;
-            let finished = if motion.audio.is_empty() {
+            let finished = if tracks.is_empty() {
                 video.clone()
             } else {
-                let tracks: Vec<Track> = motion
-                    .audio
-                    .iter()
-                    .map(|track| Track {
-                        file: root.join(&track.file),
-                        start: track.start,
-                        volume: track.volume,
-                    })
-                    .collect();
                 mix_audio(&tracks, motion.duration, &audio)?;
                 join(&video, &audio, motion.duration, &joined)?;
                 joined.clone()

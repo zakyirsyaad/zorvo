@@ -1,13 +1,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
-use zorvo_lib::acp::manager::AcpManager;
+use zorvo_lib::acp::manager::{AcpEvent, AcpLaunch, AcpManager, StartedSession};
 use zorvo_lib::acp::pool::{TOOLS_SCOPE_AGENT_TOOLS, TOOLS_SCOPE_NONE};
 
-use crate::common::fake_agent_with;
+use crate::common::{eventually, fake_agent_with, is_alive, manager, wait_for, WAIT};
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
 
@@ -234,5 +235,153 @@ fn evict_program_and_is_running_under_clear_idle_pooled_connections() {
         .unwrap_or(Path::new("/"));
     assert!(!manager.is_running_under(program_dir));
 
+    manager.stop_all();
+}
+
+/// An agent that keeps `session/new` and `session/fork` waiting while a file exists.
+struct HeldAgent {
+    dir: ScratchDir,
+    launch: AcpLaunch,
+}
+
+impl HeldAgent {
+    fn new() -> Self {
+        let dir = ScratchDir::new();
+        let launch = fake_agent_with(&[
+            (
+                "FAKE_ACP_CALL_LOG",
+                dir.path().join("calls.log").to_str().unwrap(),
+            ),
+            (
+                "FAKE_ACP_HOLD_OPEN",
+                dir.path().join("hold").to_str().unwrap(),
+            ),
+        ]);
+        Self { dir, launch }
+    }
+
+    fn cwd(&self) -> &str {
+        self.dir.path().to_str().unwrap()
+    }
+
+    fn start(&self, manager: &AcpManager, id: &str) -> Result<StartedSession, String> {
+        manager.start_with_pool(
+            id,
+            self.cwd(),
+            &self.launch,
+            json!([]),
+            Some(TOOLS_SCOPE_AGENT_TOOLS),
+        )
+    }
+
+    /// How many times the agent was asked for `method`.
+    fn calls(&self, method: &str) -> usize {
+        call_log_lines(&self.dir.path().join("calls.log"))
+            .iter()
+            .filter(|called| *called == method)
+            .count()
+    }
+
+    /// Runs `open` and stops `stopped` while the agent still holds `method`. The agent then
+    /// answers, or refuses when `refusal` is not empty.
+    fn stop_while_opening<T: Send>(
+        &self,
+        manager: &AcpManager,
+        stopped: &str,
+        method: &str,
+        refusal: &str,
+        open: impl FnOnce() -> T + Send,
+    ) -> T {
+        let hold = self.dir.path().join("hold");
+        let before = self.calls(method);
+        fs::write(&hold, refusal).unwrap();
+        std::thread::scope(|scope| {
+            let opening = scope.spawn(open);
+            assert!(eventually(WAIT, || self.calls(method) > before));
+            manager.stop(stopped);
+            fs::remove_file(&hold).unwrap();
+            opening.join().unwrap()
+        })
+    }
+}
+
+/// The turn a prompt to `id` runs ends as usual.
+fn answers_a_prompt(manager: &AcpManager, events: &Receiver<AcpEvent>, id: &str) {
+    manager.prompt(id, "hi", &[]).expect("prompt");
+    let ended = wait_for(events, |event| {
+        matches!(event, AcpEvent::TurnEnded { .. } | AcpEvent::Exited { .. })
+    });
+    assert!(
+        matches!(&ended, AcpEvent::TurnEnded { session_id, stop_reason: Ok(_) } if session_id == id),
+        "{ended:?}"
+    );
+}
+
+#[test]
+fn stopping_a_session_does_not_park_the_process_another_session_opens_on() {
+    let agent = HeldAgent::new();
+    let (manager, events) = manager();
+    agent.start(&manager, "s-1").expect("start s-1");
+
+    agent
+        .stop_while_opening(&manager, "s-1", "session/new", "", || {
+            agent.start(&manager, "s-2")
+        })
+        .expect("start s-2");
+
+    // Whatever empties the pool must leave the process s-2 works in alone.
+    manager.evict_program(&agent.launch.program);
+    answers_a_prompt(&manager, &events, "s-2");
+    manager.stop_all();
+}
+
+#[test]
+fn a_process_whose_last_open_is_refused_after_its_session_stopped_is_ended() {
+    let agent = HeldAgent::new();
+    let manager = new_manager();
+    agent.start(&manager, "s-1").expect("start s-1");
+    let first = manager.root_pids()[0].1;
+
+    // The refused session gets a process of its own.
+    agent
+        .stop_while_opening(&manager, "s-1", "session/new", "refuse", || {
+            agent.start(&manager, "s-2")
+        })
+        .expect("start s-2");
+
+    assert_ne!(manager.root_pids()[0].1, first);
+    manager.evict_program(&agent.launch.program);
+    assert!(eventually(WAIT, || !is_alive(first)));
+    manager.stop_all();
+}
+
+#[test]
+fn stopping_the_source_of_a_fork_keeps_the_process_until_the_fork_has_opened() {
+    let agent = HeldAgent::new();
+    let (manager, events) = manager();
+    let start = |id: &str| {
+        manager
+            .start(id, agent.cwd(), &agent.launch, json!([]))
+            .expect("start")
+    };
+    start("s-1");
+
+    agent
+        .stop_while_opening(&manager, "s-1", "session/fork", "", || {
+            manager.fork("s-1", "s-fork", agent.cwd(), json!([]))
+        })
+        .expect("fork");
+    answers_a_prompt(&manager, &events, "s-fork");
+    manager.stop("s-fork");
+
+    // A refused fork leaves nobody in the process.
+    start("s-2");
+    let pid = manager.root_pids()[0].1;
+    agent
+        .stop_while_opening(&manager, "s-2", "session/fork", "refuse", || {
+            manager.fork("s-2", "s-refused", agent.cwd(), json!([]))
+        })
+        .expect_err("the agent refuses the fork");
+    assert!(eventually(WAIT, || !is_alive(pid)));
     manager.stop_all();
 }

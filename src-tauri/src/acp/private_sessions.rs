@@ -31,6 +31,25 @@ pub fn note_if_private(
     Ok(started)
 }
 
+/// Opens `fork`, a fork of the private session `source`. A fork lives in its source's process and
+/// works on that process's proxy token, so it holds the token before it opens: a source stopped
+/// meanwhile would take the token with it, and the fork's every prompt would be refused.
+pub fn fork_private(
+    private: &PrivateMode,
+    source: &str,
+    fork: &str,
+    open: impl FnOnce() -> Result<StartedSession, String>,
+) -> Result<StartedSession, String> {
+    // Nothing is shared once the user removed their own key. The fork still opens, and its first
+    // prompt then asks for the key, as its source's does.
+    private.share_proxy_token(source, fork);
+    let opened = open();
+    if opened.is_err() {
+        private.release_proxy_token(fork);
+    }
+    opened
+}
+
 /// Longest agent session id Zorvo opens.
 const MAX_SESSION_ID_LEN: usize = 128;
 
@@ -102,6 +121,7 @@ mod tests {
     use super::*;
     use crate::acp::protocol::AcpVersion;
     use crate::acp::session_list::ListedSession;
+    use crate::private_mode::device::{SecretStore, NEARAI_KEY};
     use crate::private_mode::testing::Harness;
 
     const MODEL: Option<&str> = Some("Qwen/Qwen3.8-27B");
@@ -191,6 +211,46 @@ mod tests {
 
         assert!(harness.mode.is_private_acp_session("fork-private"));
         assert!(!harness.mode.is_private_acp_session("fork-plain"));
+    }
+
+    /// Private mode with a running session `source` that holds a proxy token.
+    fn harness_with_source() -> Harness {
+        let harness = Harness::new();
+        harness.store.set(NEARAI_KEY, "sk-zorvo").expect("a key");
+        harness
+            .mode
+            .issue_proxy_token("source", "Qwen/Qwen3.8-27B", false)
+            .expect("a token");
+        harness
+    }
+
+    /// Whether `session` holds a token the proxy still takes: only such a one can be shared.
+    fn holds_a_live_token(harness: &Harness, session: &str) -> bool {
+        harness.mode.share_proxy_token(session, "probe")
+    }
+
+    #[test]
+    fn a_private_fork_keeps_the_token_when_its_source_stops_while_it_opens() {
+        let harness = harness_with_source();
+
+        let opened = fork_private(&harness.mode, "source", "fork", || {
+            harness.mode.release_proxy_token("source");
+            Ok(started("acp-fork"))
+        });
+
+        assert!(opened.is_ok());
+        assert!(holds_a_live_token(&harness, "fork"));
+    }
+
+    #[test]
+    fn a_private_fork_that_does_not_open_holds_no_token() {
+        let harness = harness_with_source();
+
+        let opened = fork_private(&harness.mode, "source", "fork", || Err("boom".to_string()));
+
+        assert_eq!(opened.unwrap_err(), "boom");
+        assert!(!holds_a_live_token(&harness, "fork"));
+        assert!(holds_a_live_token(&harness, "source"));
     }
 
     #[test]

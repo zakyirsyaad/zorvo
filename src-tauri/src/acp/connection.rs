@@ -14,6 +14,8 @@ use super::jsonrpc::{self, Incoming};
 
 /// Lines of the agent's stderr kept for error messages.
 const STDERR_TAIL_LINES: usize = 40;
+/// How much of one stderr line is kept.
+const MAX_STDERR_LINE_BYTES: usize = 4 * 1024;
 /// How often the reader checks whether the agent has exited after stdout closed.
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// How long `write_line` waits for the writer thread to report a dead pipe before
@@ -142,14 +144,14 @@ impl AcpConnection {
     fn spawn_stderr_reader(&self, stderr: impl std::io::Read + Send + 'static) {
         let tail = Arc::clone(&self.stderr_tail);
         thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            read_log_lines(stderr, MAX_STDERR_LINE_BYTES, |line| {
                 if let Ok(mut tail) = tail.lock() {
                     if tail.len() == STDERR_TAIL_LINES {
                         tail.pop_front();
                     }
                     tail.push_back(line);
                 }
-            }
+            });
         });
     }
 
@@ -427,6 +429,37 @@ impl Drop for AcpConnection {
     }
 }
 
+/// Hands each line of `stream` to `on_line`, cut to `max` bytes, until the
+/// stream ends. Only the end or a read error stops it, never what a line
+/// holds: a pipe closed early ends the agent at its next log line.
+fn read_log_lines(stream: impl std::io::Read, max: usize, mut on_line: impl FnMut(String)) {
+    let text = |line: &[u8]| {
+        String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line)).into_owned()
+    };
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::new();
+    loop {
+        let read = match reader.fill_buf() {
+            Ok([]) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        let end = read.iter().position(|byte| *byte == b'\n');
+        let part = &read[..end.unwrap_or(read.len())];
+        line.extend_from_slice(&part[..part.len().min(max - line.len())]);
+        let used = end.map_or(read.len(), |end| end + 1);
+        reader.consume(used);
+        if end.is_some() {
+            on_line(text(&line));
+            line.clear();
+        }
+    }
+    if !line.is_empty() {
+        on_line(text(&line));
+    }
+}
+
 /// The human-readable part of a JSON-RPC error object.
 pub fn error_message(error: &Value) -> String {
     let message = error["message"].as_str().unwrap_or("unknown error");
@@ -481,5 +514,41 @@ mod tests {
             .unwrap();
         let (request_id, registered) = rx.try_recv().unwrap();
         assert_eq!(request_id.as_u64(), registered);
+    }
+
+    #[test]
+    fn a_log_line_is_cut_and_the_lines_after_it_are_read() {
+        let mut lines = Vec::new();
+
+        read_log_lines(&b"0123456789\r\n\nabc\r\nlast"[..], 4, |line| {
+            lines.push(line)
+        });
+
+        assert_eq!(lines, ["0123", "", "abc", "last"]);
+    }
+
+    #[test]
+    fn an_agent_that_logs_a_byte_that_is_not_utf8_goes_on_working() {
+        // Node ends itself when a later log line finds the pipe closed.
+        let script = r#"
+            const wait = ms => new Promise(done => setTimeout(done, ms));
+            require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
+                process.stderr.write(Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+                await wait(200);
+                process.stderr.write('still here\n');
+                await wait(200);
+                console.log(JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(line).id, result: {} }));
+            });
+        "#;
+        let connection =
+            AcpConnection::spawn("node", &["-e".into(), script.into()], ".", &[], |_| {
+                Arc::new(|_| {})
+            })
+            .unwrap();
+
+        let answer = connection.request("session/prompt", json!({}), Duration::from_secs(10));
+
+        assert_eq!(answer, Ok(json!({})));
+        assert_eq!(connection.stderr_tail(), "caf\u{fffd}\nstill here");
     }
 }

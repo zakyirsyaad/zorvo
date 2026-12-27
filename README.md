@@ -279,6 +279,8 @@ Private mode is off until you turn it on, and works with Qwen Code.
   menu) to start a new session, reveal it in Finder, copy its path, collapse or
   expand it, archive idle sessions, or remove the project from Zorvo without
   deleting files on disk. **Hide sidebar** gives the chat the whole window.
+  Closing Zorvo's window keeps your agents working: click the Dock icon to bring
+  it back, or quit Zorvo to end it.
 - **Fork and rewind.** Fork any reply into a new session, or rewind to before
   one of your messages and send it again, edited. **Rewind + files** also puts
   back the files the agent reported changing since that message, from a git
@@ -476,7 +478,7 @@ before it edits files or runs commands. Pick another mode in the composer.
   Zorvo to give another agent a task. The first time in a session, Zorvo shows
   you who asks, which agent the task is for, the folder and the task itself;
   after **Allow for this session**, that session's agent can give further tasks
-  without asking again, until you close Zorvo or choose **Stop allowing
+  without asking again, until you quit Zorvo or choose **Stop allowing
   delegation** in the session's menu. The other agent works in the same folder
   and its answer is sent back. An agent can also open a new session from a
   brief it writes; in another folder Zorvo knows, that asks every time and is

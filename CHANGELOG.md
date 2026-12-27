@@ -61,6 +61,7 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 - **A page the browser panel cannot open says so,** with the address, the reason and a Reload button, instead of loading forever.
 - **A private reply reads Verified only when every call has ended.** It stays at checking until then, and reads Not signed if a call never ends.
 - **Restoring private credits keeps them when the connection drops.** Zorvo keeps the new code until the server confirms the restore.
+- **The library that cleans the pictures and design notes agents make is updated** to a version without a known security flaw.
 
 ## [0.29.3] - 2026-12-23
 

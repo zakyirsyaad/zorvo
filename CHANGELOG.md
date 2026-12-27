@@ -58,6 +58,9 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 - **An agent that reads your terminal sees the commands you typed,** also in zsh and beside output with Windows line endings, with secrets on the command line redacted.
 - **A worker's result reaches the session that asked for it.** A worker stays open while an agent it started in the background still works, a result it records afterwards is passed on, and one that cannot start is reported.
 - **A video says how its render ended.** The line stays until the next render, a missing or silent audio file is named before the first frame, and the video you are watching no longer restarts when another format is rendered.
+- **A page the browser panel cannot open says so,** with the address, the reason and a Reload button, instead of loading forever.
+- **A private reply reads Verified only when every call has ended.** It stays at checking until then, and reads Not signed if a call never ends.
+- **Restoring private credits keeps them when the connection drops.** Zorvo keeps the new code until the server confirms the restore.
 
 ## [0.29.3] - 2026-12-23
 

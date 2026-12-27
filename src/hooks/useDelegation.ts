@@ -30,7 +30,7 @@ import { createId } from '../lib/ids';
 import { createSessionWorktree } from '../lib/session-worktree';
 import { isArchived } from '../lib/session-helpers';
 import type { StartPlaces } from '../lib/start-places';
-import { atWorkCount, cleanFiles, isReportOwed, cleanSummary, isReportOf, issuedWorkerHandles, nextWorkerHandle, startRefusal, withNewTask, withOutcome, withTurnEnd, workerHandleOf } from '../lib/workers';
+import { atWorkCount, cleanFiles, hasNewOutcome, isReportOwed, cleanSummary, isReportOf, issuedWorkerHandles, nextWorkerHandle, NOT_STARTED_END, startRefusal, type NotStarted, withNewTask, withOutcome, withTurnEnd, workerHandleOf } from '../lib/workers';
 import type { SessionSpec, StartSessionOptions } from '../lib/session-start';
 import type { AgentProfile, ChatMessage, DelegationLink, Session, SessionWorktree, WorkerTurnEnd } from '../types';
 import type { AttentionReason, FirstMessage } from './session-engine/useAcpEngine';
@@ -160,6 +160,8 @@ export function useDelegation(deps: DelegationDeps): {
   onTurnEnded: (sessionId: string, reason: AttentionReason) => void;
   /** How a worker's turn ended, written on its open link. */
   onTurnSettled: (sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void;
+  /** A worker's first task became no turn: its coordinator, told that a result will come, is owed a word of it. */
+  onNotStarted: (sessionId: string, why: NotStarted) => void;
   /** A task is on its way to this worker (a send or a reopen not yet landed): from a ref, true in the same tick. */
   isSendingTo: (workerId: string) => boolean;
   sendBlockedReason: (sessionId: string) => string | null;
@@ -188,6 +190,8 @@ export function useDelegation(deps: DelegationDeps): {
   const settling = useRef(new Map<string, number>());
   // The newest worker handle each coordinator was given in this run.
   const lastHandle = useRef(new Map<string, string>());
+  // The workers an agent started in this run, rather than the user.
+  const startedByAgent = useRef(new Set<string>());
 
   const agentNameOf = (profileId: string) => agentNameIn(agents, profileId);
 
@@ -372,14 +376,27 @@ export function useDelegation(deps: DelegationDeps): {
   const onTurnSettled = (sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }): void => {
     // Any route a turn settles by (a stop and a sign-in refusal send no attention) frees what a failed send held.
     reports.recheck(sessionId);
-    if (end.isBackgroundTurn) return;
     const current = latest.current;
     const session = current.sessions.find((candidate) => candidate.id === sessionId);
-    if (session === undefined || isArchived(session) || !isOpenLink(session.delegatedFrom)) return;
+    const link = session?.delegatedFrom;
+    if (session === undefined || isArchived(session) || link == null || !isOpenLink(link)) return;
+    // The agent woke up by itself: only a result it recorded then is news to its coordinator.
+    if (end.isBackgroundTurn && !hasNewOutcome(link)) return;
     const at = Date.now();
     settling.current.set(sessionId, at);
     // The link as it is when the write lands, so a `done` recorded just before is seen.
     current.updateLink(sessionId, (latestLink) => (isOpenLink(latestLink) ? withTurnEnd(latestLink, { ...end, at }) : latestLink));
+  };
+
+  const onNotStarted = (sessionId: string, why: NotStarted): void => {
+    // The user who started a worker has its sign-in on screen, and a report would only hold up the retry
+    // after it. An agent ended its turn to wait for this worker.
+    if (why === 'sign-in' && !startedByAgent.current.has(sessionId)) return;
+    const at = Date.now();
+    // Once only: a worker with a turn behind it has reported, and the user's own retries are not news.
+    latest.current.updateLink(sessionId, (link) =>
+      isOpenLink(link) && !link.lastTurn ? withTurnEnd(link, { ...NOT_STARTED_END[why], at }) : link,
+    );
   };
 
   /** A worker's `done`: the outcome goes on its link, whether or not its turn still runs. */
@@ -530,6 +547,7 @@ export function useDelegation(deps: DelegationDeps): {
       // The dialog's picks, or the defaults: the draft's own choices stay with the draft.
       const choices = input.choices ?? NO_CHOICES;
       starting.current.set(token, { coordinatorId, sessionId: id, handle, free });
+      if (input.byAgent === true) startedByAgent.current.add(id);
       // The agent started it: the user keeps looking at what they were looking at.
       latest.current.startSession(spec, first, input.byAgent === true ? { choices, focus: false } : { choices });
     } catch (error) {
@@ -763,5 +781,5 @@ export function useDelegation(deps: DelegationDeps): {
     }
   }, [sessions]);
 
-  return { delegateBlockedReason, start, giveTask, startWorker, sendToWorker, recordDone, end, onTurnEnded, onTurnSettled, isSendingTo: (workerId) => sendingTo.current.has(workerId), sendBlockedReason, viewFor, viewsFor };
+  return { delegateBlockedReason, start, giveTask, startWorker, sendToWorker, recordDone, end, onTurnEnded, onTurnSettled, onNotStarted, isSendingTo: (workerId) => sendingTo.current.has(workerId), sendBlockedReason, viewFor, viewsFor };
 }

@@ -16,11 +16,14 @@ export function useMotion(sessionId: string, key: string, turnsEnded?: number): 
   read: MotionRead | null;
   error: boolean;
   jobs: JobView[];
+  /** By format, the job that last wrote its MP4 while this was shown. */
+  writtenBy: Readonly<Record<string, string>>;
   refresh: () => void;
 } {
   const [read, setRead] = useState<MotionRead | null>(null);
   const [error, setError] = useState(false);
   const [jobs, setJobs] = useState<JobView[]>([]);
+  const [writtenBy, setWrittenBy] = useState<Readonly<Record<string, string>>>({});
   const asked = useRef(0);
 
   const refresh = useCallback(() => {
@@ -31,7 +34,9 @@ export function useMotion(sessionId: string, key: string, turnsEnded?: number): 
         const parsed = parseMotionRead(answer);
         setRead(parsed);
         setError(parsed === null);
-        if (parsed) setJobs(parsed.jobs);
+        if (!parsed) return;
+        // The backend lists open jobs only: without one, how the last job ended is still what there is to say.
+        setJobs((previous) => (parsed.jobs.length > 0 ? parsed.jobs : previous.filter((job) => !isOpenJob(job)).slice(-1)));
       })
       .catch(() => {
         if (request === asked.current) setError(true);
@@ -55,6 +60,10 @@ export function useMotion(sessionId: string, key: string, turnsEnded?: number): 
         // A job that ended stays, so the line can say how it ended, until the next one starts.
         return [...others.filter(isOpenJob), job];
       });
+      setWrittenBy((previous) => {
+        const written = job.formats.filter((format) => format.file !== null && previous[format.id] !== job.job);
+        return written.length === 0 ? previous : { ...previous, ...Object.fromEntries(written.map((format) => [format.id, job.job])) };
+      });
       if (!isOpenJob(job)) refresh();
     });
     return () => {
@@ -64,7 +73,7 @@ export function useMotion(sessionId: string, key: string, turnsEnded?: number): 
     };
   }, [sessionId, key, refresh]);
 
-  return { read, error, jobs, refresh };
+  return { read, error, jobs, writtenBy, refresh };
 }
 
 /**

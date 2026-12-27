@@ -14,7 +14,9 @@ vi.mock("@tauri-apps/api/event", () => ({
   emit: () => Promise.resolve(),
 }));
 
+import { useTerminalRunHandler } from "../hooks/useTerminalRunHandler";
 import { useWorkspaceTerminals } from "../hooks/useWorkspaceTerminals";
+import { requestTerminalRun } from "../lib/terminal-run";
 import { sweepOrphans } from "../lib/orphan-sweep";
 
 type TauriInternals = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
@@ -426,5 +428,120 @@ describe("useWorkspaceTerminals", () => {
 
     expect(result.current.tabsFor("/w/a")[0].status).toBe("live");
     expect(onNotice).not.toHaveBeenCalled();
+  });
+});
+
+describe("Run from the chat while text waits at the prompt", () => {
+  /** The folder's one live shell, idle at its prompt, and the chat's Run wired to it. */
+  async function shellWithRun() {
+    const real = invokeSpy.getMockImplementation() as TauriInternals["invoke"];
+    invokeSpy.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
+      cmd === "workspace_terminal_is_busy" ? Promise.resolve(false) : real(cmd, args),
+    );
+    const { result } = renderHook(() => {
+      const terminals = useWorkspaceTerminals(vi.fn());
+      useTerminalRunHandler({
+        folderPath: "/w/a",
+        terminals,
+        openTerminalTab: vi.fn(),
+        startFirstShell: (folder) => terminals.open(folder),
+        onNotice: vi.fn(),
+      });
+      return terminals;
+    });
+    await act(async () => {});
+    await open(result, "/w/a");
+    await emitAct({ terminalId: "shell-1", kind: "output", data: "\x1b[?2004h" });
+    return result;
+  }
+  const run = (command: string, execute: boolean) =>
+    act(async () => {
+      requestTerminalRun(command, { execute });
+      // A fresh shell reports paste mode with its first prompt.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (const id of ["shell-2", "shell-3"]) emit({ terminalId: id, kind: "output", data: "\x1b[?2004h" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  const sent = () => callsTo(invokeSpy, "send_input").map(([, args]) => [args?.sessionId, args?.data]);
+  const pasted = (text: string) => `\x1b[200~${text}\x1b[201~`;
+
+  it("opens a fresh shell rather than running the pasted block nobody has reviewed", async () => {
+    await shellWithRun();
+
+    await run("rm -rf dist\nrm -rf build", false);
+    await run("pnpm test", true);
+
+    expect(sent()).toEqual([
+      ["shell-1", pasted("rm -rf dist\nrm -rf build")],
+      ["shell-2", "pnpm test\r"],
+    ]);
+  });
+
+  it("pastes a second block in a fresh shell too", async () => {
+    await shellWithRun();
+
+    await run("echo one\necho two", false);
+    await run("echo three\necho four", false);
+
+    expect(sent()).toEqual([
+      ["shell-1", pasted("echo one\necho two")],
+      ["shell-2", pasted("echo three\necho four")],
+    ]);
+  });
+
+  it("leaves a half-typed or recalled command alone", async () => {
+    const result = await shellWithRun();
+
+    act(() => result.current.send("shell-1", "rm -rf "));
+    await run("ls src", true);
+    act(() => result.current.send("shell-2", "\x1b[A"));
+    await run("ls docs", true);
+
+    expect(sent().filter(([, data]) => String(data).startsWith("ls"))).toEqual([
+      ["shell-2", "ls src\r"],
+      ["shell-3", "ls docs\r"],
+    ]);
+  });
+
+  it.each([
+    ["Enter", "\r"],
+    ["Ctrl-C", "\x03"],
+  ])("uses the same shell again after %s", async (_name, key) => {
+    const result = await shellWithRun();
+
+    await run("echo one\necho two", false);
+    act(() => result.current.send("shell-1", key));
+    await run("pnpm test", true);
+    await run("pnpm lint", true);
+
+    expect(sent().slice(-2)).toEqual([
+      ["shell-1", "pnpm test\r"],
+      ["shell-1", "pnpm lint\r"],
+    ]);
+  });
+
+  // zsh's Ctrl-U removes one line of a pasted block; the lines above it still wait for an Enter.
+  it("opens a fresh shell after Ctrl-U on a pasted block", async () => {
+    const result = await shellWithRun();
+
+    await run("rm -rf dist\nrm -rf build", false);
+    act(() => result.current.send("shell-1", "\x15"));
+    await run("pnpm test", true);
+
+    expect(sent().slice(-1)).toEqual([["shell-2", "pnpm test\r"]]);
+  });
+
+  it("does not take the terminal's own answers for typing", async () => {
+    const result = await shellWithRun();
+
+    // Cursor position, device attributes, focus gained and lost, the background colour.
+    act(() => {
+      for (const reply of ["\x1b[12;1R", "\x1b[?1;2c", "\x1b[I", "\x1b[O", "\x1b]11;rgb:1212/1212/1212\x1b\\"]) {
+        result.current.send("shell-1", reply);
+      }
+    });
+    await run("pnpm test", true);
+
+    expect(sent().at(-1)).toEqual(["shell-1", "pnpm test\r"]);
   });
 });

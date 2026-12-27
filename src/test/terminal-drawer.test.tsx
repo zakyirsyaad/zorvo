@@ -45,6 +45,7 @@ function fakeTerminals(tabs: WorkspaceTerminalTab[], overrides: Partial<Workspac
       selected.set(folderPath, tabId);
     },
     hasBracketedPaste: () => false,
+    hasPendingInput: () => false,
     waitForOutput: async () => {},
     waitForBracketedPaste: async () => false,
     liveCount: tabs.filter((t) => t.status === "live").length,

@@ -17,6 +17,7 @@ import { agentNameIn } from '../lib/delegation-helpers';
 import { delegatedStartOf } from '../lib/delegation-start';
 import type { SessionSpec, StartSessionOptions } from '../lib/session-start';
 import type { StartPlaces } from '../lib/start-places';
+import type { NotStarted } from '../lib/workers';
 import type { AgentProfile, ChatMessage, DelegationLink, Session, WorkerTurnEnd } from '../types';
 import type { AttentionReason, FirstMessage } from './session-engine/useAcpEngine';
 import { useDelegateDialog, type DelegateDialogDeps } from './useDelegateDialog';
@@ -59,6 +60,7 @@ export interface DelegationRuntimeDeps {
   onNotice: (message: string) => void;
   delegationTurnEndedRef: MutableRefObject<(sessionId: string, reason: AttentionReason) => void>;
   delegationTurnSettledRef: MutableRefObject<(sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void>;
+  delegationNotStartedRef: MutableRefObject<(sessionId: string, why: NotStarted) => void>;
   delegationBlockedRef: MutableRefObject<(sessionId: string) => string | null>;
 }
 
@@ -95,6 +97,7 @@ export function useDelegationRuntime(deps: DelegationRuntimeDeps) {
     onNotice,
     delegationTurnEndedRef,
     delegationTurnSettledRef,
+    delegationNotStartedRef,
     delegationBlockedRef,
   } = deps;
 
@@ -179,6 +182,7 @@ export function useDelegationRuntime(deps: DelegationRuntimeDeps) {
   // The engine was built before this hook: its turn ends reach it through the ref.
   delegationTurnEndedRef.current = delegation.onTurnEnded;
   delegationTurnSettledRef.current = delegation.onTurnSettled;
+  delegationNotStartedRef.current = delegation.onNotStarted;
   // A retry reads this when it runs: the hook's latest verdict, not the render that built the engine.
   useEffect(() => {
     delegationBlockedRef.current = delegation.sendBlockedReason;

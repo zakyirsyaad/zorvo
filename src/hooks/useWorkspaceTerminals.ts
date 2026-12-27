@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { createPtyOutputStore, type PtyOutputStore } from '../lib/pty-output-store';
 import { errorMessage } from '../lib/files';
+import { hasInputAfter } from '../lib/terminal-run';
 
 export interface WorkspaceTerminalTab {
   id: string;
@@ -25,6 +26,8 @@ export interface WorkspaceTerminals {
   selectTab: (folderPath: string, tabId: string) => void;
   /** Whether the shell PTY for `id` has enabled bracketed paste mode (`\x1b[?2004h`). */
   hasBracketedPaste: (id: string) => boolean;
+  /** Whether `id` was sent text since the last Enter, Ctrl-C or Ctrl-U: a command sent now would join it. */
+  hasPendingInput: (id: string) => boolean;
   /** Resolves once `id` emits any output chunk (or after `timeoutMs`). */
   waitForOutput: (id: string, timeoutMs: number) => Promise<void>;
   /** Resolves `true` once `id` enables bracketed paste mode, or `false` on timeout/close. */
@@ -81,6 +84,7 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
   const bracketedPasteRef = useRef<Map<string, boolean>>(new Map());
   // The last bytes of each shell's output, so a paste-mode sequence split across two chunks is still seen.
   const pasteTailRef = useRef<Map<string, string>>(new Map());
+  const pendingInputRef = useRef<Set<string>>(new Set());
   const goneNoticedRef = useRef<Set<string>>(new Set());
   const outputWaitersRef = useRef<Map<string, Set<() => void>>>(new Map());
   const pasteWaitersRef = useRef<Map<string, Set<(enabled: boolean) => void>>>(new Map());
@@ -194,6 +198,7 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
       outputSeenRef.current.delete(id);
       bracketedPasteRef.current.delete(id);
       pasteTailRef.current.delete(id);
+      pendingInputRef.current.delete(id);
       goneNoticedRef.current.delete(id);
       resolveOutputWaiters(id);
       resolvePasteWaiters(id, false);
@@ -243,6 +248,8 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
   );
 
   const hasBracketedPaste = useCallback((id: string) => bracketedPasteRef.current.get(id) === true, []);
+
+  const hasPendingInput = useCallback((id: string) => pendingInputRef.current.has(id), []);
 
   const waitForOutput = useCallback((id: string, timeoutMs: number): Promise<void> => {
     if (outputSeenRef.current.has(id) || closedRef.current.has(id) || exitedRef.current.has(id)) {
@@ -300,6 +307,8 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
 
   // Keystrokes and a resize can fail only when the PTY is gone; the exit event may still be on its way.
   const send = useCallback((id: string, data: string) => {
+    if (hasInputAfter(data, pendingInputRef.current.has(id))) pendingInputRef.current.add(id);
+    else pendingInputRef.current.delete(id);
     void invoke('send_input', { sessionId: id, data }).catch(() => markGone(id));
   }, [markGone]);
 
@@ -317,6 +326,7 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
       activeTabFor,
       selectTab,
       hasBracketedPaste,
+      hasPendingInput,
       waitForOutput,
       waitForBracketedPaste,
       liveCount,
@@ -332,6 +342,7 @@ export function useWorkspaceTerminals(onNotice: (message: string) => void): Work
       activeTabFor,
       selectTab,
       hasBracketedPaste,
+      hasPendingInput,
       waitForOutput,
       waitForBracketedPaste,
       liveCount,

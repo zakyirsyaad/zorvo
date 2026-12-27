@@ -52,7 +52,7 @@ function envKind(name: string): string {
 }
 
 /** A value that names where a secret comes from, not the secret itself. */
-function isExpressionValue(value: string): boolean {
+export function isExpressionValue(value: string): boolean {
   const trimmed = value.trim();
   // A full `${…}` template or `$UPPER_SNAKE` reference is an expression; a `$`-prefixed value with
   // mixed case or digits can be the password itself and stays caught.

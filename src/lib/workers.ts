@@ -166,6 +166,11 @@ export function isReportOwed(link: DelegationLink | null | undefined): boolean {
   return link.lastTurn.endedAt > (link.reportedAt ?? 0);
 }
 
+/** The worker recorded a result after its last turn ended and after its last report: no turn end speaks for it yet. */
+export function hasNewOutcome(link: DelegationLink): boolean {
+  return link.outcome != null && link.outcome.at > Math.max(link.reportedAt ?? 0, link.lastTurn?.endedAt ?? 0);
+}
+
 /** The coordinator's workers that owe it a report, the oldest turn end first. */
 export function owedWorkersOf(coordinatorId: string, sessions: readonly Session[]): Session[] {
   const endedAt = (worker: Session) => worker.delegatedFrom?.lastTurn?.endedAt ?? 0;
@@ -236,9 +241,12 @@ export function withNewTask(link: DelegationLink, task: string, sentAt?: number)
   return { ...link, task, outcome: answersThis ? link.outcome : null };
 }
 
-/** Marks the report as delivered. Its words are not kept: only the result and its time. */
+/**
+ * Marks the report as delivered. Its words are not kept: only the result and its time. A result
+ * recorded after the report was built is not in it, so that one keeps its words.
+ */
 export function withReported(link: DelegationLink, at: number): DelegationLink {
-  if (!link.outcome) return { ...link, reportedAt: at };
+  if (!link.outcome || link.outcome.at > at) return { ...link, reportedAt: at };
   return { ...link, reportedAt: at, outcome: { result: link.outcome.result, at: link.outcome.at } };
 }
 
@@ -287,6 +295,19 @@ export function withLinkChange(
     ),
   };
 }
+
+/** Why a new session's first message became no turn: the agent did not open or take it, the user stopped it, or it asks for a sign-in. */
+export type NotStarted = 'failed' | 'cancelled' | 'sign-in';
+
+/** How a worker that got no first turn reads on its link. Zorvo's words, never the agent's error: that one may hold a path. */
+export const NOT_STARTED_END: Record<NotStarted, { how: WorkerTurnEnd; reason?: string }> = {
+  failed: { how: 'failed', reason: 'The agent did not take the task, so none of it was done.' },
+  cancelled: { how: 'cancelled' },
+  'sign-in': {
+    how: 'failed',
+    reason: 'The agent needs a sign-in, so it has not started. Once the user signs in and sends it the task, its result still arrives.',
+  },
+};
 
 /** The longest reason a worker's failed turn carries, in code points. */
 export const TURN_REASON_MAX = 300;

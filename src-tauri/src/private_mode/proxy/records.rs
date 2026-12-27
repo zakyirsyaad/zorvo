@@ -52,6 +52,9 @@ pub struct ProxyRecord {
 #[derive(Default)]
 pub(super) struct RecordStore {
     by_token: HashMap<String, VecDeque<ProxyRecord>>,
+    /// Calls sent upstream that have no record yet, by token.
+    open: HashMap<String, Vec<(u64, u64)>>,
+    next_open: u64,
 }
 
 impl RecordStore {
@@ -70,8 +73,37 @@ impl RecordStore {
             .unwrap_or_default()
     }
 
+    fn open(&mut self, key: &str, started: u64) -> u64 {
+        self.next_open += 1;
+        let id = self.next_open;
+        self.open
+            .entry(key.to_string())
+            .or_default()
+            .push((id, started));
+        id
+    }
+
+    fn close(&mut self, key: &str, id: u64) {
+        let Some(calls) = self.open.get_mut(key) else {
+            return;
+        };
+        calls.retain(|(open, _)| *open != id);
+        if calls.is_empty() {
+            self.open.remove(key);
+        }
+    }
+
+    /// When each open call of a token was sent, oldest first.
+    pub(super) fn open_calls(&self, key: &str) -> Vec<u64> {
+        self.open
+            .get(key)
+            .map(|calls| calls.iter().map(|(_, started)| *started).collect())
+            .unwrap_or_default()
+    }
+
     pub(super) fn remove(&mut self, key: &str) {
         self.by_token.remove(key);
+        self.open.remove(key);
     }
 }
 
@@ -116,41 +148,69 @@ pub(super) fn hex(bytes: &[u8]) -> String {
     text
 }
 
+/// A call sent upstream that has no record yet. Dropping it closes the call, so one the agent
+/// gave up on, or that NEAR AI refused, is not waited for.
+pub(super) struct OpenCall {
+    record_key: String,
+    id: u64,
+    started: u64,
+    records: Arc<Mutex<RecordStore>>,
+}
+
+impl OpenCall {
+    pub(super) fn new(record_key: &str, started: u64, records: Arc<Mutex<RecordStore>>) -> Self {
+        let id = lock(&records).open(record_key, started);
+        Self {
+            record_key: record_key.to_string(),
+            id,
+            started,
+            records,
+        }
+    }
+
+    /// Replaces the open call with its record in one step, so a reader always sees one of them.
+    fn record(&self, record: ProxyRecord) {
+        let mut records = lock(&self.records);
+        records.close(&self.record_key, self.id);
+        records.push(&self.record_key, record);
+    }
+}
+
+impl Drop for OpenCall {
+    fn drop(&mut self) {
+        lock(&self.records).close(&self.record_key, self.id);
+    }
+}
+
 /// Hashes a response while the proxy streams it, and records the completion once the stream ends
 /// or is dropped. `Drop` is what makes an interrupted stream a record marked not signed.
 pub(super) struct RecordBuilder {
-    record_key: String,
+    call: OpenCall,
     app_session_id: String,
     inference_id: Option<String>,
     model: String,
     request_sha256: String,
-    started: u64,
     hasher: Sha256,
     sniffer: ResponseSniffer,
-    records: Arc<Mutex<RecordStore>>,
     finished: bool,
 }
 
 impl RecordBuilder {
     pub(super) fn new(
-        record_key: &str,
+        call: OpenCall,
         app_session_id: &str,
         inference_id: Option<String>,
         model: &str,
         request_sha256: String,
-        started: u64,
-        records: Arc<Mutex<RecordStore>>,
     ) -> Self {
         Self {
-            record_key: record_key.to_string(),
+            call,
             app_session_id: app_session_id.to_string(),
             inference_id,
             model: model.to_string(),
             request_sha256,
-            started,
             hasher: Sha256::new(),
             sniffer: ResponseSniffer::default(),
-            records,
             finished: false,
         }
     }
@@ -176,12 +236,12 @@ impl RecordBuilder {
             model: self.model.clone(),
             request_sha256: self.request_sha256.clone(),
             response_sha256: hex(&self.hasher.clone().finalize()),
-            started: self.started,
+            started: self.call.started,
             ended: now_ms(),
             app_session_id: self.app_session_id.clone(),
             signed: complete && chat_id.is_some(),
         };
-        lock(&self.records).push(&self.record_key, record);
+        self.call.record(record);
     }
 }
 
@@ -304,13 +364,11 @@ mod tests {
 
     fn builder(records: Arc<Mutex<RecordStore>>) -> RecordBuilder {
         RecordBuilder::new(
-            "token-1",
+            OpenCall::new("token-1", 1, records),
             "s1",
             None,
             "model",
             sha256_hex(b"{}"),
-            1,
-            records,
         )
     }
 
@@ -390,13 +448,11 @@ mod tests {
         let records = Arc::new(Mutex::new(RecordStore::default()));
         let inference = "123e4567-e89b-12d3-a456-426614174000";
         let mut streamed = RecordBuilder::new(
-            "token-1",
+            OpenCall::new("token-1", 1, Arc::clone(&records)),
             "s1",
             sanitize_inference_id(inference),
             "model",
             sha256_hex(b"{}"),
-            1,
-            Arc::clone(&records),
         );
         streamed.observe(b"data: {\"id\":\"chat-1\",\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2}}\n\n");
         streamed.observe(b"data: {\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":20}}\n\n");

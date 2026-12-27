@@ -1725,3 +1725,41 @@ fn a_rejected_session_key_is_rebuilt_on_its_original_cap() {
         Some((100, 100))
     );
 }
+
+// ---- verification of a call that has not ended ----
+
+#[test]
+fn a_call_that_has_not_ended_is_in_the_verification_answer_as_open() {
+    use std::io::Write;
+
+    // An upstream that takes the connection and never answers.
+    let upstream = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+    let address = upstream.local_addr().expect("address");
+    let h = Harness::with_upstream(&format!("http://{address}/v1"));
+    let issued = h.proxy.issue("s1", "m", "key", false).expect("token");
+    assert!(h.mode.verify_proxy_records("s1").expect("none").is_empty());
+
+    let proxy = issued.base_url["http://".len()..].trim_end_matches("/v1");
+    let mut agent = std::net::TcpStream::connect(proxy).expect("connect");
+    let body = r#"{"model":"m"}"#;
+    write!(
+        agent,
+        "POST /v1/chat/completions HTTP/1.1\r\nhost: {proxy}\r\nauthorization: Bearer {}\r\ncontent-length: {}\r\n\r\n{body}",
+        issued.token,
+        body.len()
+    )
+    .expect("sent");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let results = loop {
+        let results = h.mode.verify_proxy_records("s1").expect("results");
+        if !results.is_empty() {
+            break results;
+        }
+        assert!(std::time::Instant::now() < deadline, "no open call");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let json = serde_json::to_value(&results).expect("serializes");
+    assert_eq!(json[0]["open"], true);
+    assert_eq!(json[0]["state"], "checking");
+}

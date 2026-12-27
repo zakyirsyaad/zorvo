@@ -13,7 +13,7 @@ use hyper::{Request, Response, StatusCode};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use super::records::{now_ms, sanitize_inference_id, sha256_hex, RecordBuilder};
+use super::records::{now_ms, sanitize_inference_id, sha256_hex, OpenCall, RecordBuilder};
 use super::server::{ProxyBody, ProxyState, TokenEntry};
 
 /// The most one agent request may carry. Qwen's requests are far smaller; a larger body is refused
@@ -83,7 +83,7 @@ pub(super) async fn chat(
     }
 
     let request_sha256 = sha256_hex(&request_bytes);
-    let started = now_ms();
+    let call = OpenCall::new(&entry.token, now_ms(), Arc::clone(&state.records));
     let mut builder = state
         .client
         .post(format!("{}/chat/completions", state.upstream))
@@ -118,13 +118,11 @@ pub(super) async fn chat(
         .and_then(sanitize_inference_id);
     let record = status.is_success().then(|| {
         RecordBuilder::new(
-            &entry.token,
+            call,
             &entry.app_session_id,
             inference_id,
             &entry.model,
             request_sha256,
-            started,
-            Arc::clone(&state.records),
         )
     });
     stream_response(upstream, status, content_type, record)

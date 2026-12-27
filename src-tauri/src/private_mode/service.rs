@@ -884,17 +884,23 @@ impl PrivateMode {
     }
 
     /// Verifies the session's private calls, reusing results already final. A turn that ended after
-    /// Stop still has its last token's records, until the session is deleted.
+    /// Stop still has its last token's records, until the session is deleted. A call that has not
+    /// ended is in the answer as an open one, so a reply is never judged without it.
     pub fn verify_proxy_records(
         &self,
         session_id: &str,
     ) -> Result<Vec<RecordVerification>, PrivateError> {
+        // Open calls first: one that ends between the two reads is then in both, never in neither.
+        let open = self.proxy.open_calls(session_id);
         let records = self.proxy.records(session_id);
-        if records.is_empty() {
-            return Ok(Vec::new());
-        }
-        let key = self.proxy.key(session_id).ok_or(PrivateError::NoKey)?;
-        Ok(self.verifier.verify(records, &key))
+        let mut results = if records.is_empty() {
+            Vec::new()
+        } else {
+            let key = self.proxy.key(session_id).ok_or(PrivateError::NoKey)?;
+            self.verifier.verify(records, &key)
+        };
+        results.extend(open.into_iter().map(RecordVerification::open_call));
+        Ok(results)
     }
 
     /// A deleted session drops its record lookup and, when no fork holds the token, its records.

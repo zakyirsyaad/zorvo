@@ -11,6 +11,8 @@ export interface VerificationRecord {
   startedAt: number;
   endedAt: number;
   state: VerificationState;
+  /** The call has not ended: there is no record to check yet, and the reply waits for it. */
+  open?: boolean;
   kind?: VerificationKind;
   signer?: string;
   promptTokens?: number;

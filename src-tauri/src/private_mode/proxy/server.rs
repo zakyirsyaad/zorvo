@@ -486,6 +486,16 @@ impl ProxyServer {
             .collect()
     }
 
+    /// When each call without a record yet was sent, over every token this session has held.
+    pub(super) fn open_calls(&self, app_session_id: &str) -> Vec<u64> {
+        let tokens = lock(&self.state.tokens).tokens_of(app_session_id);
+        let records = lock(&self.state.records);
+        tokens
+            .iter()
+            .flat_map(|token| records.open_calls(token))
+            .collect()
+    }
+
     /// The key behind a session's current or last token, for a billing read. It never leaves the
     /// backend or reaches an event.
     pub(super) fn key(&self, app_session_id: &str) -> Option<String> {

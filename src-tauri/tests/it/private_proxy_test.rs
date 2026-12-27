@@ -412,6 +412,9 @@ async fn streams_sse_chunks_before_the_upstream_finishes() {
         !String::from_utf8_lossy(&seen).contains("[DONE]"),
         "the proxy must not wait for the upstream to finish"
     );
+    assert!(proxy.records(SESSION).is_empty());
+    let open = proxy.open_calls(SESSION);
+    assert_eq!(open.len(), 1, "a call without a record yet is open");
     release.send(()).expect("release the fake upstream");
     while let Some(next) = stream.next().await {
         seen.extend_from_slice(&next.expect("the rest of the stream"));
@@ -422,6 +425,8 @@ async fn streams_sse_chunks_before_the_upstream_finishes() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].chat_id.as_deref(), Some("chat-stream"));
     assert!(records[0].signed);
+    assert_eq!(records[0].started, open[0]);
+    assert!(proxy.open_calls(SESSION).is_empty());
 }
 
 #[tokio::test]
@@ -590,6 +595,43 @@ async fn answers_502_json_when_near_ai_is_unreachable() {
         serde_json::json!({ "error": { "message": "NEAR AI is unreachable" } })
     );
     assert!(proxy.records(SESSION).is_empty());
+    assert!(proxy.open_calls(SESSION).is_empty());
+}
+
+#[tokio::test]
+async fn a_call_the_agent_gives_up_on_does_not_stay_open() {
+    let (release, released) = mpsc::channel::<()>();
+    let released = Arc::new(Mutex::new(released));
+    let fake = FakeUpstream::start(move |_request, _stream| {
+        let _ = released
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .recv_timeout(Duration::from_secs(10));
+    });
+    let proxy = PrivateProxy::with_upstream(fake.base());
+    let (token, base) = issue(&proxy);
+
+    let call = tokio::spawn(async move {
+        chat_response(
+            &base,
+            &token,
+            br#"{"model":"Qwen/Qwen3.8-27B","messages":[]}"#.to_vec(),
+        )
+        .await
+    });
+    wait_for_open_calls(&proxy, 1).await;
+    call.abort();
+    wait_for_open_calls(&proxy, 0).await;
+    assert!(proxy.records(SESSION).is_empty());
+    let _ = release.send(());
+}
+
+async fn wait_for_open_calls(proxy: &PrivateProxy, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while proxy.open_calls(SESSION).len() != count {
+        assert!(Instant::now() < deadline, "never {count} open calls");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test]
@@ -666,6 +708,7 @@ async fn passes_a_402_through_unchanged_and_records_nothing() {
         &body[..]
     );
     assert!(proxy.records(SESSION).is_empty());
+    assert!(proxy.open_calls(SESSION).is_empty());
 }
 
 #[tokio::test]
@@ -749,6 +792,7 @@ async fn a_stream_cut_mid_way_leaves_a_not_signed_record() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].chat_id.as_deref(), Some("chat-cut"));
     assert!(!records[0].signed);
+    assert!(proxy.open_calls(SESSION).is_empty());
 }
 
 #[tokio::test]

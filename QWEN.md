@@ -64,7 +64,7 @@ src-tauri/              Rust backend
                         icons
   src/spawn/            `disclaim-exec` trampoline for spawning child processes
   src/store.rs          state.json and transcripts
-  src/changes.rs, diff_stats.rs, checkpoints.rs, branch_state.rs,
+  src/git_command.rs, changes.rs, diff_stats.rs, checkpoints.rs, branch_state.rs,
   src/worktrees.rs, branches.rs, git_info.rs, pull_requests.rs, github.rs
   src/workspace_terminal.rs, pty_session.rs, background_processes.rs
   src/files.rs, file_preview.rs, media.rs, pasted_images.rs, instruction_files.rs

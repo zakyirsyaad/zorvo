@@ -4,6 +4,61 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Changed
+
+- **Zorvo stays quick while an agent writes.** With many saved sessions, every bit of streamed text drew the whole session list, every open diff, JSON tree and CSV table again. They are now drawn again only when they change. A session in its own window gets at most ten updates a second, with only the messages that changed.
+- **The app is smaller.** The installed program leaves out developer symbols, about 18 MB.
+- **Changes keeps what you were doing.** Your commit message and the files you unticked stay while another tab shows, a commit in progress shows as running when you come back, and one that failed gives the message back with the reason. **Select all** ticks only the files the filter shows, and a note says how many hidden files the commit includes.
+- **Removing a canvas or design system that has your comments asks first** and says how many are deleted, unsaved ones included. Deleting a page names its comments too.
+- **A canvas, motion, video or design system shown several times in one turn keeps one card in the chat**, with the newest counts.
+- **Large files open faster.** The file viewer leaves minified lines and the end of very long files uncolored, and the Files tab says when a folder's list may stop at 2,000 entries.
+- **Menus work from the keyboard.** A menu opened with the keyboard takes the focus, and the arrow keys, Home and End move through it. In the inspector the arrow keys only move along the tabs, so passing Terminal no longer starts a shell; Return or Space opens one.
+- **The Changes tab knows about merges.** It marks files with a conflict and says how to finish a merge, rebase or cherry-pick before you commit. Another git repository inside the folder is no longer ticked, and its row says why.
+- **Closing Zorvo's main window hides it, and your agents go on working.** Click the Dock icon or a notification to bring it back, or quit Zorvo to end it. Closing it while another Zorvo window was open used to leave no way back.
+
+### Fixed
+
+- **Opening a session that works in the background keeps its whole reply.** The chat showed the slightly older saved copy, and a permission request waiting there read as not answered, so you could not answer it. Zorvo could also write only the newest messages over a conversation it had just read from disk.
+- **An emoji in a delegated task's title no longer stops Zorvo from saving.** A title cut through an emoji made every save of your sessions fail.
+- **A message you stop or Zorvo cannot send comes back to you.** Pressing Stop while an agent starts or resumes, or Send at the moment a message was refused, could lose the text. A task for a worker you stop returns to the composer you wrote it in. A message you stopped is no longer sent to the new agent when you continue the session right away.
+- **Try again keeps your model, effort and mode** after a sign-in or after the agent exited.
+- **A queued message goes out with Send now, or says why it waits,** when the message before it was stopped or refused.
+- **A permission card shows the whole command** when the agent sends it as a list, and spells out characters that hide or reorder text.
+- **A large rewrite or a chatty tool no longer freezes the window.** Zorvo names a file that changed about 1,200 lines or more without listing them, and keeps the last 50,000 characters of a tool's output.
+- **The next-step box and a worker's report survive what follows them,** such as a note, a compaction line or another message.
+- **The stalled agent notice waits while a running tool keeps printing,** and the Activity tab no longer calls an earlier turn's unfinished command Running.
+- **`@` finds files your agent has just made,** and screen readers hear how many choices the `/` and `@` lists hold and which one Return takes.
+- **Replies read as written.** Numbered lists keep their numbers, a file link with a line range or a heading opens the file, and Reply quotes code that contains a code fence as one block.
+- **The Context tab no longer counts messages from before a compaction.**
+- **The overview card keeps "N finished" in sight** when many tasks run or failed, and heads a list of only failed tasks Failed.
+- **The Files tab lists files an agent adds or deletes** without pressing Refresh.
+- **JSON, YAML and CSV files show everything they hold.** A file the preview cannot read shows as text with a note, a YAML file shows all its documents, large numbers show as written, and a CSV that starts with a title line shows every column.
+- **The Changes tab and the full review say when the changes could not be read,** and offer Try again.
+- **A half-written comment no longer stops you from commenting on another page,** and an unfinished edit stays when you expand the page or look at another one.
+- **A session in its own window stays connected when the main window reloads,** and says when the session was deleted.
+- **Remove project counts the sessions as they are when you confirm** and names every worktree it kept.
+- **Git works the same from the Dock as from your terminal.** Commit hooks, Git LFS and commit signing now find their tools when you open Zorvo from the Dock or Finder.
+- **Opening a downloaded repository no longer runs the hooks, file monitor or diff programs its own `.git` folder names.** Your own git diff settings no longer change the diffs and line numbers Zorvo shows, and reading a folder's status no longer gets in the way of an agent's git command.
+- **A commit takes the files you chose.** It no longer fails because one deletion was already staged, always says why git refused, and refuses a file git was told to forget that is still in the folder instead of adding it back.
+- **Zorvo no longer deletes files you made.** Restoring files on a rewind gives your file back as it was before the agent changed it, and keeps and names one that may be yours. Discard leaves a new file at a renamed file's old path alone. Deleting a session keeps its worktree when it holds ignored files such as `.env`, and names them.
+- **A stranger's pull request no longer shows as your session's** because its branch has the same name. Repositories cloned through an SSH host alias such as `github.com-work` show their pull requests, and Zorvo no longer runs `gh` every 15 seconds in the background.
+- **One message that cannot be drawn no longer blanks the window.** Zorvo shows it as plain text, and a session or panel that cannot be drawn says so while the rest keeps working. If the window itself fails, you can reload it, or reload without opening a session.
+- **The Delegate dialog keeps your task until the agent has it.** It stays open while the task is handed over, shows the reason when it is refused, and always delegates from the session you opened it in. **End delegation** names the session when an agent has several workers.
+- **Shortcuts and Escape act on what is on top.** Shortcuts stay off behind a dialog, and Escape in a Settings menu or dialog no longer closes Settings. Cmd+Shift+I reopens the tab you used last, and Cmd+K returns to an open search field.
+- **Notices show while a diff review or an expanded browser hides the chat,** and the one about saved sessions that could not be read stays until you dismiss it.
+- **Archive all sessions leaves working agents alone,** ends the delegations of the sessions it archives and says how many it left.
+- **Renaming works with input methods.** The Return that accepts a suggestion no longer saves the name, and focus goes back to the session.
+- **Files dropped where no message box shows are no longer lost without a word.**
+- **A session title that is cut off shows its full name on hover,** and screen readers say which session is open.
+- **The overview card floats in a narrow window right after setup.**
+- **A new worktree can still be made when many branches share its title.**
+- **Zorvo sees the keys and PATH entries in your `~/.zshrc`,** as its sign-in help says. If your shell's settings hang or fail, it reads your login files alone, as before.
+- **Agents keep running when something else stops or misbehaves.** An agent no longer stops mid-turn after it logs text that is not valid UTF-8, and stopping a session no longer ends another session or fork that is just opening on the same agent.
+- **Run no longer runs what still waits at the prompt.** It opens a new terminal tab when the prompt holds text you typed or a pasted block you have not run.
+- **An agent that reads your terminal sees the commands you typed,** also in zsh and beside output with Windows line endings, with secrets on the command line redacted.
+- **A worker's result reaches the session that asked for it.** A worker stays open while an agent it started in the background still works, a result it records afterwards is passed on, and one that cannot start is reported.
+- **A video says how its render ended.** The line stays until the next render, a missing or silent audio file is named before the first frame, and the video you are watching no longer restarts when another format is rendered.
+
 ## [0.29.3] - 2026-12-23
 
 ### Changed

@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { ComposerDock } from "../components/ComposerDock";
@@ -70,6 +71,32 @@ describe("Composer slash commands", () => {
 
     type("/review the parser");
     expect(screen.queryByRole("listbox", { name: "Slash commands" })).toBeNull();
+  });
+
+  it("tells a screen reader of the open list, how long it is, and which command Enter takes", () => {
+    render(<ComposerDock onSendMessage={() => {}} commands={commands} />);
+    const active = () => document.getElementById(prompt().getAttribute("aria-activedescendant") ?? "");
+    expect(prompt()).not.toHaveAttribute("aria-controls");
+    expect(prompt()).not.toHaveAttribute("aria-autocomplete");
+
+    type("/");
+    expect(prompt()).toHaveAttribute("aria-autocomplete", "list");
+    expect(prompt()).toHaveAttribute("aria-controls", screen.getByRole("listbox", { name: "Slash commands" }).id);
+    // Not allowed on a text box of several lines.
+    expect(prompt()).not.toHaveAttribute("aria-expanded");
+    expect(active()).toHaveAttribute("data-command", "init");
+    expect(screen.getByText("3 commands")).toHaveAttribute("aria-live", "polite");
+
+    fireEvent.keyDown(prompt(), { key: "ArrowDown" });
+    expect(active()).toHaveAttribute("data-command", "compress");
+    expect(active()).toHaveAttribute("aria-selected", "true");
+
+    type("/rev");
+    expect(screen.getByText("1 command")).toBeInTheDocument();
+    fireEvent.keyDown(prompt(), { key: "Escape" });
+    expect(screen.queryByText("1 command")).toBeNull();
+    expect(prompt()).not.toHaveAttribute("aria-controls");
+    expect(prompt()).not.toHaveAttribute("aria-activedescendant");
   });
 
   it("replies to the agent in the placeholder whether or not it has commands, as the canvas words it", () => {

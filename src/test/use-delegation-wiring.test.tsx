@@ -70,6 +70,7 @@ function makeRuntimeDeps(overrides: Partial<DelegationRuntimeDeps> = {}): Delega
     onNotice: vi.fn(),
     delegationTurnEndedRef: { current: () => {} },
     delegationTurnSettledRef: { current: () => {} },
+    delegationNotStartedRef: { current: () => {} },
     delegationBlockedRef: { current: () => null },
     ...overrides,
   };
@@ -100,7 +101,7 @@ function makeUiDeps(overrides: Partial<DelegationUiDeps> = {}): DelegationUiDeps
     isSessionBusy: () => false,
     delegationMention: null,
     delegation: {
-      start: vi.fn().mockResolvedValue(true),
+      giveTask: vi.fn(),
       end: vi.fn(),
       delegateBlockedReason: () => null,
       sendBlockedReason: () => null,
@@ -158,6 +159,31 @@ describe('useDelegationWiring', () => {
     expect(updateLink).toHaveBeenCalledWith('s-w1', expect.any(Function));
   });
 
+  it('names the session of each worker whose agent has another one open', () => {
+    const source = makeSession('s-1');
+    const worker = (id: string, profileId: string, name: string, startedAt: number) =>
+      makeSession(id, { profileId, name, delegatedFrom: { sessionId: 's-1', task: 'a task', startedAt } });
+
+    const { result } = renderHook((props: DelegationUiDeps) => useDelegationUi(props), {
+      initialProps: makeUiDeps({
+        sessions: [
+          source,
+          worker('s-w1', 'codex-acp', 'Codex: Fix the parser', 10),
+          worker('s-w2', 'codex-acp', 'My renamed worker', 20),
+          worker('s-w3', 'claude-acp', 'Claude Code: Review it', 30),
+        ],
+        activeSession: source,
+        sessionOfItsOwn: source,
+      }),
+    });
+
+    expect(result.current.delegationEnds?.map((end) => end.label)).toEqual([
+      'End delegation to Codex: Fix the parser',
+      'End delegation to Codex: My renamed worker',
+      'End delegation to Claude Code',
+    ]);
+  });
+
   it('derives delegationAgents, mention states, followUp vs start summary, and end labels', () => {
     const source = makeSession('s-1');
     const existingWorker = makeSession('s-w1', {
@@ -181,7 +207,9 @@ describe('useDelegationWiring', () => {
     ]);
     expect(result.current.delegationSendLabel).toBe('Delegate to Claude Code');
     expect(result.current.delegationSummary?.text).toContain('Claude Code');
-    expect(result.current.delegationEnds).toEqual([{ label: 'End delegation', run: expect.any(Function) }]);
+    expect(result.current.delegationEnds).toEqual([
+      { id: 's-w1', label: 'End delegation', run: expect.any(Function) },
+    ]);
 
     // Mentioning Codex, which already has a sole open delegate, switches to followUpSummary.
     const secondWorker = makeSession('s-w2', {
@@ -200,8 +228,8 @@ describe('useDelegationWiring', () => {
     expect(result.current.delegationSummary).toBeUndefined();
     expect(result.current.delegationBlock).toContain('Codex');
     expect(result.current.delegationEnds).toEqual([
-      { label: 'End delegation to Codex', run: expect.any(Function) },
-      { label: 'End delegation to Claude Code', run: expect.any(Function) },
+      { id: 's-w1', label: 'End delegation to Codex', run: expect.any(Function) },
+      { id: 's-w2', label: 'End delegation to Claude Code', run: expect.any(Function) },
     ]);
 
     // When `codex-acp` is signed in and has a sole open delegate, `delegationSummary` uses followUpSummary.
@@ -254,7 +282,7 @@ describe('useDelegationWiring', () => {
         activeSession: child,
         sessionOfItsOwn: child,
         delegation: {
-          start: vi.fn().mockResolvedValue(true),
+          giveTask: vi.fn(),
           end: endMock,
           delegateBlockedReason: () => null,
           sendBlockedReason: () => null,
@@ -276,7 +304,7 @@ describe('useDelegationWiring', () => {
         sessionOfItsOwn: workerSession,
         isSessionBusy: (id) => id === 's-worker',
         delegation: {
-          start: vi.fn().mockResolvedValue(true),
+          giveTask: vi.fn(),
           end: endMock,
           delegateBlockedReason: () => null,
           sendBlockedReason: () => null,

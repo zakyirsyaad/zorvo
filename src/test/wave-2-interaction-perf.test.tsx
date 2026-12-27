@@ -106,10 +106,10 @@ describe("Wave 2 interaction smoothness and rendering performance", () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
     const commands = Array.from({ length: 12 }, (_, i) => ({ name: `cmd-${i}`, description: `desc ${i}` }));
-    const { rerender } = render(<SlashCommandMenu commands={commands} highlighted={0} onPick={vi.fn()} />);
+    const { rerender } = render(<SlashCommandMenu listId="list" commands={commands} highlighted={0} onPick={vi.fn()} />);
 
     scrollIntoView.mockClear();
-    rerender(<SlashCommandMenu commands={commands} highlighted={8} onPick={vi.fn()} />);
+    rerender(<SlashCommandMenu listId="list" commands={commands} highlighted={8} onPick={vi.fn()} />);
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
   });
 });

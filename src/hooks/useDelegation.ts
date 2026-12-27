@@ -14,6 +14,7 @@ import { buildForkHandoff } from '../lib/fork-handoff';
 import {
   agentNameIn,
   blockedReasonFor,
+  couldNotDelegate,
   HANDOFF_NOTE,
   HANDOFF_TITLE,
   lastMessage,
@@ -29,7 +30,7 @@ import { createId } from '../lib/ids';
 import { createSessionWorktree } from '../lib/session-worktree';
 import { isArchived } from '../lib/session-helpers';
 import type { StartPlaces } from '../lib/start-places';
-import { atWorkCount, cleanFiles, isReportOwed, cleanSummary, isReportOf, issuedWorkerHandles, nextWorkerHandle, startRefusal, withNewTask, withOutcome, withTurnEnd, workerHandleOf } from '../lib/workers';
+import { atWorkCount, cleanFiles, hasNewOutcome, isReportOwed, cleanSummary, isReportOf, issuedWorkerHandles, nextWorkerHandle, NOT_STARTED_END, startRefusal, type NotStarted, withNewTask, withOutcome, withTurnEnd, workerHandleOf } from '../lib/workers';
 import type { SessionSpec, StartSessionOptions } from '../lib/session-start';
 import type { AgentProfile, ChatMessage, DelegationLink, Session, SessionWorktree, WorkerTurnEnd } from '../types';
 import type { AttentionReason, FirstMessage } from './session-engine/useAcpEngine';
@@ -63,8 +64,8 @@ export interface DelegationDeps {
   canResume: (sessionId: string) => boolean;
   /** An auto-close stop still in flight for a session, if any. */
   pendingStop: (sessionId: string) => Promise<unknown> | undefined;
-  /** Reopens a worker whose agent was closed and gives it the task; resolves to whether the agent took it. */
-  resume: (sessionId: string, message: FirstMessage) => Promise<boolean>;
+  /** Reopens a worker whose agent was closed and gives it the task; `stopped` when the user stopped it before the task went out. */
+  resume: (sessionId: string, message: FirstMessage) => Promise<'taken' | 'refused' | 'stopped'>;
   /** `options.choices` are the dialog's picks; `changesToApply` applies them before the first prompt. */
   startSession: (spec: SessionSpec, first?: FirstMessage, options?: StartSessionOptions) => void;
   selectSession: (sessionId: string) => void;
@@ -159,6 +160,8 @@ export function useDelegation(deps: DelegationDeps): {
   onTurnEnded: (sessionId: string, reason: AttentionReason) => void;
   /** How a worker's turn ended, written on its open link. */
   onTurnSettled: (sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void;
+  /** A worker's first task became no turn: its coordinator, told that a result will come, is owed a word of it. */
+  onNotStarted: (sessionId: string, why: NotStarted) => void;
   /** A task is on its way to this worker (a send or a reopen not yet landed): from a ref, true in the same tick. */
   isSendingTo: (workerId: string) => boolean;
   sendBlockedReason: (sessionId: string) => string | null;
@@ -187,6 +190,8 @@ export function useDelegation(deps: DelegationDeps): {
   const settling = useRef(new Map<string, number>());
   // The newest worker handle each coordinator was given in this run.
   const lastHandle = useRef(new Map<string, string>());
+  // The workers an agent started in this run, rather than the user.
+  const startedByAgent = useRef(new Set<string>());
 
   const agentNameOf = (profileId: string) => agentNameIn(agents, profileId);
 
@@ -371,14 +376,27 @@ export function useDelegation(deps: DelegationDeps): {
   const onTurnSettled = (sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }): void => {
     // Any route a turn settles by (a stop and a sign-in refusal send no attention) frees what a failed send held.
     reports.recheck(sessionId);
-    if (end.isBackgroundTurn) return;
     const current = latest.current;
     const session = current.sessions.find((candidate) => candidate.id === sessionId);
-    if (session === undefined || isArchived(session) || !isOpenLink(session.delegatedFrom)) return;
+    const link = session?.delegatedFrom;
+    if (session === undefined || isArchived(session) || link == null || !isOpenLink(link)) return;
+    // The agent woke up by itself: only a result it recorded then is news to its coordinator.
+    if (end.isBackgroundTurn && !hasNewOutcome(link)) return;
     const at = Date.now();
     settling.current.set(sessionId, at);
     // The link as it is when the write lands, so a `done` recorded just before is seen.
     current.updateLink(sessionId, (latestLink) => (isOpenLink(latestLink) ? withTurnEnd(latestLink, { ...end, at }) : latestLink));
+  };
+
+  const onNotStarted = (sessionId: string, why: NotStarted): void => {
+    // The user who started a worker has its sign-in on screen, and a report would only hold up the retry
+    // after it. An agent ended its turn to wait for this worker.
+    if (why === 'sign-in' && !startedByAgent.current.has(sessionId)) return;
+    const at = Date.now();
+    // Once only: a worker with a turn behind it has reported, and the user's own retries are not news.
+    latest.current.updateLink(sessionId, (link) =>
+      isOpenLink(link) && !link.lastTurn ? withTurnEnd(link, { ...NOT_STARTED_END[why], at }) : link,
+    );
   };
 
   /** A worker's `done`: the outcome goes on its link, whether or not its turn still runs. */
@@ -529,6 +547,7 @@ export function useDelegation(deps: DelegationDeps): {
       // The dialog's picks, or the defaults: the draft's own choices stay with the draft.
       const choices = input.choices ?? NO_CHOICES;
       starting.current.set(token, { coordinatorId, sessionId: id, handle, free });
+      if (input.byAgent === true) startedByAgent.current.add(id);
       // The agent started it: the user keeps looking at what they were looking at.
       latest.current.startSession(spec, first, input.byAgent === true ? { choices, focus: false } : { choices });
     } catch (error) {
@@ -599,10 +618,17 @@ export function useDelegation(deps: DelegationDeps): {
         isClosed = true;
       }
       // A worker whose agent was closed is reopened by the task, with the message marked the same way.
-      isTaken =
-        isClosed
-          ? await current.resume(delegate.id, { text: task, attachments: options.attachments ?? [], marks })
-          : await current.send(delegate.id, task, options.attachments ?? [], marks);
+      if (isClosed) {
+        const outcome = await current.resume(delegate.id, { text: task, attachments: options.attachments ?? [], marks });
+        // The user's own Stop, not a worker that is gone: its link stays, and no other worker takes the task.
+        if (outcome === 'stopped') {
+          stopSending(delegate.id);
+          return { ok: false, reason: `${delegateName} was stopped before it got the task.` };
+        }
+        isTaken = outcome === 'taken';
+      } else {
+        isTaken = await current.send(delegate.id, task, options.attachments ?? [], marks);
+      }
     } catch (error) {
       stopSending(delegate.id);
       // A failed reopen is Zorvo's, not the agent's: the user's notice gets the error, the agent a plain sentence.
@@ -723,7 +749,7 @@ export function useDelegation(deps: DelegationDeps): {
     return { ok: true, kind: 'started', sessionId: started.sessionId, sessionName: started.sessionName, handle: started.handle };
   };
 
-  /** The dialog's and the mention's way in: a refusal is a notice. */
+  /** The mention's way in: a refusal is a notice (the dialog says its own). */
   const start = async (
     sourceId: string,
     agentId: string,
@@ -732,8 +758,7 @@ export function useDelegation(deps: DelegationDeps): {
   ): Promise<boolean> => {
     const result = await giveTask(sourceId, agentId, task, options);
     if (result.ok) return true;
-    const why = result.detail ?? result.reason;
-    latest.current.onNotice(why === '' ? 'Could not delegate.' : `Could not delegate. ${why}`);
+    latest.current.onNotice(couldNotDelegate(result));
     return false;
   };
 
@@ -756,5 +781,5 @@ export function useDelegation(deps: DelegationDeps): {
     }
   }, [sessions]);
 
-  return { delegateBlockedReason, start, giveTask, startWorker, sendToWorker, recordDone, end, onTurnEnded, onTurnSettled, isSendingTo: (workerId) => sendingTo.current.has(workerId), sendBlockedReason, viewFor, viewsFor };
+  return { delegateBlockedReason, start, giveTask, startWorker, sendToWorker, recordDone, end, onTurnEnded, onTurnSettled, onNotStarted, isSendingTo: (workerId) => sendingTo.current.has(workerId), sendBlockedReason, viewFor, viewsFor };
 }

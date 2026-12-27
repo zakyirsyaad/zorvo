@@ -471,7 +471,7 @@ describe("ACP v2 tool calls", () => {
       { sessionUpdate: "tool_call_content_chunk", toolCallId: "t", content: textContent("two") },
       c,
     );
-    expect(messages[0].tools?.[0].details?.map((d) => (d.kind === "text" ? d.text : ""))).toEqual(["one", "two"]);
+    expect(messages[0].tools?.[0].details?.map((d) => (d.kind === "text" ? d.text : ""))).toEqual(["onetwo"]);
 
     messages = applyAcpV2Update(messages, toolUpdate("t", { content: [textContent("reset")] }), c);
     expect(messages[0].tools?.[0].details?.map((d) => (d.kind === "text" ? d.text : ""))).toEqual(["reset"]);
@@ -481,7 +481,39 @@ describe("ACP v2 tool calls", () => {
       { sessionUpdate: "tool_call_content_chunk", toolCallId: "t", content: textContent("+") },
       c,
     );
-    expect(messages[0].tools?.[0].details?.map((d) => (d.kind === "text" ? d.text : ""))).toEqual(["reset", "+"]);
+    expect(messages[0].tools?.[0].details?.map((d) => (d.kind === "text" ? d.text : ""))).toEqual(["reset+"]);
+  });
+
+  it("keeps the end of a long output streamed in pieces, as one bounded text", () => {
+    const c = ctx();
+    let messages: ChatMessage[] = [];
+    for (let n = 0; n < 200; n += 1) {
+      const content = textContent(`${n}`.padEnd(1_000, "x"));
+      messages = applyAcpV2Update(messages, { sessionUpdate: "tool_call_content_chunk", toolCallId: "t", content }, c);
+    }
+
+    const details = messages[0].tools?.[0].details ?? [];
+    expect(details).toHaveLength(1);
+    const output = details[0].kind === "text" ? details[0].text : "";
+    expect(output.length).toBeLessThan(50_100);
+    expect(output.startsWith("… earlier output not shown\n150xxx")).toBe(true);
+    expect(output.endsWith(`${"199".padEnd(1_000, "x")}`)).toBe(true);
+  });
+
+  it("joins no text across a file change between two pieces", () => {
+    const c = ctx();
+    const chunk = (content: unknown) => ({ sessionUpdate: "tool_call_content_chunk", toolCallId: "t", content });
+    const change = { type: "diff", changes: [{ operation: "modify", path: "/r/a.ts" }] };
+    const messages = [textContent("one"), change, textContent("two"), textContent("three")].reduce<ChatMessage[]>(
+      (all, content) => applyAcpV2Update(all, chunk(content), c),
+      [],
+    );
+
+    expect(messages[0].tools?.[0].details).toEqual([
+      { kind: "text", text: "one" },
+      expect.objectContaining({ kind: "changed", path: "/r/a.ts" }),
+      { kind: "text", text: "twothree" },
+    ]);
   });
 });
 

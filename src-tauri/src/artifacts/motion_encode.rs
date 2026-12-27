@@ -29,6 +29,7 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL};
 
+use super::motion::{motion_file, AudioTrack, Motion};
 use super::motion_pixels::rgba_to_bgra;
 
 pub const ENCODE_FAILED: &str = "Zorvo could not write the video.";
@@ -297,6 +298,32 @@ fn export(session: &AVAssetExportSession) -> Result<(), String> {
         .ok_or_else(failed)
 }
 
+/// The audio tracks of `motion`, whose folder is `root`, each opened once: ready to mix, or why
+/// it cannot be. A track is found as the preview finds it, so neither plays a file from outside
+/// the folder.
+pub fn audio_tracks(root: &Path, motion: &Motion) -> Vec<Result<Track, String>> {
+    let open = |track: &AudioTrack| {
+        let (file, _) = motion_file(root, &track.file)?;
+        // SAFETY: a constant AVFoundation defines.
+        first_track(&file, unsafe { AVMediaTypeAudio }?).ok()?;
+        Some(Track {
+            file,
+            start: track.start,
+            volume: track.volume,
+        })
+    };
+    motion
+        .audio
+        .iter()
+        .enumerate()
+        .map(|(index, track)| {
+            open(track).ok_or_else(|| {
+                format!("audio[{index}].file: no sound Zorvo can read is there. Put the file in the motion's folder or remove the track.")
+            })
+        })
+        .collect()
+}
+
 /// Mixes `tracks` (each placed at its start, at its volume, cut at `duration`) to an AAC file at
 /// `out`, which must not exist.
 pub fn mix_audio(tracks: &[Track], duration: f64, out: &Path) -> Result<(), String> {
@@ -392,5 +419,89 @@ pub fn join(video: &Path, audio: &Path, duration: f64, out: &Path) -> Result<(),
         session.setOutputFileType(Some(AVFileTypeMPEG4.ok_or_else(failed)?));
         session.setShouldOptimizeForNetworkUse(true);
         export(&session)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::artifacts::motion::parse_motion;
+    use crate::artifacts::test_support::Temp;
+
+    /// A tenth of a second of silence as a 16-bit mono WAV.
+    fn silence() -> Vec<u8> {
+        const RATE: u32 = 8_000;
+        const DATA_LEN: u32 = RATE / 10 * 2;
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + DATA_LEN).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&RATE.to_le_bytes());
+        wav.extend_from_slice(&(RATE * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&DATA_LEN.to_le_bytes());
+        wav.resize(wav.len() + DATA_LEN as usize, 0);
+        wav
+    }
+
+    fn motion_with(files: &[&str]) -> Motion {
+        let audio: Vec<_> = files
+            .iter()
+            .map(|file| serde_json::json!({ "file": file }))
+            .collect();
+        let spec = serde_json::json!({
+            "version": 1, "title": "T", "duration": 2, "audio": audio,
+            "formats": [{ "id": "wide", "width": 640, "height": 360 }],
+        });
+        parse_motion(spec.to_string().as_bytes()).expect("motion")
+    }
+
+    #[test]
+    fn a_track_with_sound_can_be_mixed() {
+        let folder = Temp::new("audio-good");
+        std::fs::write(folder.0.join("bed.wav"), silence()).unwrap();
+
+        let tracks: Vec<Track> = audio_tracks(&folder.0, &motion_with(&["bed.wav"]))
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .expect("tracks");
+
+        let mixed = folder.0.join("mixed.m4a");
+        mix_audio(&tracks, 2.0, &mixed).expect("mix");
+        assert!(mixed.is_file());
+    }
+
+    #[test]
+    fn a_track_that_is_missing_or_no_sound_is_refused_by_its_number() {
+        let folder = Temp::new("audio-bad");
+        std::fs::write(folder.0.join("bed.wav"), silence()).unwrap();
+        std::fs::write(folder.0.join("notes.mp3"), "not a sound").unwrap();
+        let motion = motion_with(&["gone.mp3", "bed.wav", "notes.mp3"]);
+
+        let tracks = audio_tracks(&folder.0, &motion);
+
+        assert_eq!(
+            tracks[0].as_ref().err().map(String::as_str),
+            Some("audio[0].file: no sound Zorvo can read is there. Put the file in the motion's folder or remove the track.")
+        );
+        assert!(tracks[1].is_ok());
+        assert!(tracks[2]
+            .as_ref()
+            .is_err_and(|error| error.starts_with("audio[2].file: ")));
+    }
+
+    #[test]
+    fn a_track_that_is_a_link_out_of_the_folder_is_refused() {
+        let outside = Temp::new("audio-outside");
+        std::fs::write(outside.0.join("bed.wav"), silence()).unwrap();
+        let folder = Temp::new("audio-link");
+        std::os::unix::fs::symlink(outside.0.join("bed.wav"), folder.0.join("bed.wav")).unwrap();
+
+        assert!(audio_tracks(&folder.0, &motion_with(&["bed.wav"]))[0].is_err());
     }
 }

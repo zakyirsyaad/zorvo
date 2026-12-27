@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export interface ShellActions {
-  /** A workspace's files for @-mentions; a failure is reported and offers none. */
+  /** A workspace's files for @-mentions; a failure is reported here and rejects, so it is not taken for an empty folder. */
   loadWorkspaceFiles: (root: string) => Promise<string[]>;
   revealFolder: (path: string) => void;
   /** Opens a session in its own window. */
@@ -14,7 +14,7 @@ export function useShellActions(onNotice: (message: string) => void): ShellActio
     loadWorkspaceFiles: (root) =>
       invoke<string[]>("workspace_files", { root }).catch((error) => {
         onNotice(`Could not list the files to mention: ${String(error)}`);
-        return [];
+        throw error;
       }),
     revealFolder: (path) => {
       invoke("reveal_in_finder", { path }).catch((error) => {

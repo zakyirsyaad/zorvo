@@ -4,8 +4,11 @@
 //! real, so this module reads what git already knows about the user and reports
 //! `None` when git knows nothing — the UI then falls back to a neutral label.
 
+use std::path::Path;
+
 use serde::Serialize;
 
+use crate::git_command::read_command;
 use crate::git_info::git_binary;
 
 /// The user's git identity. Either field is absent when git has no value for it.
@@ -52,8 +55,9 @@ pub fn current_user_profile() -> UserProfile {
 /// former has no binary to run, the latter exits non-zero. Neither is an error
 /// worth surfacing to the user, so both become `None`.
 fn read_git_global_config(key: &str) -> Option<String> {
-    let output = crate::spawn::command(git_binary())
-        .args(["config", "--global", key])
+    // The global config is the same from every folder.
+    let args = ["config", "--global", key];
+    let output = read_command(&git_binary(), Path::new("/"), &args)
         .output()
         .ok()?;
 

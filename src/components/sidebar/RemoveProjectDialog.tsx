@@ -13,15 +13,22 @@ export interface PendingProjectRemoval {
 
 export interface RemoveProjectDialogProps {
   project: PendingProjectRemoval;
+  /** Why the sessions cannot be deleted now, or null. */
+  blockedReason?: string | null;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
 /**
- * Confirms permanently deleting a project's saved Zorvo sessions, transcripts, and worktrees
+ * Confirms permanently deleting a project's saved Zorvo sessions, transcripts, and clean worktrees
  * while reassuring the user that repository files on disk stay untouched.
  */
-export function RemoveProjectDialog({ project, onCancel, onConfirm }: RemoveProjectDialogProps) {
+export function RemoveProjectDialog({
+  project,
+  blockedReason = null,
+  onCancel,
+  onConfirm,
+}: RemoveProjectDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   useFocusTrap(panelRef);
 
@@ -67,8 +74,8 @@ export function RemoveProjectDialog({ project, onCancel, onConfirm }: RemoveProj
           Remove {project.name} from Zorvo?
         </h2>
         <p id="remove-project-desc" className="mt-1.5 text-ui-sm text-fg-muted text-pretty">
-          This permanently deletes Zorvo&apos;s saved sessions, transcripts, and worktrees for this project. Your
-          repository files on disk stay untouched.
+          This permanently deletes Zorvo&apos;s saved sessions, transcripts, and worktrees for this project. A
+          worktree with uncommitted changes is kept. Your repository files on disk stay untouched.
         </p>
         {counts.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
@@ -82,11 +89,24 @@ export function RemoveProjectDialog({ project, onCancel, onConfirm }: RemoveProj
             ))}
           </div>
         )}
+        <div role="status">
+          {blockedReason && (
+            <p id="remove-project-blocked" className="mt-3 text-ui-sm text-fg-secondary text-pretty">
+              {blockedReason}
+            </p>
+          )}
+        </div>
         <div className="mt-5 flex items-center justify-end gap-2">
           <Button variant="outline" size="sm" onClick={onCancel}>
             Cancel
           </Button>
-          <Button variant="danger" size="sm" onClick={onConfirm}>
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={blockedReason !== null}
+            aria-describedby={blockedReason ? "remove-project-blocked" : undefined}
+            onClick={onConfirm}
+          >
             {deleteLabel}
           </Button>
         </div>

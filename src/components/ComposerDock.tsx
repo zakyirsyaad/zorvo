@@ -1,4 +1,4 @@
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type SetStateAction } from "react";
 import { ArrowUp, KeyRound, ListPlus, Paperclip, Repeat, ShieldAlert, Square } from "lucide-react";
 import { CompareModelStatus } from "./composer/CompareModelStatus";
 import type { CompareModelControl } from "../lib/compare-models";
@@ -20,14 +20,14 @@ import { PrivateSessionLimitMenu } from "./private/PrivateSessionLimitMenu";
 import type { PrivateDraft } from "../hooks/usePrivateDraft";
 import { appendAttachments, formatAttachmentPath, withAttachments } from "../lib/attachments";
 import { joinWorkspacePath } from "../lib/files";
-import { MentionMenu, isPickableAgent, type MentionAgent } from "./composer/MentionMenu";
+import { MentionMenu, agentListId, fileListId, isPickableAgent, type MentionAgent } from "./composer/MentionMenu";
 import { useMentionMenu, type MentionSource } from "./composer/useMentionMenu";
 import { delegationMentionOf } from "../lib/delegation";
 import { AttachmentChips } from "./composer/AttachmentChips";
 import { ContextMeter } from "./composer/ContextMeter";
 import { isRiskyMode, type ComposerControl, type ComposerControls } from "../lib/composer-controls";
 import { matchingCommands, pendingHint, slashQuery } from "../lib/slash-commands";
-import { SlashCommandMenu } from "./composer/SlashCommandMenu";
+import { SlashCommandMenu, commandListId, promptOptionId } from "./composer/SlashCommandMenu";
 import { useDismiss } from "../hooks/useDismiss";
 import { useLatest } from "../hooks/useLatest";
 import { usePasteImages } from "../hooks/usePasteImages";
@@ -80,6 +80,9 @@ interface ControlEntry {
   /** A visible heading over the open menu: the mode menu reads "Mode". */
   heading?: string;
 }
+
+/** "3 commands", or nothing for none. */
+const countWords = (count: number, one: string): string[] => (count === 0 ? [] : [`${count} ${one}${count === 1 ? "" : "s"}`]);
 
 /** A folder's own name, the last part of its path: "/w/agent-desktop/" gives "agent-desktop". */
 function folderNameOf(path: string): string {
@@ -280,8 +283,20 @@ export function ComposerDock({
   pasteScope = "",
   isHidden = false,
 }: ComposerDockProps) {
-  const [text, setText] = useState("");
-  const [attachments, setAttachments] = useState<string[]>([]);
+  const [text, setDrawnText] = useState("");
+  const [attachments, setDrawnAttachments] = useState<string[]>([]);
+  // What the box holds counting the changes React has yet to draw: Send can hand its message back at once.
+  const draftRef = useRef<{ text: string; attachments: string[] }>({ text: "", attachments: [] });
+  const setText = (change: SetStateAction<string>) => {
+    const next = typeof change === "function" ? change(draftRef.current.text) : change;
+    draftRef.current = { ...draftRef.current, text: next };
+    setDrawnText(next);
+  };
+  const setAttachments = (change: SetStateAction<string[]>) => {
+    const next = typeof change === "function" ? change(draftRef.current.attachments) : change;
+    draftRef.current = { ...draftRef.current, attachments: next };
+    setDrawnAttachments(next);
+  };
   const [highlighted, setHighlighted] = useState(0);
   const [isMenuDismissed, setIsMenuDismissed] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<OpenDropdown>(null);
@@ -289,7 +304,7 @@ export function ComposerDock({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // What the last restore left in the composer, until the user sends or clears it.
   const restoredRef = useRef<{ text: string; attachments: readonly string[] } | null>(null);
-  // Set by `insertText`: the box can only be measured once the text is in it.
+  // The box can only be measured once the new text is in it.
   const shouldFitRef = useRef(false);
   // Set by a pick: where the caret goes once the new text is in the box.
   const pendingCaretRef = useRef<number | null>(null);
@@ -347,15 +362,16 @@ export function ComposerDock({
   const handleSend = () => {
     const trimmed = text.trim();
     if ((!trimmed && attachments.length === 0) || !canSend) return;
-    if (attachAsFiles) onSendMessage(trimmed, attachments);
-    else onSendMessage(trimmed);
     messageEpochRef.current += 1;
     restoredRef.current = null;
+    shouldFitRef.current = true;
     setText("");
     setAttachments([]);
     setOpenDropdown(null);
     mentionMenu.close();
-    if (textareaRef.current) textareaRef.current.style.height = "auto";
+    // Last: a message that cannot go is given back during this call, and nothing may clear it after that.
+    if (attachAsFiles) onSendMessage(trimmed, attachments);
+    else onSendMessage(trimmed);
   };
 
   const mentionMenu = useMentionMenu(mentions, delegationAgents);
@@ -415,6 +431,17 @@ export function ComposerDock({
 
   // One keyboard list: the pickable agents first, then the files; the command list only when no @word is open.
   const pickableMentionAgents = mentionMenu.agents.filter(isPickableAgent);
+  const mentionRows = { files: mentionMenu.files, query: mentionMenu.mention?.query };
+  const [shownRows, setShownRows] = useState(mentionRows);
+  if (shownRows.files !== mentionRows.files) {
+    setShownRows(mentionRows);
+    // A new reading of the folder can move the rows of an unchanged query: the highlight stays on its file.
+    const file = shownRows.query === mentionRows.query ? shownRows.files[highlighted - pickableMentionAgents.length] : undefined;
+    if (file !== undefined) {
+      const row = mentionRows.files.indexOf(file);
+      setHighlighted(row === -1 ? 0 : pickableMentionAgents.length + row);
+    }
+  }
   const pickMention = (index: number) => {
     const agent = pickableMentionAgents[index];
     if (agent !== undefined) {
@@ -433,6 +460,15 @@ export function ComposerDock({
       : menuCommands.length > 0
         ? { count: menuCommands.length, pick: (i: number) => pickCommand(menuCommands[i]), dismiss: () => setIsMenuDismissed(true) }
         : null;
+  // The row Return takes: a list that got shorter under the highlight has its last row.
+  const activeIndex = openMenu ? Math.max(0, Math.min(highlighted, openMenu.count - 1)) : 0;
+  const listId = useId();
+  const listIds = hasMentionList
+    ? [...(mentionMenu.agents.length > 0 ? [agentListId(listId)] : []), ...(mentionMenu.files.length > 0 ? [fileListId(listId)] : [])]
+    : [commandListId(listId)];
+  const listSize = hasMentionList
+    ? [...countWords(mentionMenu.agents.length, "agent"), ...countWords(mentionMenu.files.length, "file")].join(", ")
+    : countWords(menuCommands.length, "command").join("");
   const hint = pendingHint(commands, text);
   // The reason a blocked Send gives outranks a slash command's hint.
   const shownNote = sendDisabled && note ? note : (hint ?? note);
@@ -459,7 +495,7 @@ export function ComposerDock({
         e.preventDefault();
         return true;
       }
-      openMenu.pick(Math.min(highlighted, last));
+      openMenu.pick(activeIndex);
     } else if (e.key === "Escape") openMenu.dismiss();
     else return false;
     e.preventDefault();
@@ -515,11 +551,12 @@ export function ComposerDock({
       onRestored?.(restoredText);
     },
     giveBack: (returnedText, returnedAttachments = []) => {
+      const draft = draftRef.current;
       // What the user typed since stays, after the returned message: a failed send never wipes a new draft.
-      const isTyped = text.trim() !== "" && text !== returnedText;
+      const isTyped = draft.text.trim() !== "" && draft.text !== returnedText;
       // A message of files only has no text to put the draft after.
-      const nextText = !isTyped ? returnedText : returnedText === "" ? text : `${returnedText}\n\n${text}`;
-      const nextAttachments = attachAsFiles ? withAttachments(returnedAttachments, attachments) : attachments;
+      const nextText = !isTyped ? returnedText : returnedText === "" ? draft.text : `${returnedText}\n\n${draft.text}`;
+      const nextAttachments = attachAsFiles ? withAttachments(returnedAttachments, draft.attachments) : draft.attachments;
       shouldFitRef.current = true;
       setText(nextText);
       mentionMenu.close();
@@ -693,7 +730,8 @@ export function ComposerDock({
           <MentionMenu
             files={mentionMenu.files}
             agents={mentionMenu.agents}
-            highlighted={highlighted}
+            highlighted={activeIndex}
+            listId={listId}
             onPick={pickFile}
             onPickAgent={pickAgent}
             folderName={folderNameOf(mentions?.root ?? "")}
@@ -704,13 +742,18 @@ export function ComposerDock({
           menuCommands.length > 0 && (
             <SlashCommandMenu
               commands={menuCommands}
-              highlighted={highlighted}
+              highlighted={activeIndex}
+              listId={listId}
               onPick={pickCommand}
               agentName={agentName}
               side={menuSide}
             />
           )
         )}
+        {/* Focus stays in the prompt while a list is open, so its size is said here. Always mounted, to be read out. */}
+        <span aria-live="polite" aria-atomic="true" className="sr-only">
+          {listSize}
+        </span>
         <textarea
           ref={textareaRef}
           rows={2}
@@ -725,6 +768,9 @@ export function ComposerDock({
           disabled={disabled}
           placeholder={placeholder ?? replyPlaceholder(agentName)}
           aria-label="Prompt"
+          aria-autocomplete={openMenu ? "list" : undefined}
+          aria-controls={openMenu ? listIds.join(" ") : undefined}
+          aria-activedescendant={openMenu && openMenu.count > 0 ? promptOptionId(listId, activeIndex) : undefined}
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck={false}

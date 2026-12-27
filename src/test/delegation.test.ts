@@ -320,6 +320,11 @@ describe("delegateSessionName", () => {
     expect(delegateSessionName("Codex", "a".repeat(45))).toBe(`Codex: ${"a".repeat(40)}…`);
     expect(delegateSessionName("Codex", "a".repeat(40))).toBe(`Codex: ${"a".repeat(40)}`);
   });
+
+  it("keeps an emoji on the cut whole, since half of one cannot be saved", () => {
+    expect(delegateSessionName("Codex", `${"a".repeat(39)}🎉 and the rest`)).toBe(`Codex: ${"a".repeat(39)}🎉…`);
+    expect(delegateSessionName("Codex", `${"a".repeat(39)}🎉`)).toBe(`Codex: ${"a".repeat(39)}🎉`);
+  });
 });
 
 describe("delegationMentionOf", () => {

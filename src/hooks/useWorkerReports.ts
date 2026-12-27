@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { lastReplyIndex } from '../lib/acp-events';
 import { answerOf, isOpenLink, reportedFiles } from '../lib/delegation';
-import { agentNameIn, lastMessage } from '../lib/delegation-helpers';
+import { agentNameIn } from '../lib/delegation-helpers';
 import { isArchived } from '../lib/session-helpers';
 import {
   MAX_REPORT_WORKERS,
@@ -119,8 +120,8 @@ export function useWorkerReports(deps: ReportDeps): {
       }
       // Never the cause: it may hold a path.
       if (messages === null) return { ...base, unreadable: true };
-      const last = lastMessage(messages);
-      if (last === undefined || last.role !== 'agent' || last.isComplete !== true) return base;
+      const last: ChatMessage | undefined = messages[lastReplyIndex(messages)];
+      if (last === undefined || last.isComplete !== true) return base;
       const files = [...new Set(reportedFiles(last).map((path) => relativeTo(worker.cwd, path)))];
       return { ...base, answer: answerOf(last), files };
     };

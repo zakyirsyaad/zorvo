@@ -44,6 +44,22 @@ describe("useAppShortcuts", () => {
     terminal.remove();
   });
 
+  it("does nothing behind a modal dialog, Cmd+, included", () => {
+    const h = handlers();
+    renderHook(() => useAppShortcuts(h));
+    const dialog = document.createElement("div");
+    dialog.setAttribute("aria-modal", "true");
+    document.body.appendChild(dialog);
+
+    for (const key of ["n", "k", "b", "[", "]", ".", ","]) fireEvent.keyDown(dialog, { key, metaKey: true });
+    fireEvent.keyDown(dialog, { key: "i", metaKey: true, shiftKey: true });
+
+    dialog.remove();
+    for (const [name, handler] of Object.entries(h)) {
+      if (typeof handler === "function") expect(handler, name).not.toHaveBeenCalled();
+    }
+  });
+
   it("dispatches core macOS shortcuts and Escape to leave Settings", () => {
     const handlers = {
       onNewSession: vi.fn(),

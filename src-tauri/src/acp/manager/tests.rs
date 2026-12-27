@@ -290,3 +290,69 @@ fn a_credit_refusal_that_arrives_as_32000_is_not_a_sign_in_for_a_private_launch(
 
     assert_eq!(message, "PRIVATE_CREDITS:{\"reason\":\"empty\"}");
 }
+
+/// A process that waits for input, as an idle agent does.
+fn idle_connection() -> Arc<AcpConnection> {
+    AcpConnection::spawn("cat", &[], "/", &[], |_| Arc::new(|_| {})).unwrap()
+}
+
+#[test]
+fn a_stopped_open_leaves_the_process_to_another_session_that_is_opening() {
+    let manager = AcpManager::new(Box::new(|_| {}));
+    let connection = idle_connection();
+    manager.set_opening(1, "s-2", true);
+
+    manager.end_unused_connection(1, &connection);
+
+    // `kill` answers before the process is gone.
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(connection.is_alive());
+}
+
+#[test]
+fn a_session_that_registers_takes_its_process_out_of_the_idle_pool() {
+    let manager = AcpManager::new(Box::new(|_| {}));
+    let connection = idle_connection();
+    let key = PoolKey {
+        cwd: "/".into(),
+        program: "cat".to_string(),
+        args: Vec::new(),
+        env_hash: [0; 32],
+        tools_scope: 0,
+        protocol: AcpVersion::V1,
+        protocol_cache_key: None,
+    };
+    // The fork's source stopped after the fork read its entry, before the fork was marked.
+    manager.routes.lock().unwrap().pool.park(
+        PooledConnection {
+            connection: Arc::clone(&connection),
+            connection_key: 1,
+            key: key.clone(),
+            init: json!({}),
+            kind: PooledKind::WarmIdle,
+            parked_at: Instant::now(),
+        },
+        Instant::now(),
+    );
+    manager.set_opening(1, "s-fork", true);
+    let started = started_session(json!({ "sessionId": "a" }), json!({}), AcpVersion::V1).unwrap();
+
+    let is_registered = manager.register(
+        "s-fork",
+        &connection,
+        1,
+        &started,
+        EntryTraits {
+            auth_methods: json!([]),
+            init: json!({}),
+            pool_key: Some(key),
+            private: false,
+            mcp_servers: Vec::new(),
+            protocol: AcpVersion::V1,
+        },
+        "/",
+    );
+
+    assert!(is_registered);
+    assert!(manager.routes.lock().unwrap().pool.is_empty());
+}

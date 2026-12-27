@@ -6,6 +6,7 @@ import {
   hasModelConfig,
   hasReportedOptions,
   NO_CHOICES,
+  picksInUse,
   rememberedChoice,
   withPreferred,
   withEffortList,
@@ -389,5 +390,21 @@ describe("an effort list follows its model", () => {
     };
 
     expect(withPreferred(NO_CHOICES, draft).config).toEqual({ model: "deepseek", reasoning_effort: "max" });
+  });
+});
+
+describe("picksInUse", () => {
+  const picks = { modeId: "yolo", modelId: "gemini-2.5-flash", config: { model: "qwen3-max" } };
+
+  it("keeps the picks the agent still reports, and leaves out the ones it does not run on", () => {
+    expect(picksInUse(picks, { modes: qwen.modes, models: gemini.models, configOptions: qwen.configOptions })).toEqual({
+      modeId: "yolo",
+      config: {},
+    });
+  });
+
+  it("keeps what the agent does not report: it refuses a value it does not know", () => {
+    expect(picksInUse(picks, { modes: null, models: null, configOptions: [] })).toEqual(picks);
+    expect(picksInUse(picks, undefined)).toEqual(picks);
   });
 });

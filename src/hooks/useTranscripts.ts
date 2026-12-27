@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatMessage } from '../types';
+import { savedThenLive } from '../lib/agent-tools';
 import { errorMessage } from '../lib/files';
 import { deleteTranscript, loadTranscript, saveTranscript } from '../lib/persistence';
 import { useLatest } from './useLatest';
@@ -88,19 +89,19 @@ export function useTranscripts(onError: (message: string) => void): TranscriptsH
     removedRef.current.delete(sessionId);
     return false;
   }, []);
-  // Sessions whose file is being read: saving now would overwrite their history.
+  // Sessions whose file is being read, or was read and is not in `transcriptsRef` yet: saving now
+  // would overwrite their history. Cleared after the render that took the file in, not when the
+  // read ends, since on a busy main thread a save timer can fire in between.
   const loadingRef = useRef(new Set<string>());
+  useEffect(() => {
+    Object.keys(transcriptStatus).forEach((sessionId) => loadingRef.current.delete(sessionId));
+  }, [transcriptStatus]);
   // Sessions whose file could not be read: it may still be recoverable, so
   // this run never writes over it.
   const unreadableRef = useRef(new Set<string>());
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   // When each waiting timer fires (Date.now() time), so saveSoon never pushes a nearer one back.
   const dueRef = useRef(new Map<string, number>());
-
-  useEffect(() => {
-    const timers = timersRef.current;
-    return () => timers.forEach((timer) => clearTimeout(timer));
-  }, []);
 
   // Writes in progress, so a flush can wait for the ones a timer started a moment ago.
   const writesRef = useRef(new Set<Promise<void>>());
@@ -230,15 +231,22 @@ export function useTranscripts(onError: (message: string) => void): TranscriptsH
   }, [write, scheduleSaveRef]);
 
   // Write what is still pending when the window goes away. A restart from the backend does not
-  // close the window, so it calls `flush` itself and learns whether it worked.
+  // close the window, so it calls `flush` itself and learns whether it worked. The window's error
+  // screen takes the app's place in a page that stays, so an unmount writes too.
   useEffect(() => {
-    const onPageHide = () => {
+    const timers = timersRef.current;
+    const writeWaiting = () => {
       flush().catch((error) => {
         onErrorRef.current(transcriptSaveFailure(error));
       });
     };
-    window.addEventListener('pagehide', onPageHide);
-    return () => window.removeEventListener('pagehide', onPageHide);
+    window.addEventListener('pagehide', writeWaiting);
+    return () => {
+      window.removeEventListener('pagehide', writeWaiting);
+      writeWaiting();
+      // A transcript still loading was given a new timer, which nobody is left to wait for.
+      timers.forEach((timer) => clearTimeout(timer));
+    };
   }, [flush, onErrorRef]);
 
   const ensureLoaded = useCallback(
@@ -249,12 +257,9 @@ export function useTranscripts(onError: (message: string) => void): TranscriptsH
       loadingRef.current.add(sessionId);
       loadTranscript(sessionId)
         .then((loaded) =>
-          // Messages that arrived while loading come after the saved history.
-          setTranscripts((prev) => {
-            const live = prev[sessionId] ?? [];
-            const savedIds = new Set(loaded.map((m) => m.id));
-            return { ...prev, [sessionId]: [...loaded, ...live.filter((m) => !savedIds.has(m.id))] };
-          }),
+          // A session that ran in the background has live messages the file only holds an older
+          // copy of, whose open requests `loadTranscript` has settled: the live copy stays.
+          setTranscripts((prev) => ({ ...prev, [sessionId]: savedThenLive(loaded, prev[sessionId] ?? []) })),
         )
         .then(() => setTranscriptStatus((prev) => ({ ...prev, [sessionId]: 'ready' })))
         .catch((error) => {
@@ -263,8 +268,7 @@ export function useTranscripts(onError: (message: string) => void): TranscriptsH
           onErrorRef.current(
             `Failed to load the conversation; new messages will not be saved over it: ${String(error)}`,
           );
-        })
-        .finally(() => loadingRef.current.delete(sessionId));
+        });
     },
     [onErrorRef, isRemoved],
   );

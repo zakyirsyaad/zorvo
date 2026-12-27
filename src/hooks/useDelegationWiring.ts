@@ -13,9 +13,11 @@ import {
   startSummary,
   type MentionAgentStatus,
 } from '../lib/delegation';
+import { agentNameIn } from '../lib/delegation-helpers';
 import { delegatedStartOf } from '../lib/delegation-start';
 import type { SessionSpec, StartSessionOptions } from '../lib/session-start';
 import type { StartPlaces } from '../lib/start-places';
+import type { NotStarted } from '../lib/workers';
 import type { AgentProfile, ChatMessage, DelegationLink, Session, WorkerTurnEnd } from '../types';
 import type { AttentionReason, FirstMessage } from './session-engine/useAcpEngine';
 import { useDelegateDialog, type DelegateDialogDeps } from './useDelegateDialog';
@@ -36,7 +38,13 @@ export interface DelegationRuntimeDeps {
   startPlaces: StartPlaces;
   send: DelegationDeps['send'];
   stopAgent: (sessionId: string) => Promise<boolean>;
-  resumeAgent: (session: Session, acpSessionId: string, message: FirstMessage, choices: AcpChoices) => Promise<boolean>;
+  resumeAgent: (
+    session: Session,
+    acpSessionId: string,
+    message: FirstMessage,
+    choices: AcpChoices,
+    onStopped: () => void,
+  ) => Promise<boolean>;
   canReopen: (sessionId: string) => boolean;
   isTurnUnderWay: (sessionId: string) => boolean;
   hasLiveTasks: (sessionId: string) => boolean;
@@ -52,6 +60,7 @@ export interface DelegationRuntimeDeps {
   onNotice: (message: string) => void;
   delegationTurnEndedRef: MutableRefObject<(sessionId: string, reason: AttentionReason) => void>;
   delegationTurnSettledRef: MutableRefObject<(sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void>;
+  delegationNotStartedRef: MutableRefObject<(sessionId: string, why: NotStarted) => void>;
   delegationBlockedRef: MutableRefObject<(sessionId: string) => string | null>;
 }
 
@@ -88,6 +97,7 @@ export function useDelegationRuntime(deps: DelegationRuntimeDeps) {
     onNotice,
     delegationTurnEndedRef,
     delegationTurnSettledRef,
+    delegationNotStartedRef,
     delegationBlockedRef,
   } = deps;
 
@@ -109,16 +119,22 @@ export function useDelegationRuntime(deps: DelegationRuntimeDeps) {
   });
 
   /** Reopens a worker whose agent was closed after its turn; the session and its history stayed. */
-  const resumeWorker = async (sessionId: string, message: FirstMessage): Promise<boolean> => {
+  const resumeWorker: DelegationDeps['resume'] = async (sessionId, message) => {
     const session = sessionById(sessionId);
-    if (session === undefined || !session.acpSessionId) return false;
+    if (session === undefined || !session.acpSessionId) return 'refused';
     workerStops.forget(sessionId);
     // Its chat may not have been opened in this run: without the load registered first, the task
     // would be saved as the whole conversation, over the history on disk.
     ensureLoaded(sessionId);
     patchSession(sessionId, { status: 'running', endedAt: null, exitCode: null });
     // The model last picked for this agent is applied again, as for a user's resume; the draft's own picks are not this worker's.
-    return resumeAgent(session, session.acpSessionId, message, withPreferred(NO_CHOICES, agentOptions?.[session.profileId]));
+    const choices = withPreferred(NO_CHOICES, agentOptions?.[session.profileId]);
+    const end = { isStopped: false };
+    const isTaken = await resumeAgent(session, session.acpSessionId, message, choices, () => {
+      end.isStopped = true;
+    });
+    if (end.isStopped) return 'stopped';
+    return isTaken ? 'taken' : 'refused';
   };
 
   const delegation = useDelegation({
@@ -166,6 +182,7 @@ export function useDelegationRuntime(deps: DelegationRuntimeDeps) {
   // The engine was built before this hook: its turn ends reach it through the ref.
   delegationTurnEndedRef.current = delegation.onTurnEnded;
   delegationTurnSettledRef.current = delegation.onTurnSettled;
+  delegationNotStartedRef.current = delegation.onNotStarted;
   // A retry reads this when it runs: the hook's latest verdict, not the render that built the engine.
   useEffect(() => {
     delegationBlockedRef.current = delegation.sendBlockedReason;
@@ -191,7 +208,7 @@ export interface DelegationUiDeps {
   isInCompareRun: (sessionId: string) => boolean;
   isSessionBusy: (sessionId: string) => boolean;
   delegationMention: { agentId: string; task: string } | null;
-  delegation: Pick<ReturnType<typeof useDelegation>, 'start' | 'end' | 'delegateBlockedReason' | 'sendBlockedReason' | 'viewsFor'>;
+  delegation: Pick<ReturnType<typeof useDelegation>, 'giveTask' | 'end' | 'delegateBlockedReason' | 'sendBlockedReason' | 'viewsFor'>;
   compareModelProbe: DelegateDialogDeps['probe'];
   composerRef: RefObject<ComposerHandle | null>;
   menuButtonRef: RefObject<HTMLButtonElement | null>;
@@ -205,6 +222,17 @@ export function delegationStatusFor(
   if (!isAgentReady(agent)) return 'not-installed';
   const signIn = signInStateOf(agent.id);
   return signIn === 'needed' ? 'needs-sign-in' : signIn === 'ready' ? 'ready' : 'not-checked';
+}
+
+/** The ⋯ menu's item that ends one delegation: named by its agent, and by its session too when that agent has several. */
+function endLabelOf(delegate: Session, all: readonly Session[], agents: readonly AgentProfile[]): string {
+  if (all.length === 1) return 'End delegation';
+  const agentName = agentNameIn(agents, delegate.profileId);
+  const isAgentRepeated = all.some((other) => other.id !== delegate.id && other.profileId === delegate.profileId);
+  if (!isAgentRepeated) return `End delegation to ${agentName}`;
+  // A worker's session starts out named after its agent.
+  const sessionName = delegate.name.startsWith(agentName) ? delegate.name : `${agentName}: ${delegate.name}`;
+  return `End delegation to ${sessionName}`;
 }
 
 /**
@@ -258,7 +286,7 @@ export function useDelegationUi(deps: DelegationUiDeps) {
     agentOptions,
     probe: compareModelProbe,
     sourceId: activeSession?.id,
-    start: delegation.start,
+    start: delegation.giveTask,
     composerRef,
     menuButtonRef,
   });
@@ -300,11 +328,13 @@ export function useDelegationUi(deps: DelegationUiDeps) {
   const delegationSendLabel =
     delegationMention !== null && mentionedAgent !== undefined ? `Delegate to ${mentionedAgent.name}` : undefined;
 
+  // The dialog's own session, which may no longer be the one on screen.
+  const delegateSource = sessions.find((session) => session.id === delegateDialog.dialog?.sourceId);
   const delegateAgents: readonly DelegateAgentChoice[] = agentsInUse.map((agent) => ({
     profile: agent,
     status: delegationStatusOf(agent),
     // Its task would go to its one worker here, which keeps its own model and mode.
-    ...(activeSession !== undefined && soleOpenDelegateOf(activeSession.id, agent.id, sessions) !== undefined
+    ...(delegateSource !== undefined && soleOpenDelegateOf(delegateSource.id, agent.id, sessions) !== undefined
       ? { hasDelegate: true }
       : {}),
   }));
@@ -314,14 +344,12 @@ export function useDelegationUi(deps: DelegationUiDeps) {
   const delegationEnds =
     openDelegates.length > 0
       ? openDelegates.map((delegate) => ({
-          label:
-            openDelegates.length === 1
-              ? 'End delegation'
-              : `End delegation to ${agents.find((agent) => agent.id === delegate.profileId)?.name ?? delegate.profileId}`,
+          id: delegate.id,
+          label: endLabelOf(delegate, openDelegates, agents),
           run: () => delegation.end(delegate.id),
         }))
       : sessionOfItsOwn !== undefined && isOpenLink(sessionOfItsOwn.delegatedFrom)
-        ? [{ label: 'End delegation', run: () => delegation.end(sessionOfItsOwn.id) }]
+        ? [{ id: sessionOfItsOwn.id, label: 'End delegation', run: () => delegation.end(sessionOfItsOwn.id) }]
         : undefined;
 
   const onDelegate =
@@ -357,6 +385,7 @@ export function useDelegationUi(deps: DelegationUiDeps) {
     delegationSummary,
     delegationSendLabel,
     delegateAgents,
+    delegateSource,
     delegationEnds,
     onDelegate,
     openerSession,

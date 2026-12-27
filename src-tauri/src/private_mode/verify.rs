@@ -49,6 +49,9 @@ pub struct RecordVerification {
     pub started_at: u64,
     pub ended_at: u64,
     pub state: VerificationState,
+    /// The call has not ended, so there is nothing to check yet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<SignatureKind>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -58,6 +61,22 @@ pub struct RecordVerification {
     pub prompt_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completion_tokens: Option<u64>,
+}
+
+impl RecordVerification {
+    /// A call sent at `started_at` whose answer has not ended.
+    pub(super) fn open_call(started_at: u64) -> Self {
+        Self {
+            started_at,
+            ended_at: started_at,
+            state: VerificationState::Checking,
+            open: true,
+            kind: None,
+            signer: None,
+            prompt_tokens: None,
+            completion_tokens: None,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -439,6 +458,7 @@ fn result_of(
         started_at: record.started,
         ended_at: record.ended,
         state,
+        open: false,
         kind,
         signer: signer.map(str::to_string),
         prompt_tokens: record.usage.as_ref().map(|usage| usage.prompt_tokens),

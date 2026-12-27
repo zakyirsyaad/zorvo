@@ -401,7 +401,7 @@ describe("useAcpEngine activity lifecycle", () => {
         isTurnUnderWay: () => false,
         canResume: () => true,
         pendingStop: () => undefined,
-        resume: vi.fn(async () => true),
+        resume: vi.fn(async () => "taken" as const),
         startSession: vi.fn(),
         selectSession: vi.fn(),
         updateLink,

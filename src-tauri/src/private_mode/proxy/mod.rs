@@ -172,6 +172,14 @@ impl PrivateProxy {
             .unwrap_or_default()
     }
 
+    /// When each model call of `app_session_id` that has no record yet was sent, oldest first.
+    pub fn open_calls(&self, app_session_id: &str) -> Vec<u64> {
+        lock(&self.server)
+            .as_ref()
+            .map(|server| server.open_calls(app_session_id))
+            .unwrap_or_default()
+    }
+
     /// A deleted session: no more record lookups, and its records go with its process's last token.
     pub fn forget(&self, app_session_id: &str) {
         self.topups.forget(app_session_id);

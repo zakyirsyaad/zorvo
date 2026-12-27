@@ -9,6 +9,20 @@ describe("window sizes", () => {
     expect(main).toMatchObject({ minWidth: 640, minHeight: 560 });
   });
 
+  it("keeps the main page running while its window is hidden or minimized", () => {
+    // It reads and saves what every agent says; WebKit suspends a hidden page unless told not to.
+    const config = JSON.parse(readFileSync(resolve(__dirname, "../../src-tauri/tauri.conf.json"), "utf8"));
+    const main = config.app.windows.find((window: { label: string }) => window.label === "main");
+    expect(main.backgroundThrottling).toBe("disabled");
+  });
+
+  it("lets the page bring its window back from a clicked notification", () => {
+    const capability = JSON.parse(readFileSync(resolve(__dirname, "../../src-tauri/capabilities/default.json"), "utf8"));
+    expect(capability.permissions).toEqual(
+      expect.arrayContaining(["core:window:allow-unminimize", "core:window:allow-show", "core:window:allow-set-focus"]),
+    );
+  });
+
   it("puts each window's traffic lights on its own 48px header's center line", () => {
     const config = JSON.parse(readFileSync(resolve(__dirname, "../../src-tauri/tauri.conf.json"), "utf8"));
     const main = config.app.windows.find((window: { label: string }) => window.label === "main");

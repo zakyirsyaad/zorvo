@@ -17,6 +17,7 @@ import {
   cleanReason,
   withNewTask,
   withOutcome,
+  hasNewOutcome,
   withReported,
   withTurnEnd,
   workerByHandle,
@@ -136,6 +137,13 @@ describe('link updates', () => {
     expect(reported.reportedAt).toBe(400);
     expect(reported.outcome).toEqual({ result: 'failed', at: 150 });
     expect(withReported(link, 400).outcome).toBeUndefined();
+  });
+  test('a result recorded while the report was on its way keeps its words for the next one', () => {
+    const outcome = { result: 'succeeded' as const, at: 450, summary: 's', files: ['x'] };
+    const reported = withReported(withOutcome(link, outcome), 400);
+    expect(reported.outcome).toEqual(outcome);
+    expect(hasNewOutcome(reported)).toBe(true);
+    expect(hasNewOutcome(withReported(reported, 500))).toBe(false);
   });
 });
 

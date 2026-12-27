@@ -1,4 +1,4 @@
-import { switchWaitsNote } from './agent-switch';
+import { SWITCH_TEXT, switchWaitsNote } from './agent-switch';
 import { acpControls, type ComposerControls } from './composer-controls';
 import { draftInfo, type AcpChoices, type AgentOptions } from './acp-draft';
 import type { AcpConfigOption } from '../hooks/useAcpSessions';
@@ -182,6 +182,8 @@ function reviewOwnerNote({ title, isArchived, cannotContinue }: ReviewOwner): st
 export function composerNote(state: {
   /** Whom the comments in the composer are for, while that keeps them from going out here; outranks every other note. */
   reviewOwner?: ReviewOwner;
+  /** Another agent is picked, and the message holds comments written for this session's own agent. */
+  commentsLockSwitch?: boolean;
   /** Held review comments wait for this agent's turn to end: Send does not queue them. */
   commentsWaitFor?: string;
   /** The session's queue of messages sent while the agent works is full. */
@@ -202,6 +204,7 @@ export function composerNote(state: {
   continuesSession: boolean;
 }): string | undefined {
   if (state.reviewOwner) return reviewOwnerNote(state.reviewOwner);
+  if (state.commentsLockSwitch) return SWITCH_TEXT.reviewLock;
   if (state.commentsWaitFor) return `Comments are sent when ${state.commentsWaitFor} finishes.`;
   if (state.compareCount !== undefined && state.compareCount >= 2) return COMPARE_NOTE;
   if (state.switchWaits) return switchWaitsNote(state.switchWaits.agent, state.switchWaits.isWaiting);

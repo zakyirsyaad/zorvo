@@ -14,7 +14,7 @@ use tauri::State;
 
 use crate::env_resolver;
 use crate::files::ensure_known_workspace;
-use crate::git_info::{branch_of, has_github_remote};
+use crate::git_info::{branch_of, has_github_remote, GithubRemotes};
 use crate::store::AppStore;
 
 /// How a pull request's checks stand, counted.
@@ -30,10 +30,10 @@ pub struct CheckCounts {
 
 /// The fields `session_pull_request` asks gh for.
 const SESSION_PULL_REQUEST_FIELDS: &str =
-    "number,title,url,state,isDraft,statusCheckRollup,mergeStateStatus";
+    "number,title,url,state,isDraft,statusCheckRollup,mergeStateStatus,isCrossRepository,headRepositoryOwner";
 /// The fields `workspace_pull_requests` asks gh for.
 const WORKSPACE_PULL_REQUEST_FIELDS: &str =
-    "number,title,url,state,isDraft,headRefName,statusCheckRollup,mergeStateStatus";
+    "number,title,url,state,isDraft,headRefName,statusCheckRollup,mergeStateStatus,isCrossRepository,headRepositoryOwner";
 
 /// A branch's pull request as the UI shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -51,6 +51,10 @@ pub struct PullRequestStatus {
     /// GitHub's `mergeStateStatus` (`CLEAN`, `BLOCKED`, `DIRTY`, …), when gh gave one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge_state: Option<String>,
+    /// Its head is in a fork the user does not work on here, so its branch's name says nothing: a
+    /// stranger's `main` is not this folder's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_foreign: bool,
 }
 
 /// Where one check stands: a CheckRun has a status and a conclusion, a
@@ -86,7 +90,7 @@ fn check_bucket(check: &Value) -> Option<&'static str> {
 }
 
 /// One pull request of `gh pr list --json …` output, its checks counted, shown beside `branch`.
-fn pull_request_of(pr: &Value, branch: &str) -> PullRequestStatus {
+fn pull_request_of(pr: &Value, branch: &str, remotes: &GithubRemotes) -> PullRequestStatus {
     let mut checks = CheckCounts::default();
     for check in pr
         .get("statusCheckRollup")
@@ -108,9 +112,16 @@ fn pull_request_of(pr: &Value, branch: &str) -> PullRequestStatus {
             .unwrap_or("")
             .to_string()
     };
+    let number = pr.get("number").and_then(Value::as_u64).unwrap_or(0);
+    let is_from_fork = pr.get("isCrossRepository").and_then(Value::as_bool) == Some(true);
+    // Empty for a fork that was deleted.
+    let head_owner = pr
+        .pointer("/headRepositoryOwner/login")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     PullRequestStatus {
         branch: branch.to_string(),
-        number: pr.get("number").and_then(Value::as_u64).unwrap_or(0),
+        number,
         title: text("title"),
         url: text("url"),
         state: text("state").to_ascii_lowercase(),
@@ -121,23 +132,33 @@ fn pull_request_of(pr: &Value, branch: &str) -> PullRequestStatus {
             .and_then(Value::as_str)
             .filter(|state| !state.is_empty())
             .map(str::to_string),
+        is_foreign: is_from_fork && !remotes.include_fork(head_owner, branch, number),
     }
 }
 
-/// The first pull request in `gh pr list --json …` output, or None when the
+/// The first pull request in `gh pr list --json …` output that is this folder's, or None when the
 /// branch has none.
-pub fn parse_pull_request(listed: &str, branch: &str) -> Result<Option<PullRequestStatus>, String> {
+pub fn parse_pull_request(
+    listed: &str,
+    branch: &str,
+    remotes: &GithubRemotes,
+) -> Result<Option<PullRequestStatus>, String> {
     let parsed: Value =
         serde_json::from_str(listed).map_err(|e| format!("Unexpected answer from gh: {e}"))?;
     Ok(parsed
         .as_array()
-        .and_then(|list| list.first())
-        .map(|pr| pull_request_of(pr, branch)))
+        .into_iter()
+        .flatten()
+        .map(|pr| pull_request_of(pr, branch, remotes))
+        .find(|pr| !pr.is_foreign))
 }
 
 /// Every pull request in `gh pr list --json …,headRefName,…` output, each shown
 /// beside its head branch; one without a head branch cannot be matched and is left out.
-pub fn parse_workspace_pull_requests(listed: &str) -> Result<Vec<PullRequestStatus>, String> {
+pub fn parse_workspace_pull_requests(
+    listed: &str,
+    remotes: &GithubRemotes,
+) -> Result<Vec<PullRequestStatus>, String> {
     let parsed: Value =
         serde_json::from_str(listed).map_err(|e| format!("Unexpected answer from gh: {e}"))?;
     let Some(list) = parsed.as_array() else {
@@ -147,7 +168,7 @@ pub fn parse_workspace_pull_requests(listed: &str) -> Result<Vec<PullRequestStat
         .iter()
         .filter_map(|pr| {
             let branch = pr.get("headRefName").and_then(Value::as_str)?;
-            (!branch.is_empty()).then(|| pull_request_of(pr, branch))
+            (!branch.is_empty()).then(|| pull_request_of(pr, branch, remotes))
         })
         .collect())
 }
@@ -292,6 +313,10 @@ fn capture_gh_in(
     })
 }
 
+/// How many pull requests from one branch name to look through for the folder's own: strangers'
+/// forks can hold the newest ones.
+const SAME_BRANCH_PULL_REQUESTS: &str = "20";
+
 /// The pull request whose head is `branch` in the repository at `dir`, newest
 /// first, merged and closed ones included; None when there is none, or when
 /// the GitHub CLI is not installed (the status is then not shown at all).
@@ -309,14 +334,14 @@ pub fn branch_pull_request(
         "--state",
         "all",
         "--limit",
-        "1",
+        SAME_BRANCH_PULL_REQUESTS,
         &format!("--head={branch}"),
         "--json",
         SESSION_PULL_REQUEST_FIELDS,
     ]
     .map(String::from);
     match run_gh(gh, dir, &args)? {
-        Some(listed) => parse_pull_request(&listed, branch),
+        Some(listed) => parse_pull_request(&listed, branch, &GithubRemotes::of(dir)),
         None => Ok(None),
     }
 }
@@ -447,7 +472,7 @@ pub fn list_workspace_pull_requests(
     };
     Ok(Some(WorkspacePullRequests {
         branch: branch_of(dir),
-        pull_requests: parse_workspace_pull_requests(&listed)?,
+        pull_requests: parse_workspace_pull_requests(&listed, &GithubRemotes::of(dir))?,
     }))
 }
 
@@ -628,7 +653,7 @@ mod tests {
                 "--limit",
                 "100",
                 "--json",
-                "number,title,url,state,isDraft,headRefName,statusCheckRollup,mergeStateStatus",
+                "number,title,url,state,isDraft,headRefName,statusCheckRollup,mergeStateStatus,isCrossRepository,headRepositoryOwner",
             ]
         );
         assert!(listed.pull_requests.is_empty());
@@ -640,7 +665,7 @@ mod tests {
             {"number":1,"title":"A","url":"u","state":"OPEN","isDraft":false,"headRefName":"a","mergeStateStatus":"CLEAN"},
             {"number":2,"title":"B","url":"u","state":"OPEN","isDraft":false,"headRefName":"b"}]"#;
 
-        let list = parse_workspace_pull_requests(listed).expect("parse");
+        let list = parse_workspace_pull_requests(listed, &GithubRemotes::default()).expect("parse");
 
         assert_eq!(list[0].merge_state.as_deref(), Some("CLEAN"));
         assert_eq!(list[1].merge_state, None);
@@ -650,6 +675,87 @@ mod tests {
             .unwrap()
             .get("mergeState")
             .is_none());
+    }
+
+    const FROM_MAIN: &str = r#"[
+        {"number":99,"title":"Stranger","url":"u/99","state":"OPEN","isDraft":false,"headRefName":"main",
+         "isCrossRepository":true,"headRepositoryOwner":{"id":"1","login":"stranger"}},
+        {"number":98,"title":"Deleted fork","url":"u/98","state":"OPEN","isDraft":false,"headRefName":"main",
+         "isCrossRepository":true,"headRepositoryOwner":null},
+        {"number":97,"title":"Own fork","url":"u/97","state":"OPEN","isDraft":false,"headRefName":"main",
+         "isCrossRepository":true,"headRepositoryOwner":{"id":"2","login":"Me"}},
+        {"number":96,"title":"Release","url":"u/96","state":"OPEN","isDraft":false,"headRefName":"main",
+         "isCrossRepository":false,"headRepositoryOwner":{"id":"3","login":"team"}}]"#;
+
+    fn foreign(config: &str, listed: &str) -> Vec<u64> {
+        parse_workspace_pull_requests(listed, &GithubRemotes::from_config(config))
+            .expect("parse")
+            .into_iter()
+            .filter(|pr| pr.is_foreign)
+            .map(|pr| pr.number)
+            .collect()
+    }
+
+    #[test]
+    fn marks_a_pull_request_from_a_fork_the_folder_has_no_remote_for() {
+        let maintainer = "[remote \"origin\"]\n\turl = git@github.com:team/app.git\n";
+        assert_eq!(foreign(maintainer, FROM_MAIN), [99, 98, 97]);
+
+        // A contributor's own fork is a remote of the folder, however its address is written.
+        for fork in [
+            "https://github.com/me/app.git",
+            "git@github.com:me/app.git",
+            "git@github.com-work:me/app",
+            "ssh://git@github.com:22/me/app.git",
+        ] {
+            let config = format!("{maintainer}[remote \"fork\"]\n\turl = {fork}\n");
+            assert_eq!(foreign(&config, FROM_MAIN), [99, 98], "{fork}");
+        }
+        let pushes = format!("{maintainer}\tpushurl = https://github.com/me/app.git\n");
+        assert_eq!(foreign(&pushes, FROM_MAIN), [99, 98]);
+        // Another host's owner of the same name is somebody else.
+        let elsewhere =
+            format!("{maintainer}[remote \"b\"]\n\turl = https://gitlab.com/me/app.git\n");
+        assert_eq!(foreign(&elsewhere, FROM_MAIN), [99, 98, 97]);
+    }
+
+    #[test]
+    fn keeps_a_fork_the_user_checked_out_with_gh() {
+        let listed = r#"[
+            {"number":12,"url":"u","state":"OPEN","headRefName":"fix/a","isCrossRepository":true,"headRepositoryOwner":{"login":"ann"}},
+            {"number":13,"url":"u","state":"OPEN","headRefName":"fix/b","isCrossRepository":true,"headRepositoryOwner":{"login":"bob"}},
+            {"number":14,"url":"u","state":"OPEN","headRefName":"fix/b","isCrossRepository":true,"headRepositoryOwner":{"login":"eve"}}]"#;
+        // What `gh pr checkout` writes with and without leave to push to the fork.
+        let config = "[remote \"origin\"]\n\turl = https://github.com/team/app.git\n\
+            [branch \"fix/a\"]\n\tremote = https://github.com/ann/app.git\n\tpushRemote = https://github.com/ann/app.git\n\tmerge = refs/heads/fix/a\n\
+            [branch \"fix/b\"]\n\tremote = origin\n\tmerge = refs/pull/13/head\n";
+
+        assert_eq!(foreign(config, listed), [14]);
+    }
+
+    #[test]
+    fn a_branchs_pull_request_is_the_first_that_is_not_a_strangers() {
+        let remotes = GithubRemotes::from_config(
+            "[remote \"origin\"]\n\turl = https://github.com/team/app\n",
+        );
+
+        let pr = parse_pull_request(FROM_MAIN, "main", &remotes).expect("parse");
+
+        assert_eq!(pr.map(|pr| pr.number), Some(96));
+        let json = serde_json::to_value(
+            parse_workspace_pull_requests(FROM_MAIN, &remotes).expect("parse"),
+        )
+        .unwrap();
+        assert_eq!(json[0]["isForeign"], true);
+        assert!(json[3].get("isForeign").is_none());
+    }
+
+    #[test]
+    fn asks_gh_whose_fork_a_pull_request_comes_from() {
+        for fields in [WORKSPACE_PULL_REQUEST_FIELDS, SESSION_PULL_REQUEST_FIELDS] {
+            assert!(fields.contains("isCrossRepository"));
+            assert!(fields.contains("headRepositoryOwner"));
+        }
     }
 
     #[test]
@@ -666,7 +772,7 @@ mod tests {
             {"number":248,"title":"Release","url":"https://github.com/o/r/pull/248","state":"MERGED","isDraft":false,"headRefName":"release/0.13.1"},
             {"number":7,"title":"No head","url":"https://github.com/o/r/pull/7","state":"OPEN","isDraft":false}]"#;
 
-        let list = parse_workspace_pull_requests(listed).expect("parse");
+        let list = parse_workspace_pull_requests(listed, &GithubRemotes::default()).expect("parse");
 
         assert_eq!(
             list.len(),
@@ -686,7 +792,7 @@ mod tests {
         );
         assert_eq!(list[1].branch, "release/0.13.1");
         assert_eq!(list[1].state, "merged");
-        assert!(parse_workspace_pull_requests("{}").is_err());
+        assert!(parse_workspace_pull_requests("{}", &GithubRemotes::default()).is_err());
     }
 
     #[test]
@@ -721,7 +827,7 @@ mod tests {
               {"__typename":"StatusContext","state":"PENDING"},
               {"__typename":"StatusContext","state":"SUCCESS"}]}]"#;
 
-        let pr = parse_pull_request(listed, "feat/x")
+        let pr = parse_pull_request(listed, "feat/x", &GithubRemotes::default())
             .expect("parse")
             .expect("a pull request");
 
@@ -753,12 +859,15 @@ mod tests {
 
     #[test]
     fn has_no_pull_request_for_an_empty_list() {
-        assert_eq!(parse_pull_request("[]", "feat/x").expect("parse"), None);
+        assert_eq!(
+            parse_pull_request("[]", "feat/x", &GithubRemotes::default()).expect("parse"),
+            None
+        );
     }
 
     #[test]
     fn reports_an_answer_it_cannot_read() {
-        assert!(parse_pull_request("not json", "feat/x").is_err());
+        assert!(parse_pull_request("not json", "feat/x", &GithubRemotes::default()).is_err());
     }
 
     #[test]
@@ -768,7 +877,7 @@ mod tests {
               {"status":"COMPLETED","conclusion":"NEUTRAL"},
               {"status":"COMPLETED","conclusion":"CANCELLED"}]}]"#;
 
-        let pr = parse_pull_request(listed, "feat/x")
+        let pr = parse_pull_request(listed, "feat/x", &GithubRemotes::default())
             .expect("parse")
             .expect("a pull request");
 

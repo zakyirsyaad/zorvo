@@ -631,6 +631,26 @@ describe("DiffView with the start of the worktree", () => {
     expect(screen.getByRole("button", { name: `Diff target: ${START_LABEL}` })).toBeDefined();
   });
 
+  it("a_failed_read_says_so_and_can_be_tried_again", async () => {
+    let isGitBusy = true;
+    vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd) => {
+      if (cmd === "session_diff_targets") return Promise.resolve({ base: null, root: "/w", prefix: "" });
+      if (cmd === "session_diff_stats") return isGitBusy ? Promise.reject("index.lock exists") : Promise.resolve(THREE);
+      return Promise.resolve("");
+    });
+    await renderView();
+
+    expect(screen.queryByText("Reading the changes…")).toBeNull();
+    expect(screen.getByText("The changes could not be read.")).toBeDefined();
+
+    isGitBusy = false;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    });
+    expect(screen.queryByText("The changes could not be read.")).toBeNull();
+    expect(screen.getByText("src/app.ts")).toBeDefined();
+  });
+
   it("the_lost_notice_fires_once", async () => {
     mockSession({ base: { name: "main" }, since: "lost" });
     const view = render(

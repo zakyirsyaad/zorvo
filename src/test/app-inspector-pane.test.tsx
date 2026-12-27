@@ -10,7 +10,11 @@ vi.mock('../components/changes/ChangesPanel', () => ({
   ChangesPanel: ({ rootPath }: { rootPath: string }) => <div data-testid="panel-changes">{rootPath}</div>,
 }));
 vi.mock('../components/FilesPanel', () => ({
-  FilesPanel: ({ rootPath }: { rootPath: string }) => <div data-testid="panel-files">{rootPath}</div>,
+  FilesPanel: ({ rootPath, version }: { rootPath: string; version: number }) => (
+    <div data-testid="panel-files" data-version={version}>
+      {rootPath}
+    </div>
+  ),
 }));
 vi.mock('../components/terminal/TerminalDrawer', () => ({
   TerminalDrawer: ({ folderPath }: { folderPath: string }) => <div data-testid="panel-terminal">{folderPath}</div>,
@@ -187,5 +191,16 @@ describe('AppInspectorPane', () => {
     fireEvent.click(screen.getByRole('button', { name: /close inspector/i }));
     expect(inspector.close).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(buttonRef.current);
+  });
+
+  it('tells the files to read again when a turn ends in a folder outside git, which has no list of changes', () => {
+    const version = () => screen.getByTestId('panel-files').getAttribute('data-version');
+    const props = makeProps({ inspectorTab: 'files', isRepository: false });
+    const { rerender } = render(<AppInspectorPane {...props} turnsEnded={4} />);
+    const before = version();
+
+    rerender(<AppInspectorPane {...props} turnsEnded={5} />);
+
+    expect(version()).not.toBe(before);
   });
 });

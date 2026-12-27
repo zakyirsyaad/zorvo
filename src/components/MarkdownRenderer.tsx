@@ -15,6 +15,7 @@ import {
   requestTerminalFocus,
   requestTerminalRun,
 } from "../lib/terminal-run";
+import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { IconButton } from "./ui/IconButton";
 
 /** A link to a page, which Zorvo's browser can show. */
@@ -194,8 +195,8 @@ const COMPONENTS: Components = {
   h4: ({ children }) => <h4 className="text-sm font-semibold text-fg-secondary [overflow-wrap:anywhere]">{children}</h4>,
   p: ({ children }) => <p className="text-body leading-6 text-fg-secondary break-words [overflow-wrap:anywhere]">{children}</p>,
   ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5 text-body leading-6 text-fg-secondary [overflow-wrap:anywhere]">{children}</ul>,
-  ol: ({ children }) => (
-    <ol className="my-2 list-decimal space-y-1 pl-5 text-body leading-6 text-fg-secondary [overflow-wrap:anywhere]">{children}</ol>
+  ol: ({ children, start }) => (
+    <ol start={start} className="my-2 list-decimal space-y-1 pl-5 text-body leading-6 text-fg-secondary [overflow-wrap:anywhere]">{children}</ol>
   ),
   strong: ({ children }) => <strong className="font-semibold text-fg">{children}</strong>,
   blockquote: ({ children }) => (
@@ -262,7 +263,10 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content }: { co
   return (
     <div className="min-w-0 space-y-3 text-fg-secondary [overflow-wrap:anywhere]">
       {blocks.map((block, index) => (
-        <MarkdownBlock key={index} content={block} />
+        // A few thousand nested quote marks run the parser out of stack: such a block shows as written.
+        <ErrorBoundary key={index} resetKey={block} fallback={() => <p className="whitespace-pre-wrap">{block}</p>}>
+          <MarkdownBlock content={block} />
+        </ErrorBoundary>
       ))}
     </div>
   );

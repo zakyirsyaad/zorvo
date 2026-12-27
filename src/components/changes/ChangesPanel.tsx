@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronRight, Maximize2, RefreshCw, Undo2 } from "lucide-react";
 import { formatLineCount, type DiffTargets, type FileStat } from "../../lib/diff-stats";
-import { commitPathsOf, type ChangeKind, type FileChange } from "../../lib/git-changes";
+import { CHANGES_NOT_READ, NO_COMMIT, commitBlockedReason, commitPathsOf, stillChanged, type ChangeKind, type CommitDraft, type CommitEnd, type CommitState, type FileChange } from "../../lib/git-changes";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { FileDiff } from "./FileDiff";
@@ -20,9 +20,13 @@ export interface ChangesPanelProps {
   rootName: string;
   /** null while the first list is read. */
   changes: FileChange[] | null;
+  /** There is no list because the read failed; the notice that came with it says why. */
+  changesFailed?: boolean;
   /** Goes up with every list read; open diffs read again then. */
   version: number;
   onReload: () => void;
+  /** Where each folder's commit message, unticked files and running commit are kept while this panel is not on screen. */
+  drafts?: Map<string, CommitDraft>;
   /** The user's pull requests in this repository, newest first; none shown when null (gh missing, not on GitHub). */
   pullRequests?: PullRequestSummary[] | null;
   onOpenPullRequest?: (url: string) => void;
@@ -60,16 +64,11 @@ const KIND_LABEL: Record<ChangeKind, { letter: string; name: string; style: stri
   untracked: { letter: "U", name: "Untracked", style: "text-status-running" },
   deleted: { letter: "D", name: "Deleted", style: "text-danger" },
   renamed: { letter: "R", name: "Renamed", style: "text-fg-secondary" },
+  conflicted: { letter: "!", name: "Conflicted", style: "text-danger" },
 };
 
 /** How long Discard/Delete waits for its confirming second click. */
 const CONFIRM_DISCARD_MS = 4000;
-
-type CommitState =
-  | { status: "idle" }
-  | { status: "committing" }
-  | { status: "done"; hash: string }
-  | { status: "failed"; error: string };
 
 type DiscardNotice = { tone: "status" | "alert"; text: string };
 
@@ -94,7 +93,7 @@ function DiscardFileButton({
     return () => clearTimeout(timer);
   }, [isConfirming]);
 
-  if (change.path.endsWith("/")) return null;
+  if (commitBlockedReason(change)) return null;
 
   const isRemoval = change.kind === "untracked" || change.kind === "added";
   const idleLabel = isRemoval ? `Delete ${change.path}` : `Discard changes to ${change.path}`;
@@ -152,6 +151,8 @@ function ChangeCard({ change, stat, commentCount, isChecked, isOpen, isDiscardDi
   children?: ReactNode;
 }) {
   const kind = KIND_LABEL[change.kind];
+  const blockedReason = commitBlockedReason(change);
+  const reasonId = useId();
   const Chevron = isOpen ? ChevronDown : ChevronRight;
   return (
     <li className="min-w-0 overflow-hidden rounded-lg border border-border bg-surface-2">
@@ -159,10 +160,12 @@ function ChangeCard({ change, stat, commentCount, isChecked, isOpen, isDiscardDi
       <div className={`relative flex items-center gap-2 px-2.5 py-2 ${isOpen ? "border-b border-border" : ""}`}>
         <input
           type="checkbox"
-          checked={isChecked}
+          checked={isChecked && !blockedReason}
+          disabled={blockedReason !== null}
           onChange={(e) => onCheck(e.target.checked)}
           aria-label={`Include ${change.path} in the commit`}
-          className="relative z-10 size-3.5 shrink-0 accent-primary focus-ring"
+          aria-describedby={blockedReason ? reasonId : undefined}
+          className="relative z-10 size-3.5 shrink-0 accent-primary focus-ring disabled:cursor-not-allowed disabled:opacity-40"
         />
         <button
           type="button"
@@ -186,6 +189,11 @@ function ChangeCard({ change, stat, commentCount, isChecked, isOpen, isDiscardDi
         <DiscardFileButton change={change} disabled={isDiscardDisabled} onDiscard={onDiscard} />
         <Chevron size={12} aria-hidden="true" className="shrink-0 text-fg-muted" />
       </div>
+      {blockedReason && (
+        <p id={reasonId} className={`px-2.5 text-caption text-fg-muted ${isOpen ? "border-b border-border py-2" : "pb-2"}`}>
+          {blockedReason}
+        </p>
+      )}
       {/* A long line scrolls here, never widening the inspector. */}
       {isOpen && <div className="overflow-x-auto">{children}</div>}
     </li>
@@ -200,8 +208,10 @@ export function ChangesPanel({
   rootPath,
   rootName,
   changes,
+  changesFailed = false,
   version,
   onReload,
+  drafts,
   pullRequests,
   onOpenPullRequest,
   githubProblem,
@@ -216,15 +226,41 @@ export function ChangesPanel({
   statsFailed = false,
 }: ChangesPanelProps) {
   // Files left out of the commit; any new change is included by default.
-  const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
+  const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => drafts?.get(rootPath)?.excluded ?? new Set());
   const [fileFilter, setFileFilter] = useState("");
   const [openPath, setOpenPath] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
-  const [commit, setCommit] = useState<CommitState>({ status: "idle" });
+  const [message, setMessage] = useState(() => drafts?.get(rootPath)?.message ?? "");
+  const [commit, setCommit] = useState<CommitState>(() => drafts?.get(rootPath)?.commit ?? NO_COMMIT);
+  const [lastChanges, setLastChanges] = useState<FileChange[] | null>(null);
+  if (lastChanges !== changes) {
+    setLastChanges(changes);
+    // A commit hook can put the files it leaves out aside for a moment: a list read meanwhile does not count.
+    if (commit.status !== "committing") setExcluded(stillChanged(excluded, changes));
+  }
+  useEffect(() => {
+    // How a commit ended is said once: a panel opened later starts without it.
+    drafts?.set(rootPath, { message, excluded, commit: commit.status === "committing" ? commit : NO_COMMIT });
+  }, [drafts, rootPath, message, excluded, commit]);
+  // A commit can outlive the panel that began it, so the panel on screen when it ends says how it went.
+  useEffect(() => {
+    if (commit.status !== "committing") return;
+    let isGone = false;
+    void commit.ended.then((end) => {
+      if (isGone) return;
+      setCommit(end);
+      if (end.status !== "done") return;
+      setMessage("");
+      setOpenPath(null);
+    });
+    return () => {
+      isGone = true;
+    };
+  }, [commit]);
   const [discardingPath, setDiscardingPath] = useState<string | null>(null);
   const [discardNotice, setDiscardNotice] = useState<DiscardNotice | null>(null);
 
   const messageId = useId();
+  const hiddenNoteId = useId();
   const statOf = useMemo(() => new Map((stats ?? []).map((stat) => [stat.path, stat])), [stats]);
   const panel = useRef<HTMLElement>(null);
   const focusPanel = () => panel.current?.focus({ preventScroll: true });
@@ -242,7 +278,14 @@ export function ChangesPanel({
   // Another target's comments belong to the full review, which can show that target.
   const onHead = useMemo(() => checked.filter(({ comment }) => comment.target === TARGET), [checked]);
   const list = changes ?? [];
-  const chosen = list.filter((change) => !excluded.has(change.path));
+  const isChosen = (change: FileChange) => !excluded.has(change.path) && commitBlockedReason(change) === null;
+  const chosen = list.filter(isChosen);
+  const query = fileFilter.trim().toLowerCase();
+  const shown = list.filter((change) => change.path.toLowerCase().includes(query));
+  const shownCommittable = shown.filter((change) => commitBlockedReason(change) === null);
+  const shownChosenCount = shownCommittable.filter(isChosen).length;
+  const isEveryShownChosen = shownCommittable.length > 0 && shownChosenCount === shownCommittable.length;
+  const hiddenChosenCount = chosen.length - shownChosenCount;
   const isBusy = commit.status === "committing" || discardingPath !== null;
   const canCommit = chosen.length > 0 && message.trim() !== "" && !isBusy;
 
@@ -254,23 +297,35 @@ export function ChangesPanel({
       return next;
     });
 
-  const handleCommit = async () => {
+  /** Ticks or unticks the files the filter shows; the ones it hides stay as they are. */
+  const setShownIncluded = (isIncluded: boolean) =>
+    setExcluded((prev) => {
+      const next = new Set(prev);
+      for (const { path } of shownCommittable) {
+        if (isIncluded) next.delete(path);
+        else next.add(path);
+      }
+      return next;
+    });
+
+  const handleCommit = () => {
     if (!canCommit) return;
     setDiscardNotice(null);
-    setCommit({ status: "committing" });
-    try {
-      const hash = await invoke<string>("commit_session_changes", {
-        path: rootPath,
-        files: commitPathsOf(chosen),
-        message: message.trim(),
-      });
-      setCommit({ status: "done", hash });
-      setMessage("");
-      setOpenPath(null);
-    } catch (error) {
-      setCommit({ status: "failed", error: String(error) });
-    }
-    onReload();
+    const ended = invoke<string>("commit_session_changes", {
+      path: rootPath,
+      files: commitPathsOf(chosen),
+      message: message.trim(),
+    }).then(
+      (hash): CommitEnd => ({ status: "done", hash }),
+      (error): CommitEnd => ({ status: "failed", error: String(error) }),
+    );
+    setCommit({ status: "committing", ended });
+    void ended.then((end) => {
+      // Kept for the next panel when none is on screen; one that is writes over it.
+      const draft = drafts?.get(rootPath);
+      if (draft) drafts?.set(rootPath, { ...draft, message: end.status === "done" ? "" : draft.message, commit: end });
+      onReload();
+    });
   };
 
   const handleDiscard = async (change: FileChange) => {
@@ -328,11 +383,18 @@ export function ChangesPanel({
         <div className="flex items-center gap-2">
           <p className={changes !== null && list.length > 0 ? "font-semibold text-fg" : "text-fg-subtle"}>
             {changes === null
-              ? "Reading the changes…"
+              ? changesFailed
+                ? CHANGES_NOT_READ
+                : "Reading the changes…"
               : list.length === 0
                 ? "No uncommitted changes."
                 : `${list.length} ${list.length === 1 ? "file" : "files"} changed`}
           </p>
+          {changes === null && changesFailed && (
+            <Button size="row" onClick={onReload}>
+              Try again
+            </Button>
+          )}
           {diffStats && <LineCounts added={diffStats.added} removed={diffStats.removed} />}
           <span className="flex-1" />
           {diffStats && (diffStats.added > 0 || diffStats.removed > 0) && onOpenDiff && (
@@ -350,20 +412,19 @@ export function ChangesPanel({
             <RefreshCw size={14} />
           </IconButton>
         </div>
-        {list.length > 1 && (
+        {(list.length > 1 || fileFilter !== "") && (
           <div className="flex items-center justify-between gap-2">
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-caption text-fg-muted hover:text-fg">
               <input
                 type="checkbox"
-                checked={chosen.length === list.length}
-                onChange={() =>
-                  setExcluded(chosen.length === list.length ? new Set(list.map((c) => c.path)) : new Set())
-                }
+                checked={isEveryShownChosen}
+                disabled={shownCommittable.length === 0}
+                onChange={() => setShownIncluded(!isEveryShownChosen)}
                 className="focus-ring accent-fg"
               />
-              <span>{chosen.length === list.length ? "Deselect all" : "Select all"}</span>
+              <span>{isEveryShownChosen ? "Deselect all" : "Select all"}</span>
             </label>
-            {list.length > 3 && (
+            {(list.length > 3 || fileFilter !== "") && (
               <input
                 type="search"
                 value={fileFilter}
@@ -382,9 +443,7 @@ export function ChangesPanel({
           </div>
         )}
         <ul aria-label={`Changes in ${rootName}`} className="flex flex-col gap-2.5">
-          {list
-            .filter((change) => !fileFilter.trim() || change.path.toLowerCase().includes(fileFilter.trim().toLowerCase()))
-            .map((change) => {
+          {shown.map((change) => {
             const fileReview = fileReviewFor(change.path);
             return (
             <ChangeCard
@@ -442,17 +501,23 @@ export function ChangesPanel({
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && canCommit) {
                 e.preventDefault();
-                void handleCommit();
+                handleCommit();
               }
             }}
             rows={2}
             placeholder="Commit message"
             className="w-full resize-none rounded-lg border border-border-strong bg-ground px-2.5 py-2 text-ui text-fg placeholder-fg-subtle focus-ring"
           />
+          {hiddenChosenCount > 0 && (
+            <p id={hiddenNoteId} className="text-caption text-fg-muted">
+              {`Includes ${hiddenChosenCount} ${hiddenChosenCount === 1 ? "file" : "files"} hidden by the filter.`}
+            </p>
+          )}
           <Button
             variant="primary"
-            onClick={() => void handleCommit()}
+            onClick={handleCommit}
             disabled={!canCommit}
+            aria-describedby={hiddenChosenCount > 0 ? hiddenNoteId : undefined}
             className="w-full"
           >
             {commit.status === "committing"

@@ -332,6 +332,45 @@ describe("useAcpEngine when a turn fails", () => {
     expect(engine.userMessages()).toHaveLength(1);
     expect(engine.userMessages()[0]?.content).toBe("fix the parser");
   });
+
+  it("sends the message to a reopened agent on the model the user picked", async () => {
+    const model = {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: "fast",
+      options: [
+        { value: "fast", name: "Fast" },
+        { value: "smart", name: "Smart" },
+      ],
+    };
+    const original = tauriInternals().invoke.bind(tauriInternals());
+    const spy = vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd, args) => {
+      if (cmd === "acp_start_session" || cmd === "acp_reopen_session") {
+        return Promise.resolve({ acpSessionId: "acp-1", agentCapabilities: { loadSession: true }, configOptions: [model] });
+      }
+      if (cmd === "acp_set_config_option") return Promise.resolve([{ ...model, currentValue: String(args?.value) }]);
+      return original(cmd, args);
+    });
+    const engine = renderEngine();
+    await act(async () => {
+      await engine.result.current.start(SESSION, { text: "fix the parser" }, { config: { model: "smart" } });
+    });
+    await emit({ kind: "turn-end", error: NETWORK_ERROR });
+    await emit({ kind: "exit", code: 1 });
+    engine.refresh();
+    spy.mockClear();
+
+    await act(async () => {
+      await engine.result.current.retryFailedTurn("s-1");
+    });
+
+    await waitFor(() => expect(promptsSent(spy)).toHaveLength(1));
+    expect(spy.mock.calls.filter(([cmd]) => cmd === "acp_set_config_option").map(([, args]) => args)).toEqual([
+      { sessionId: "s-1", configId: "model", value: "smart" },
+    ]);
+  });
 });
 
 describe("useAcpEngine reports how every turn ended", () => {

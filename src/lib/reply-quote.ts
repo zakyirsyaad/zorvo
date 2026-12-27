@@ -14,6 +14,13 @@ function trimmed(text: string, isCode: boolean): string {
   return isCode ? kept : kept.trim();
 }
 
+/** Code between fences one backtick longer than any run of them in it, so nothing in it ends the block. */
+function fenced(code: string): string[] {
+  const longestRun = Math.max(0, ...(code.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(Math.max(3, longestRun + 1));
+  return [fence, ...code.split('\n'), fence];
+}
+
 /**
  * The selected text as a markdown quote, with a blank line after it to write on.
  * It is what the chat shows, not the reply's markdown: list marks and link targets are not in it.
@@ -22,7 +29,7 @@ export function replyQuote(text: string, isCode: boolean): string {
   const body = trimmed(text, isCode);
   if (body === '') return '';
   const cut = body.length > MAX_QUOTE_CHARS ? `${body.slice(0, MAX_QUOTE_CHARS)}…` : body;
-  const lines = isCode ? ['```', ...cut.split('\n'), '```'] : cut.split('\n');
+  const lines = isCode ? fenced(cut) : cut.split('\n');
   return `${lines.map((line) => (line === '' ? '>' : `> ${line}`)).join('\n')}\n\n`;
 }
 

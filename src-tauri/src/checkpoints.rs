@@ -3,7 +3,7 @@
 //! untouched; restoring one touches only the files the caller names (the files the agent
 //! reported changing), and changes the real index only for a file it deletes that HEAD lacks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -11,10 +11,12 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::changes::{is_inside, remove_worktree_file, run_git, toplevel_of};
 use crate::files::ensure_known_workspace;
+use crate::git_command::{change_git, literal, snapshot_command};
 use crate::git_info::git_binary;
 use crate::store::AppStore;
 
@@ -67,13 +69,10 @@ fn git_with_index(
     args: &[&str],
     deadline: Instant,
 ) -> Result<String, String> {
-    let mut command = crate::spawn::command(git);
+    // The index is Zorvo's own, so writing it is no change the user's hooks should hear of.
+    let mut command = snapshot_command(git, dir, args);
     command
-        .arg("--literal-pathspecs")
-        .arg("-C")
-        .arg(dir)
         .env("GIT_INDEX_FILE", index)
-        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -253,45 +252,37 @@ fn parse_raw(diff: &str) -> Vec<RawChange<'_>> {
     changes
 }
 
-/// Restores the files `paths` names (relative to `dir`, or absolute inside the repository) to
-/// their content in `tree_sha`: a file the checkpoint lacks is deleted, any other is rewritten.
-/// Gitignored files, nested repositories and untracked files over the snapshot's limits are left
-/// alone. Every path is tried; when some fail, the error names them after the others are done.
-/// Returns how many files were deleted or rewritten.
-pub fn restore_checkpoint(
+/// A file the agent reported changing since the checkpoint, as its first change to it was.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportedFile {
+    pub path: String,
+    /// The checkpoint taken before the turn that first changed it, when there is one.
+    pub first_checkpoint: Option<String>,
+    /// False when the agent's first change was to a file that was already there.
+    pub is_new_file: Option<bool>,
+    /// Where the agent moved it from, when that file may be the user's.
+    pub moved_from: Option<String>,
+}
+
+/// What a restore did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Restored {
+    /// How many files were deleted or rewritten.
+    pub changed: usize,
+    /// Files the checkpoint lacks that were not deleted, since they may be the user's.
+    pub kept: Vec<String>,
+}
+
+/// The paths among `wanted` that differ between two trees, as `diff-tree` lists them; nested
+/// repositories are left out.
+fn changed_between(
     git: &Path,
-    dir: &Path,
-    tree_sha: &str,
-    paths: &[String],
-) -> Result<usize, String> {
-    if !is_valid_tree_sha(tree_sha) {
-        return Err("Invalid checkpoint identifier".to_string());
-    }
-    if paths.len() > MAX_RESTORE_PATHS {
-        return Err(format!("A restore takes at most {MAX_RESTORE_PATHS} files"));
-    }
-    let toplevel = toplevel_of(git, dir)?;
-    let kind = run_git(git, &toplevel, &["cat-file", "-t", tree_sha])
-        .map_err(|_| "That checkpoint is no longer available in this repository".to_string())?;
-    if kind.trim() != "tree" {
-        return Err("That checkpoint is no longer available in this repository".to_string());
-    }
-    let wanted: BTreeSet<String> = paths
-        .iter()
-        .filter_map(|path| repo_path(&toplevel, dir, path))
-        .collect();
-    if wanted.is_empty() {
-        return Ok(0);
-    }
-
-    let current_tree = snapshot_tree(git, &toplevel, RESTORE_BUDGET)?;
-    if current_tree == tree_sha {
-        return Ok(0);
-    }
-
-    let wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
-    let mut to_remove: Vec<String> = Vec::new();
-    let mut to_restore: Vec<String> = Vec::new();
+    toplevel: &Path,
+    (from, to): (&str, &str),
+    wanted: &[&str],
+) -> Result<Vec<(char, String)>, String> {
+    let mut changes = Vec::new();
     for chunk in wanted.chunks(PATH_CHUNK_SIZE) {
         let mut args = vec![
             "diff-tree",
@@ -299,28 +290,194 @@ pub fn restore_checkpoint(
             "--no-renames",
             "--raw",
             "-z",
-            tree_sha,
-            &current_tree,
+            from,
+            to,
             "--",
         ];
         args.extend_from_slice(chunk);
-        let diff = run_git(git, &toplevel, &args)?;
-        for change in parse_raw(&diff) {
-            if change.is_gitlink || !is_inside(change.path) {
-                continue;
-            }
-            if change.status.starts_with('A') {
-                to_remove.push(change.path.to_string());
-            } else {
-                to_restore.push(change.path.to_string());
-            }
+        let diff = run_git(git, toplevel, &args)?;
+        changes.extend(
+            parse_raw(&diff)
+                .into_iter()
+                .filter(|change| !change.is_gitlink && is_inside(change.path))
+                .map(|change| {
+                    let status = change.status.chars().next().unwrap_or('M');
+                    (status, change.path.to_string())
+                }),
+        );
+    }
+    Ok(changes)
+}
+
+fn is_tree(git: &Path, toplevel: &Path, sha: &str) -> bool {
+    is_valid_tree_sha(sha)
+        && run_git(git, toplevel, &["cat-file", "-t", sha]).is_ok_and(|kind| kind.trim() == "tree")
+}
+
+fn has_file(git: &Path, toplevel: &Path, tree: &str, path: &str) -> bool {
+    run_git(
+        git,
+        toplevel,
+        &["cat-file", "-e", &format!("{tree}:{path}")],
+    )
+    .is_ok()
+}
+
+/// What a restore does with each file. One the checkpoint lacks can still be the user's: they made
+/// it after that checkpoint, or it was too large for one.
+#[derive(Default)]
+struct RestorePlan {
+    /// The agent made them.
+    remove: Vec<String>,
+    /// Written back from the checkpoint each is filed under.
+    restore: BTreeMap<String, Vec<String>>,
+    /// Nothing says whose they are.
+    keep: Vec<String>,
+}
+
+/// Plans a restore to `tree_sha` from `current_tree`. A file that checkpoint has goes back to it.
+/// One it lacks is judged by the checkpoint taken before the turn that first changed it.
+fn plan_restore(
+    git: &Path,
+    toplevel: &Path,
+    (tree_sha, current_tree): (&str, &str),
+    reports: &BTreeMap<String, &ReportedFile>,
+    dir: &Path,
+) -> Result<RestorePlan, String> {
+    let mut plan = RestorePlan::default();
+    let reported: Vec<&str> = reports.keys().map(String::as_str).collect();
+    let mut in_checkpoint: BTreeSet<String> = BTreeSet::new();
+    let mut missing: BTreeSet<String> = BTreeSet::new();
+    for (status, path) in changed_between(git, toplevel, (tree_sha, current_tree), &reported)? {
+        if status == 'A' {
+            missing.insert(path);
+        } else {
+            in_checkpoint.insert(path);
         }
     }
 
+    let mut by_checkpoint: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (path, report) in reports {
+        if let Some(before) = report.first_checkpoint.as_deref() {
+            by_checkpoint.entry(before).or_default().push(path);
+        }
+    }
+    for (before, paths) in by_checkpoint {
+        if before != tree_sha && !is_tree(git, toplevel, before) {
+            continue;
+        }
+        for (status, path) in changed_between(git, toplevel, (before, current_tree), &paths)? {
+            let is_gone = status == 'D' && !in_checkpoint.contains(&path);
+            if is_gone || (status != 'A' && missing.contains(&path)) {
+                missing.remove(&path);
+                plan.restore
+                    .entry(before.to_string())
+                    .or_default()
+                    .push(path);
+                continue;
+            }
+            // A file with no report of its own is in a folder the agent named, which says nothing
+            // about it. An agent that says a file was already there is believed over a checkpoint,
+            // which leaves large files out.
+            let was_made = reports
+                .get(&path)
+                .is_some_and(|report| report.is_new_file != Some(false));
+            // A moved file is the only copy when the checkpoint has none at its old path.
+            let has_source = reports
+                .get(&path)
+                .and_then(|report| report.moved_from.as_deref())
+                .is_none_or(|from| {
+                    repo_path(toplevel, dir, from)
+                        .is_some_and(|from| has_file(git, toplevel, before, &from))
+                });
+            if status == 'A' && was_made && has_source && missing.remove(&path) {
+                plan.remove.push(path);
+            }
+        }
+    }
+    if !in_checkpoint.is_empty() {
+        plan.restore
+            .entry(tree_sha.to_string())
+            .or_default()
+            .extend(in_checkpoint);
+    }
+    plan.keep.extend(missing);
+    Ok(plan)
+}
+
+/// Writes `paths` as `tree` has them and returns how many were written; the rest go to `failed`.
+fn check_out(
+    git: &Path,
+    toplevel: &Path,
+    tree: &str,
+    paths: &[String],
+    failed: &mut Vec<String>,
+) -> Result<usize, String> {
+    let index = TempIndex::new();
+    let deadline = Instant::now() + RESTORE_BUDGET;
+    git_with_index(git, toplevel, &index.0, &["read-tree", tree], deadline)?;
+    let mut done = 0;
+    for chunk in paths.chunks(PATH_CHUNK_SIZE) {
+        let mut args = vec!["checkout-index", "-f", "--"];
+        args.extend(chunk.iter().map(String::as_str));
+        if git_with_index(git, toplevel, &index.0, &args, deadline).is_ok() {
+            done += chunk.len();
+            continue;
+        }
+        // One file failed: try each, so the rest are still restored.
+        for path in chunk {
+            let args = ["checkout-index", "-f", "--", path.as_str()];
+            match git_with_index(git, toplevel, &index.0, &args, deadline) {
+                Ok(_) => done += 1,
+                Err(_) => failed.push(path.clone()),
+            }
+        }
+    }
+    Ok(done)
+}
+
+/// Restores the files `files` names (relative to `dir`, or absolute inside the repository) to
+/// their content in `tree_sha`. A file it lacks is deleted when the agent made it, goes back to
+/// what it was before the agent first changed it when the user did, and is kept and named when
+/// nothing says which (`plan_restore`). Gitignored files, nested repositories and untracked files
+/// over the snapshot's limits are left alone. Every path is tried; when some fail, the error names
+/// them after the others are done.
+pub fn restore_checkpoint(
+    git: &Path,
+    dir: &Path,
+    tree_sha: &str,
+    files: &[ReportedFile],
+) -> Result<Restored, String> {
+    if !is_valid_tree_sha(tree_sha) {
+        return Err("Invalid checkpoint identifier".to_string());
+    }
+    if files.len() > MAX_RESTORE_PATHS {
+        return Err(format!("A restore takes at most {MAX_RESTORE_PATHS} files"));
+    }
+    let toplevel = toplevel_of(git, dir)?;
+    if !is_tree(git, &toplevel, tree_sha) {
+        return Err("That checkpoint is no longer available in this repository".to_string());
+    }
+    // The first report of a file counts, however later ones write its path.
+    let mut reports: BTreeMap<String, &ReportedFile> = BTreeMap::new();
+    for file in files {
+        if let Some(path) = repo_path(&toplevel, dir, &file.path) {
+            reports.entry(path).or_insert(file);
+        }
+    }
+    if reports.is_empty() {
+        return Ok(Restored {
+            changed: 0,
+            kept: Vec::new(),
+        });
+    }
+    // Even a folder that equals the checkpoint can miss a file the user made after it.
+    let current_tree = snapshot_tree(git, &toplevel, RESTORE_BUDGET)?;
+    let plan = plan_restore(git, &toplevel, (tree_sha, &current_tree), &reports, dir)?;
     let mut failed: Vec<String> = Vec::new();
     let mut done = 0usize;
     let mut removed: Vec<&str> = Vec::new();
-    for path in &to_remove {
+    for path in &plan.remove {
         match remove_worktree_file(&toplevel, path) {
             Ok(()) => {
                 done += 1;
@@ -329,33 +486,8 @@ pub fn restore_checkpoint(
             Err(_) => failed.push(path.clone()),
         }
     }
-
-    if !to_restore.is_empty() {
-        let restore_idx = TempIndex::new();
-        let deadline = Instant::now() + RESTORE_BUDGET;
-        git_with_index(
-            git,
-            &toplevel,
-            &restore_idx.0,
-            &["read-tree", tree_sha],
-            deadline,
-        )?;
-        for chunk in to_restore.chunks(PATH_CHUNK_SIZE) {
-            let mut args = vec!["checkout-index", "-f", "--"];
-            args.extend(chunk.iter().map(String::as_str));
-            if git_with_index(git, &toplevel, &restore_idx.0, &args, deadline).is_ok() {
-                done += chunk.len();
-                continue;
-            }
-            // One file failed: try each, so the rest are still restored.
-            for path in chunk {
-                let args = ["checkout-index", "-f", "--", path.as_str()];
-                match git_with_index(git, &toplevel, &restore_idx.0, &args, deadline) {
-                    Ok(_) => done += 1,
-                    Err(_) => failed.push(path.clone()),
-                }
-            }
-        }
+    for (tree, paths) in &plan.restore {
+        done += check_out(git, &toplevel, tree, paths, &mut failed)?;
     }
 
     // A deleted file the user's index still stages as new (an agent's `git add`) is unstaged; a
@@ -363,21 +495,23 @@ pub fn restore_checkpoint(
     unstage_new_files(git, &toplevel, &removed);
 
     if failed.is_empty() {
-        Ok(done)
-    } else {
-        let named: Vec<&str> = failed.iter().take(5).map(String::as_str).collect();
-        let more = failed.len().saturating_sub(named.len());
-        Err(format!(
-            "Restored {done} {}; could not restore {}{}",
-            if done == 1 { "file" } else { "files" },
-            named.join(", "),
-            if more > 0 {
-                format!(" and {more} more")
-            } else {
-                String::new()
-            }
-        ))
+        return Ok(Restored {
+            changed: done,
+            kept: plan.keep,
+        });
     }
+    let named: Vec<&str> = failed.iter().take(5).map(String::as_str).collect();
+    let more = failed.len().saturating_sub(named.len());
+    Err(format!(
+        "Restored {done} {}; could not restore {}{}",
+        if done == 1 { "file" } else { "files" },
+        named.join(", "),
+        if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        }
+    ))
 }
 
 /// Unstages those of `removed` that HEAD does not have, from the user's real index.
@@ -410,9 +544,10 @@ fn unstage_new_files(git: &Path, toplevel: &Path, removed: &[&str]) {
         if new_files.is_empty() {
             continue;
         }
+        let new_files: Vec<String> = new_files.into_iter().map(literal).collect();
         let mut args = vec!["rm", "--cached", "-q", "--ignore-unmatch", "--"];
-        args.extend_from_slice(&new_files);
-        let _ = run_git(git, toplevel, &args);
+        args.extend(new_files.iter().map(String::as_str));
+        let _ = change_git(git, toplevel, &args);
     }
 }
 
@@ -427,14 +562,14 @@ pub fn create_turn_checkpoint(
 }
 
 /// Restores the files the agent reported changing to a captured turn checkpoint, returning how
-/// many files changed.
+/// many files changed and which were kept because they may be the user's.
 #[tauri::command(async)]
 pub fn restore_turn_checkpoint(
     store: State<'_, AppStore>,
     path: String,
     checkpoint: String,
-    files: Vec<String>,
-) -> Result<usize, String> {
+    files: Vec<ReportedFile>,
+) -> Result<Restored, String> {
     ensure_known_workspace(&path, |p| store.is_known_workspace(p))?;
     restore_checkpoint(&git_binary(), Path::new(&path), &checkpoint, &files)
 }

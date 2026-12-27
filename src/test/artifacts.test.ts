@@ -16,7 +16,7 @@ import {
   type ShownArtifact,
 } from "../lib/artifacts";
 import { normalizeTranscript } from "../lib/persistence";
-import type { Artifact, Session } from "../types";
+import type { Artifact, ArtifactComment, Session } from "../types";
 
 const ID = "a-0123456789abcdef";
 
@@ -153,6 +153,14 @@ describe("galleryRows", () => {
     expect(rows.map((row) => rowTitle(row))).toEqual(["Report", "Checkout"]);
     expect(rows[1]).toMatchObject({ kind: "canvas", canvas, at: 150, sessionName: "One" });
     expect(filterGallery(rows, "check").map((row) => rowTitle(row))).toEqual(["Checkout"]);
+  });
+
+  it("counts the comments on each canvas, which go with it", () => {
+    const canvas = { key: "c-0123456789abcdef", folder: "/work/x", relative: "x", title: "Checkout", shownAt: 1, artboards: 1 };
+    const comment = (id: string, artifactId: string): ArtifactComment => ({ id, artifactId, version: 0, anchor: { kind: "artboard" }, body: "b", createdAt: 1 });
+    const session = sessionOf({ artifactComments: [comment("ac-1", canvas.key), comment("ac-2", canvas.key), comment("ac-3", ID)] });
+
+    expect(galleryRows([session], new Map(), names, new Map([["s-1", [canvas]]]))[0]).toMatchObject({ kind: "canvas", commentCount: 2 });
   });
 
   it("gives no row for a session that is not listed", () => {

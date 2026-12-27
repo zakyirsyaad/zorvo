@@ -657,6 +657,35 @@ describe("ACP sessions in the app", () => {
     expect(callsTo(spy, "acp_stop_session").map(([, a]) => a)).toEqual([{ sessionId }, { sessionId }]);
     expect(callsTo(spy, "acp_prompt")).toHaveLength(0);
     expect(callsTo(spy, "acp_set_mode")).toHaveLength(0);
+    // The agent never got the message: it is the user's again.
+    expect((screen.getByRole("textbox", { name: "Prompt" }) as HTMLTextAreaElement).value).toBe("explain the parser");
+  });
+
+  it("hands the message back when the backend says the session was stopped while it opened", async () => {
+    const spy = await renderWithQwen();
+    const original = realInvoke;
+    let refuseStart: () => void = () => {};
+    spy.mockImplementation((cmd, args) =>
+      cmd === "acp_start_session"
+        ? new Promise((_resolve, reject) => {
+            refuseStart = () => reject("The session was stopped while it opened.");
+          })
+        : original(cmd, args)
+    );
+    await send("explain the parser");
+    const box = () => screen.getByRole("textbox", { name: "Prompt" }) as HTMLTextAreaElement;
+    expect(box().value).toBe("");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop agent" }));
+    });
+    await act(async () => {
+      refuseStart();
+    });
+
+    await waitFor(() => expect(box().value).toBe("explain the parser"));
+    expect(callsTo(spy, "acp_prompt")).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("does not send another prompt while the agent is still working", async () => {

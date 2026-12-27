@@ -372,6 +372,94 @@ describe("delegating from the app", () => {
     expect(String(report?.[1]?.text)).toContain("Reports from your workers");
   });
 
+  it("a worker is not closed while an agent it started in the background works", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      seedSourceSession();
+      const spy = await renderApp();
+      const fakeBackend = spy.getMockImplementation();
+      spy.mockImplementation(async (cmd, args) => {
+        const answer = await fakeBackend?.(cmd, args);
+        // An agent that can reopen its sessions: any other is never closed.
+        return cmd === "acp_start_session" ? { ...(answer as object), agentCapabilities: { loadSession: true } } : answer;
+      });
+      await screen.findByText("Refactor the parser");
+      const sessionId = await delegateToCodex(spy);
+      await waitFor(() => expect(callsTo(spy, "acp_prompt")).toHaveLength(1));
+      const childUpdate = (status: string) =>
+        acpEvent({
+          sessionId,
+          kind: "child-update",
+          childUpdate: { childSessionId: "child-1", title: "Read the tests", type: "status", status },
+        });
+      await childUpdate("running");
+      await acpEvent({ sessionId, kind: "turn-end", stopReason: "end_turn" });
+      const stops = () => callsTo(spy, "acp_stop_session").filter(([, args]) => args?.sessionId === sessionId);
+
+      await act(async () => {
+        vi.advanceTimersByTime(10 * 60_000);
+      });
+      expect(stops()).toHaveLength(0);
+
+      await childUpdate("completed");
+      await act(async () => {
+        vi.advanceTimersByTime(110_000);
+      });
+      expect(stops()).toHaveLength(0);
+      await act(async () => {
+        vi.advanceTimersByTime(15_000);
+      });
+      expect(stops()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Cmd+N behind the dialog does nothing, and a refused task stays in it with the reason", async () => {
+    seedSourceSession();
+    realInvoke = tauriInternals().invoke;
+    let isDiskFull = true;
+    const spy = vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd, args) => {
+      if (cmd === "get_agent_profiles") return Promise.resolve(agentProfiles());
+      if (cmd === "write_fork_handoff" && isDiskFull) return Promise.reject("The disk is full.");
+      return realInvoke(cmd, args);
+    });
+    await act(async () => {
+      render(<App />);
+    });
+    await screen.findByText("Refactor the parser");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: /Delegate to another agent/ }));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Delegate to another agent" });
+    const task = within(dialog).getByRole("textbox", { name: "Task" });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("radio", { name: /Codex/ }));
+      fireEvent.change(task, { target: { value: "Implement step 2" } });
+    });
+
+    await act(async () => {
+      fireEvent.keyDown(task, { key: "n", metaKey: true });
+    });
+    expect(screen.getByText("Refactor the parser")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delegate" }));
+    });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Could not delegate. The disk is full.");
+    expect(task).toHaveValue("Implement step 2");
+
+    isDiskFull = false;
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delegate" }));
+    });
+    await waitFor(() => expect(callsTo(spy, "acp_start_session")).toHaveLength(1));
+    expect(screen.queryByRole("dialog", { name: "Delegate to another agent" })).toBeNull();
+  });
+
   it("a config-mode agent starts in its safe mode when the dialog's mode is untouched", async () => {
     seedSourceSession();
     fakeStore().state.agentOptions = { "claude-acp": structuredClone(CLAUDE_CONFIG_OPTIONS) };
@@ -559,6 +647,43 @@ describe("delegating from the app", () => {
     expect(callsTo(spy, "acp_start_session")).toHaveLength(1);
   });
 
+  it.each([
+    ["its agent cannot start", "Process exited", "The agent did not take the task, so none of it was done."],
+    ["its agent asks for a sign-in", `ACP_AUTH_REQUIRED:${JSON.stringify([])}`, "The agent needs a sign-in, so it has not started."],
+  ])("tells the agent that started a worker when %s", async (_when, refusal, words) => {
+    seedSourceSession();
+    const spy = await renderApp();
+    const fakeBackend = spy.getMockImplementation();
+    spy.mockImplementation((cmd, args) =>
+      cmd === "acp_start_session" ? Promise.reject(refusal) : (fakeBackend?.(cmd, args) ?? Promise.resolve()),
+    );
+    await screen.findByText("Refactor the parser");
+    await type("then have Codex review it");
+    await act(async () => {
+      fireEvent.keyDown(prompt(), { key: "Enter" });
+    });
+    await waitFor(() => expect(callsTo(spy, "acp_prompt")).toHaveLength(1));
+    await act(async () => {
+      listeners.get("agent-tool-call")?.({
+        payload: { callId: "c-1", sessionId: "s-a", tool: "start_worker", args: { agent: "Codex", task: "Review the parser split." } },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Allow for this session" }));
+    });
+    await waitFor(() => expect(callsTo(spy, "agent_tool_respond")).toHaveLength(1));
+
+    // The agent was told to end its turn and wait for the result.
+    await acpEvent({ sessionId: "s-a", kind: "turn-end", stopReason: "end_turn" });
+
+    await waitFor(() => expect(callsTo(spy, "acp_prompt")).toHaveLength(2));
+    const [, report] = callsTo(spy, "acp_prompt")[1];
+    expect(report?.sessionId).toBe("s-a");
+    expect(String(report?.text)).toContain("Reports from your workers");
+    expect(String(report?.text)).toContain(words);
+  });
+
   it("an agent's start_session call opens a session in the sidebar without leaving the current one", async () => {
     seedSourceSession();
     const spy = await renderApp();
@@ -600,6 +725,53 @@ describe("delegating from the app", () => {
     const sidebar = within(screen.getByRole("complementary"));
     expect(await sidebar.findByText("Parser port")).toBeDefined();
     expect(screen.getByText("Refactor the parser")).toBeDefined();
+  });
+
+  it("a permission request of a session in the background can still be answered once its row is clicked", async () => {
+    seedSourceSession();
+    const spy = await renderApp();
+    await screen.findByText("Refactor the parser");
+    await act(async () => {
+      listeners.get("agent-tool-call")?.({
+        payload: {
+          callId: "c-1",
+          sessionId: "s-a",
+          tool: "start_session",
+          args: { agent: "codex-acp", brief: "Port the parser to the new API.", title: "Parser port" },
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Allow for this session" }));
+    });
+    await waitFor(() => expect(callsTo(spy, "acp_prompt")).toHaveLength(1));
+    const opened = String(callsTo(spy, "acp_start_session")[0][1]?.sessionId);
+
+    await acpEvent({
+      sessionId: opened,
+      kind: "permission",
+      requestId: 7,
+      toolCall: { title: "Run the tests" },
+      options: [
+        { optionId: "allow", name: "Allow", kind: "allow_once" },
+        { optionId: "deny", name: "Deny", kind: "reject_once" },
+      ],
+    });
+    // The card is on disk before the click, as it is whenever the user does not answer at once.
+    await waitFor(() => expect(JSON.stringify(fakeStore().transcripts[opened] ?? [])).toContain("Run the tests"));
+    const sidebar = within(screen.getByRole("complementary"));
+    await act(async () => {
+      fireEvent.click(await sidebar.findByText("Parser port"));
+    });
+    await screen.findByText("Port the parser to the new API.");
+
+    expect(screen.queryByText("This request was not answered.")).toBeNull();
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Allow" }));
+    });
+    await waitFor(() => expect(callsTo(spy, "acp_respond_permission")).toHaveLength(1));
+    expect(callsTo(spy, "acp_respond_permission")[0][1]).toMatchObject({ sessionId: opened, requestId: 7, optionId: "allow" });
   });
 
   it("a session an agent opened says who opened it, and says so when that session is gone", async () => {
@@ -793,6 +965,70 @@ describe("delegating from the app", () => {
     expect(fakeStore().transcripts["s-b"]).toHaveLength(3);
   });
 
+  it("a task whose closed worker is stopped while it reopens comes back to the composer it was typed in", async () => {
+    seedSourceSession();
+    fakeStore().state.sessions = [
+      { ...(fakeStore().state.sessions[0] as Record<string, unknown>), createdAt: 9 },
+      {
+        id: "s-b",
+        name: "Codex: Implement step 2",
+        profileId: "codex-acp",
+        cwd: "/Users/test/developer/ai-perpetual-trading",
+        status: "terminated",
+        createdAt: 3,
+        endedAt: 5,
+        transport: "acp",
+        acpSessionId: "acp-b",
+        delegatedFrom: {
+          sessionId: "s-a",
+          task: "Implement step 2",
+          startedAt: 3,
+          handle: "worker-1",
+          lastTurn: { endedAt: 4, how: "finished" },
+          reportedAt: 5,
+        },
+      },
+    ];
+    fakeStore().transcripts["s-b"] = [
+      { id: "m-b1", role: "user", content: "Implement step 2", timestamp: 3 },
+      { id: "m-b2", role: "agent", content: "Done.", timestamp: 4, isComplete: true },
+    ];
+    const spy = await renderApp();
+    const passThrough = spy.getMockImplementation();
+    let refuseReopen: () => void = () => {};
+    spy.mockImplementation((cmd, args) =>
+      cmd === "acp_reopen_session"
+        ? new Promise((_resolve, reject) => {
+            refuseReopen = () => reject("The session was stopped while it opened.");
+          })
+        : passThrough!(cmd, args),
+    );
+    await screen.findByText("Refactor the parser");
+    await type("@Codex now fix the failing tests");
+    await act(async () => {
+      fireEvent.keyDown(prompt(), { key: "Enter" });
+    });
+    await waitFor(() => expect(callsTo(spy, "acp_reopen_session")).toHaveLength(1));
+    expect(prompt().value).toBe("");
+
+    const sidebar = within(screen.getByRole("complementary"));
+    await act(async () => {
+      fireEvent.click(sidebar.getByText("Codex: Implement step 2"));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Stop agent" }));
+    });
+    await act(async () => refuseReopen());
+    await act(async () => {
+      fireEvent.click(sidebar.getByText("Fix login bug"));
+    });
+
+    await waitFor(() => expect(prompt().value).toBe("@Codex now fix the failing tests"));
+    expect(screen.getByText(/Codex was stopped before it got the task\./)).toBeInTheDocument();
+    expect(callsTo(spy, "acp_start_session")).toHaveLength(0);
+    expect(callsTo(spy, "acp_prompt")).toHaveLength(0);
+  });
+
   it("Change carries the composer's attachments to the delegated task", async () => {
     seedSourceSession();
     realInvoke = tauriInternals().invoke;
@@ -825,6 +1061,32 @@ describe("delegating from the app", () => {
     expect(String(callsTo(spy, "acp_prompt")[0][1]?.text)).toContain("fix it");
     // The task left the composer with its attachment.
     expect(prompt().value).toBe("");
+  });
+
+  it("archiving a folder's sessions ends their delegations and says which it left working", async () => {
+    seedSourceSession();
+    const spy = await renderApp();
+    await screen.findByText("Refactor the parser");
+    // B stays in its first turn.
+    const workerId = await delegateToCodex(spy);
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: /^Actions for / })[0]);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Archive all sessions" }));
+    });
+
+    expect(await screen.findByText("1 session was not archived: its agent is working.")).toBeInTheDocument();
+    const saved = (id: string) =>
+      (fakeStore().state.sessions as { id: string; archivedAt?: number | null; delegatedFrom?: { endedAt?: number } }[]).find(
+        (session) => session.id === id,
+      );
+    await waitFor(() => {
+      expect(saved("s-a")?.archivedAt).toEqual(expect.any(Number));
+      expect(saved(workerId)?.archivedAt ?? null).toBeNull();
+      expect(saved(workerId)?.delegatedFrom?.endedAt).toEqual(expect.any(Number));
+    });
   });
 
   it("archiving a delegated session ends its link, and unarchiving keeps it ended", async () => {

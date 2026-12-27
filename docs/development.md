@@ -32,7 +32,7 @@ flowchart LR
     the latest release here and verified with the updater public key;
   - `profiles.rs`: the agent profiles and how agents are found;
   - `store.rs`: state and transcripts;
-  - `changes.rs`, `worktrees.rs` and `branches.rs`: git;
+  - `git_command.rs` (builds every git command), `git_filters.rs` (keeps a repository's own filters out of reads), `changes.rs`, `worktrees.rs` and `branches.rs`: git;
   - `pull_requests.rs`: `gh`.
 
 ## Development

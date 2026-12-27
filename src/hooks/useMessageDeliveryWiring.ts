@@ -54,6 +54,7 @@ export interface MessageDeliveryWiringDeps {
   queueTurnSettledRef: MutableRefObject<(sessionId: string, end: { how: WorkerTurnEnd }) => void>;
   queueAgentEndedRef: MutableRefObject<(sessionId: string) => void>;
   queuePromptStartedRef: MutableRefObject<(sessionId: string) => void>;
+  queuePromptUnsentRef: MutableRefObject<(sessionId: string, how: 'cancelled' | 'refused') => void>;
   queueRewoundRef: MutableRefObject<(sessionId: string) => void>;
   /** Another agent picked in the composer: the message starts its session instead of reaching this one. */
   agentSwitch: Pick<AgentSwitch, 'pendingOf' | 'send'>;
@@ -105,6 +106,7 @@ export function useMessageDeliveryWiring(deps: MessageDeliveryWiringDeps) {
     queueTurnSettledRef,
     queueAgentEndedRef,
     queuePromptStartedRef,
+    queuePromptUnsentRef,
     queueRewoundRef,
   } = deps;
 
@@ -202,6 +204,7 @@ export function useMessageDeliveryWiring(deps: MessageDeliveryWiringDeps) {
   queueTurnSettledRef.current = queue.onTurnSettled;
   queueAgentEndedRef.current = queue.onAgentEnded;
   queuePromptStartedRef.current = queue.onPromptStarted;
+  queuePromptUnsentRef.current = queue.onPromptUnsent;
   queueRewoundRef.current = queue.clearForRewind;
 
   // What was announced belongs to the session on screen: another session starts quiet.

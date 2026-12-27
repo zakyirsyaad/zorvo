@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ChatMessage, Session } from "../types";
 import {
   POPOUT_ACTION_EVENT,
   POPOUT_CLOSED_EVENT,
+  POPOUT_HOST_READY_EVENT,
   POPOUT_READY_EVENT,
   SESSION_SNAPSHOT_EVENT,
   type PopoutAction,
   type SessionLiveStatus,
   type SessionSnapshotPayload,
   IDLE_STATUS,
+  messagesAfter,
 } from "../lib/popout-bridge";
 import { folderNameOf, workspacePathOf } from "../lib/session-helpers";
 import { currentPlan } from "../lib/plan";
@@ -34,31 +36,45 @@ export interface PopoutAppProps {
  */
 export function PopoutApp({ sessionId }: PopoutAppProps) {
   const [session, setSession] = useState<Session | null>(null);
+  const [hadSession, setHadSession] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // What the snapshots so far add up to: two can arrive before React draws the first.
+  const messagesRef = useRef<ChatMessage[]>([]);
   const [status, setStatus] = useState<SessionLiveStatus>(IDLE_STATUS);
   const [removedAgentName, setRemovedAgentName] = useState<string | null>(null);
   const { agents } = useAgentProfiles(() => {});
 
   useEffect(() => {
     let isCancelled = false;
-    let unlisten: UnlistenFn | null = null;
+    const unlisteners: UnlistenFn[] = [];
+    const keep = (unlisten: UnlistenFn) => (isCancelled ? unlisten() : unlisteners.push(unlisten));
+    const askForSession = () => emitTo(MAIN_WINDOW_LABEL, POPOUT_READY_EVENT, { sessionId }).catch(() => {});
     listen<SessionSnapshotPayload>(SESSION_SNAPSHOT_EVENT, ({ payload }) => {
       if (payload.sessionId !== sessionId) return;
+      const next = messagesAfter(messagesRef.current, payload);
+      if (!next) {
+        void askForSession();
+        return;
+      }
+      messagesRef.current = next;
       setSession(payload.session);
-      setMessages(payload.messages);
+      if (payload.session) setHadSession(true);
+      setMessages(next);
       setStatus(payload.status ?? IDLE_STATUS);
       setRemovedAgentName(payload.removedAgentName ?? null);
     })
-      .then((stop) => {
-        if (isCancelled) stop();
-        else unlisten = stop;
+      .then((unlisten) => {
+        keep(unlisten);
         // Ask for the first snapshot only once we are listening for it.
-        return emitTo(MAIN_WINDOW_LABEL, POPOUT_READY_EVENT, { sessionId });
+        return askForSession();
       })
+      .catch(() => {});
+    listen(POPOUT_HOST_READY_EVENT, () => void askForSession())
+      .then(keep)
       .catch(() => {});
     return () => {
       isCancelled = true;
-      unlisten?.();
+      unlisteners.forEach((unlisten) => unlisten());
     };
   }, [sessionId]);
 
@@ -84,6 +100,7 @@ export function PopoutApp({ sessionId }: PopoutAppProps) {
 
   const agent = agents.find((a) => a.id === session?.profileId);
   const isRunning = session?.status === "running";
+  const isDeleted = hadSession && !session;
 
   return (
     <main data-tauri-drag-region className="flex h-screen w-screen flex-col bg-ground p-2 text-fg-secondary">
@@ -98,7 +115,7 @@ export function PopoutApp({ sessionId }: PopoutAppProps) {
           plan={currentPlan(messages)}
         />
         <article className="flex-1 flex flex-col relative overflow-hidden">
-          {messages.length > 0 || session?.historyElsewhere ? (
+          {!isDeleted && (messages.length > 0 || session?.historyElsewhere) ? (
             <ChatCanvas
               // No overview card here: a subagent's steps show in the reply.
               showSubagentSteps
@@ -127,7 +144,11 @@ export function PopoutApp({ sessionId }: PopoutAppProps) {
             />
           ) : (
             <div className="flex-1 flex items-center justify-center text-sm text-fg-subtle">
-              {session ? "No messages yet." : "Connecting to the main window…"}
+              {isDeleted
+                ? "This session was deleted. You can close this window."
+                : session
+                  ? "No messages yet."
+                  : "Connecting to the main window…"}
             </div>
           )}
           <div className="p-4 flex flex-col items-center gap-3">

@@ -100,6 +100,37 @@ afterEach(() => {
 });
 
 describe('useArtifactsWiring', () => {
+  it('drops the comment being written on a page once the page is deleted, and keeps it when the list cannot be read', async () => {
+    let answer: unknown = [{ sessionId: 's-1', artifacts: [pageOne], canvases: [] }];
+    invoke.mockImplementation(async (cmd) => (cmd === 'artifact_list' ? answer : undefined));
+    const emit = async (event: string, payload: unknown) =>
+      act(async () => (listeners.get(event) ?? []).forEach((listener) => listener({ payload })));
+    const { result } = renderHook((props: ArtifactsWiringDeps) => useArtifactsWiring(props), {
+      initialProps: makeDeps({ inspector: { ...makeDeps().inspector, viewedArtifact: { artifactId: pageOne.id, version: null } } }),
+    });
+    await waitFor(() => expect(result.current.sessionArtifacts).toEqual([pageOne]));
+    act(() => result.current.artifactComments.setCommenting(true));
+    await emit('artifact-page-pick', {
+      sessionId: 's-1',
+      artifactId: pageOne.id,
+      version: 2,
+      message: { kind: 'pick-text', quote: 'Annual', before: '', after: '' },
+    });
+    act(() => result.current.artifactComments.setCandidateBody('Half written'));
+
+    answer = [{ sessionId: 's-1', artifacts: [], canvases: [], failed: true }];
+    await emit('artifacts-changed', { sessionId: 's-1' });
+    expect(result.current.artifactComments.candidate).not.toBeNull();
+
+    answer = [{ sessionId: 's-1', artifacts: [], canvases: [] }];
+    await emit('artifacts-changed', { sessionId: 's-1' });
+    await waitFor(() => expect(result.current.sessionArtifacts).toEqual([]));
+    answer = [{ sessionId: 's-1', artifacts: [pageOne], canvases: [] }];
+    await emit('artifacts-changed', { sessionId: 's-1' });
+    await waitFor(() => expect(result.current.sessionArtifacts).toEqual([pageOne]));
+    expect(result.current.artifactComments.candidate).toBeNull();
+  });
+
   it('exposes session artifacts, canvases, gallery rows, isGalleryShown and artifactIds', async () => {
     invoke.mockImplementation(async (cmd) =>
       cmd === 'artifact_list'

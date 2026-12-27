@@ -192,18 +192,32 @@ function tokenizeLine(line: string, rules: LanguageRules, carried: Open | null):
   return scan;
 }
 
+/** A longer line is minified code: nobody reads its colors, and it would draw an element for every word. */
+const MAX_COLORED_LINE_CHARS = 5_000;
+/** The most colored tokens in one file. Each is an element on the page, and a 1 MiB file can hold over 100,000. */
+const MAX_COLORED_TOKENS = 25_000;
+
+const plainLine = (line: string): Token[] => [{ kind: "plain", text: line }];
+
 /**
  * Each line's tokens for the language named by `fence` (`languageOf`). The texts of a line's tokens
  * join back to the line exactly. A comment or long string left open carries to the next lines; an
- * unknown language is plain text.
+ * unknown language is plain text, and so are a very long line and what follows the file's last colored token.
  */
 export function tokenizeLines(lines: readonly string[], fence: string): Token[][] {
   const rules = rulesFor(fence);
-  if (!rules) return lines.map((line) => [{ kind: "plain", text: line }]);
+  if (!rules) return lines.map(plainLine);
   let carried: Open | null = null;
+  let coloredCount = 0;
   return lines.map((line) => {
+    if (coloredCount >= MAX_COLORED_TOKENS) return plainLine(line);
+    if (line.length > MAX_COLORED_LINE_CHARS) {
+      if (carried && line.includes(carried.close)) carried = null;
+      return plainLine(line);
+    }
     const scan = tokenizeLine(line, rules, carried);
     carried = scan.opened;
+    coloredCount += scan.tokens.filter((token) => token.kind !== "plain").length;
     return scan.tokens;
   });
 }

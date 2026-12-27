@@ -68,7 +68,7 @@
 //                         and ends the turn; without ZORVO_TOOLS it says "tools:none"
 // (each other FAKE_ACP_* flag is documented where it is read below)
 import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -1346,6 +1346,19 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   const handler = handlers[message.method];
+  // FAKE_ACP_HOLD_OPEN=<file>: a session/new or session/fork waits while the file exists, and is
+  // then refused when the file held any text.
+  const hold = process.env.FAKE_ACP_HOLD_OPEN;
+  if (hold && ["session/new", "session/fork"].includes(message.method) && existsSync(hold)) {
+    const isRefused = readFileSync(hold, "utf8") !== "";
+    const timer = setInterval(() => {
+      if (existsSync(hold)) return;
+      clearInterval(timer);
+      if (isRefused) send({ id: message.id, error: { code: -32603, message: "Not now" } });
+      else handler(message.id, message.params);
+    }, 20);
+    return;
+  }
   if (handler) handler(message.id, message.params);
   else if (message.id !== undefined) send({ id: message.id, error: { code: -32601, message: "Method not found" } });
 });

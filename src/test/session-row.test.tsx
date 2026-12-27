@@ -361,6 +361,37 @@ describe("SessionRow", () => {
     expect(field).toHaveClass("h-6.5", "border-fg", "bg-ground");
   });
 
+  it("says which session is open", () => {
+    const { rerender } = renderRow(session(), { activeSessionId: "s-1" });
+    const rowButton = () => within(screen.getByTestId("session-row-s-1")).getAllByRole("button")[0];
+    expect(rowButton()).toHaveAttribute("aria-current", "true");
+
+    rerender(tree(session(), { activeSessionId: "s-2" }));
+    expect(rowButton()).not.toHaveAttribute("aria-current");
+  });
+
+  it.each(["Enter", "Escape"])("puts focus on the row when a rename ends with %s", (key) => {
+    renderRow(session(), { onRenameSession: vi.fn() });
+    openMenu("A session");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+
+    // Used up here: WebKit gives a key press to whatever has focus after its keydown, and Return would click the row.
+    const isLeftToBrowser = fireEvent.keyDown(screen.getByRole("textbox", { name: "Rename A session" }), { key });
+    expect(isLeftToBrowser).toBe(false);
+
+    expect(within(screen.getByTestId("session-row-s-1")).getAllByRole("button")[0]).toHaveFocus();
+  });
+
+  it("takes no focus when a rename ends with a click elsewhere", () => {
+    renderRow(session(), { onRenameSession: vi.fn() });
+    openMenu("A session");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+
+    fireEvent.blur(screen.getByRole("textbox", { name: "Rename A session" }));
+
+    expect(within(screen.getByTestId("session-row-s-1")).getAllByRole("button")[0]).not.toHaveFocus();
+  });
+
   it("offers Stop only while the agent works", () => {
     const onStopSession = vi.fn();
     const { rerender } = renderRow(session(), { onStopSession });

@@ -21,6 +21,8 @@ use tokio::sync::oneshot;
 use wry::{WebViewBuilderExtMacos, WebViewExtMacOS};
 
 use super::{navigation_url, Bounds};
+#[path = "load_failure.rs"]
+mod load_failure;
 #[path = "policy.rs"]
 mod policy;
 #[path = "site.rs"]
@@ -69,9 +71,13 @@ fn cancel_pending(pending: &mut Vec<WeakReply>) {
 pub(super) struct Tab {
     view: wry::WebView,
     _delegate: Retained<policy::BrowserDelegate>,
+    _navigation: Retained<load_failure::NavigationDelegate>,
     frames: Vec<(String, Retained<WKFrameInfo>)>,
     loading: bool,
+    /// The address last asked for, shown until WebKit has one of its own.
     initial_url: String,
+    /// Set while the address last asked for could not be opened.
+    failure: Option<load_failure::LoadFailure>,
     document: Option<String>,
     picker: Option<Picker>,
     popup_link: Option<PopupLink>,
@@ -133,13 +139,34 @@ pub(super) fn with_tab<R>(
 
 fn metadata(id: &str, tab: &Tab) -> Value {
     let view = tab.view.webview();
+    let failure = tab.failure.as_ref();
     // SAFETY: called only on the main thread for a retained WKWebView.
     unsafe {
-        json!({"id":id,"engine":"WebKit","url":view.URL().and_then(|u|u.absoluteString()).map(|s|s.to_string()).unwrap_or_else(||tab.initial_url.clone()),
-        "title":view.title().map(|v|v.to_string()).unwrap_or_else(||"New tab".into()),"loading":tab.loading,
-        "canGoBack":view.canGoBack(),"canGoForward":view.canGoForward(),"zoomFactor":view.pageZoom(),
-        "blockedPopup":tab.blocked_popup})
+        let page = view
+            .URL()
+            .and_then(|u| u.absoluteString())
+            .map(|s| s.to_string());
+        let url = failure
+            .map(|failure| failure.url.clone())
+            .or_else(|| page.clone())
+            .unwrap_or_else(|| tab.initial_url.clone());
+        let title = match failure {
+            Some(failure) => Some(popup_host(Some(&failure.url))).filter(|host| !host.is_empty()),
+            None => view.title().map(|title| title.to_string()),
+        };
+        json!({"id":id,"engine":"WebKit","url":url,
+        "title":title.unwrap_or_else(||"New tab".into()),"loading":tab.loading,
+        // The page a failed address was asked from is still in the view.
+        "canGoBack":view.canGoBack() || (failure.is_some() && page.is_some()),
+        "canGoForward":view.canGoForward(),"zoomFactor":view.pageZoom(),
+        "blockedPopup":tab.blocked_popup,"loadError":failure.map(|failure| failure.reason.as_str())})
     }
+}
+
+/// The address a reload has to ask for: `reload` does nothing in a view no page ever arrived in,
+/// and in one that shows an older page it would load that page. `None` leaves it to `reload`.
+fn reload_address<'a>(failed: Option<&'a str>, has_page: bool, asked: &'a str) -> Option<&'a str> {
+    failed.or_else(|| (!has_page && asked != "about:blank").then_some(asked))
 }
 
 fn popup_host(raw_url: Option<&str>) -> String {
@@ -356,6 +383,7 @@ fn create_tab(app: &AppHandle, sid: &str, url: &str, activate: bool) -> Result<S
                     with_tab(&sid, &tid, |tab| {
                         tab.loading = matches!(event, wry::PageLoadEvent::Started);
                         if tab.loading {
+                            tab.failure = None;
                             tab.popup_link = None;
                             tab.blocked_popup = None;
                             cancel_pending(&mut tab.pending);
@@ -382,6 +410,13 @@ fn create_tab(app: &AppHandle, sid: &str, url: &str, activate: bool) -> Result<S
             view.webview()
                 .setUIDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*delegate)));
         }
+        let navigation = load_failure::NavigationDelegate::install(
+            mtm,
+            &view.webview(),
+            app.clone(),
+            sid.into(),
+            id.clone(),
+        )?;
         // First untrusted load starts only after capture denial and the isolated
         // data handler are installed. wry's default delegate never sees a page.
         if url != "about:blank" {
@@ -399,9 +434,11 @@ fn create_tab(app: &AppHandle, sid: &str, url: &str, activate: bool) -> Result<S
             Tab {
                 view,
                 _delegate: delegate,
+                _navigation: navigation,
                 frames: vec![],
                 loading: url != "about:blank",
                 initial_url: url.into(),
+                failure: None,
                 document: None,
                 picker: None,
                 popup_link: None,
@@ -902,6 +939,8 @@ fn dispatch(app: &AppHandle, sid: &str, args: Value, reply: Reply) {
                     .and_then(|u| {
                         cancel_pending(&mut tab.pending);
                         tab.view.load_url(&u).map_err(|e| e.to_string())?;
+                        tab.initial_url = u;
+                        tab.failure = None;
                         tab.document = None;
                         tab.frames.clear();
                         tab.popup_link = None;
@@ -918,20 +957,37 @@ fn dispatch(app: &AppHandle, sid: &str, args: Value, reply: Reply) {
                 }
                 unsafe {
                     let v = tab.view.webview();
-                    let navigation = match operation {
-                        "back" => v.goBack(),
-                        "forward" => v.goForward(),
-                        "reload" => v.reload(),
+                    let has_page = v.URL().is_some();
+                    // Back from an address that failed shows the page that is still in the view.
+                    // Its document was let go when the address was asked for, so it loads again.
+                    let is_return = operation == "back" && tab.failure.is_some() && has_page;
+                    let is_reload = operation == "reload" || is_return;
+                    let is_started = match operation {
+                        _ if is_return => v.reload().is_some(),
+                        "back" => v.goBack().is_some(),
+                        "forward" => v.goForward().is_some(),
+                        "reload" => {
+                            let failed = tab.failure.as_ref().map(|failure| failure.url.as_str());
+                            match reload_address(failed, has_page, &tab.initial_url) {
+                                Some(url) => tab.view.load_url(url).is_ok(),
+                                None => has_page && v.reload().is_some(),
+                            }
+                        }
                         _ => {
                             v.stopLoading();
-                            None
+                            // A page that had arrived reports no end of its own.
+                            tab.loading = tab.loading && v.isLoading();
+                            false
                         }
                     };
+                    if is_started {
+                        tab.failure = None;
+                    }
                     // Only a reload is sure to load a new document. Back and
                     // forward may land on a cached page or on an entry of the
                     // same document, and no load event follows there to undo
                     // this. A real load clears the document when it starts.
-                    if operation == "reload" && navigation.is_some() {
+                    if is_reload && is_started {
                         tab.document = None;
                         tab.frames.clear();
                         tab.popup_link = None;

@@ -33,6 +33,7 @@ function makeTerminals(
       active.set(folder, id);
     }),
     hasBracketedPaste: vi.fn(() => true),
+    hasPendingInput: vi.fn(() => false),
     waitForOutput: vi.fn(async () => {}),
     waitForBracketedPaste: vi.fn(async () => true),
     liveCount: tabs.filter((t) => t.status === "live").length,

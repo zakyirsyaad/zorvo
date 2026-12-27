@@ -57,7 +57,7 @@ flate2 = "1"
 tar = { version = "0.4", default-features = false }
 bzip2 = { version = "0.5", default-features = false, features = ["libbz2-rs-sys"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
-ammonia = "=4.2.6"
+ammonia = "=4.2.7"
 pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html"] }
 
 # Draws a real artboard; its own `main` runs on the process's main thread, which Tauri's
@@ -79,7 +79,7 @@ objc2 = "0.6"
 # The browser's views and pictures of canvas artboards (`artifacts/render.rs`): the versions
 # wry already compiles.
 block2 = "=0.6.2"
-objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKContentWorld", "WKFrameInfo", "WKHTTPCookieStore", "WKOpenPanelParameters", "WKPDFConfiguration", "WKPreferences", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKSnapshotConfiguration", "WKUIDelegate", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKContentWorld", "WKFrameInfo", "WKHTTPCookieStore", "WKNavigation", "WKNavigationDelegate", "WKOpenPanelParameters", "WKPDFConfiguration", "WKPreferences", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKSnapshotConfiguration", "WKUIDelegate", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-core-graphics", "NSApplication", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSImageRep", "NSImage", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSSavePanel", "NSWindow"] }
 # Keychain for the Zorvo Private device secret; the version the updater already compiles.
 security-framework = "=3.7.0"
@@ -93,6 +93,10 @@ objc2-core-media = { version = "=0.3.2", default-features = false, features = ["
 objc2-core-video = { version = "=0.3.2", default-features = false, features = ["std", "objc2", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFDictionary", "CFString", "CFNumber"] }
+
+# The symbol table was 18 MB of the 65 MB universal binary, and nothing in Zorvo reads it.
+[profile.release]
+strip = true
 
 # Line numbers for our own code, no debug info for dependencies: keeps
 # target/ small in every checkout and on CI. Leave `incremental` to each

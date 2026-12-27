@@ -48,16 +48,20 @@ describe("usePersistedState - a state file that was set aside", () => {
 
     const { result } = renderHook(() => usePersistedState(onError));
     await waitFor(() => expect(result.current.isLoaded).toBe(true));
-    await waitFor(() => expect(onError).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.lostState).not.toBeNull());
 
-    expect(onError).toHaveBeenCalledTimes(1);
-    const message = String(onError.mock.calls[0][0]);
+    // Not through onError, whose one slot the next failure takes.
+    expect(onError).not.toHaveBeenCalled();
+    const message = String(result.current.lostState);
     expect(message).toContain(KEPT);
     expect(message).toContain("state.json");
     // The kept file cannot be parsed, so the notice must not promise that renaming it back works.
     expect(message).not.toMatch(/rename/i);
     expect(message).toMatch(/repair/i);
     expect(message).toMatch(/backup/i);
+
+    act(() => result.current.dismissLostState());
+    expect(result.current.lostState).toBeNull();
   });
 
   it("names the folder the app really keeps the file in", () => {
@@ -70,6 +74,8 @@ describe("usePersistedState - a state file that was set aside", () => {
 
   it("says that putting an older state back replaces the work done since, and asks for a copy", () => {
     const message = lostStateNotice(KEPT);
+    // Closing the window leaves Zorvo running, and it would save over the repaired copy.
+    expect(message).toContain("quit Zorvo and save a repaired copy");
 
     // Zorvo has been saving a new state.json meanwhile, and nothing merges the two.
     expect(message).toMatch(/replaces/i);
@@ -86,6 +92,7 @@ describe("usePersistedState - a state file that was set aside", () => {
 
     await waitFor(() => expect(askedFor(spy)).toBe(true));
     expect(onError).not.toHaveBeenCalled();
+    expect(result.current.lostState).toBeNull();
   });
 
   it("does not ask for it, or tell the user, when the load itself failed", async () => {

@@ -30,6 +30,32 @@ describe("AgentStallNotice", () => {
     expect(screen.getByRole("status")).toHaveTextContent("No update from Gemini CLI for 3 minutes.");
   });
 
+  it("says nothing while a running tool keeps printing, and does once it stops", () => {
+    const printing = (lines: number) => [
+      question,
+      reply({
+        tools: [
+          {
+            id: "t",
+            name: "pnpm test",
+            kind: "execute",
+            status: "running",
+            details: [{ kind: "text", text: Array.from({ length: lines }, (_, n) => `ok ${n}`).join("\n") }],
+          },
+        ],
+      }),
+    ];
+    const { rerender } = render(<AgentStallNotice agentName="Qwen Code" messages={printing(1)} />);
+    for (let step = 2; step < 38; step += 1) {
+      act(() => void vi.advanceTimersByTime(10_000));
+      rerender(<AgentStallNotice agentName="Qwen Code" messages={printing(step)} />);
+    }
+    expect(screen.queryByRole("status")).toBeNull();
+
+    act(() => void vi.advanceTimersByTime(301_000));
+    expect(screen.getByRole("status")).toHaveTextContent("Qwen Code has been running one tool for 5 minutes. pnpm test.");
+  });
+
   it("uses muted clock styling and calm wording for quiet silence, not a warning", () => {
     render(<AgentStallNotice agentName="Qwen Code" messages={[question]} onStop={vi.fn()} />);
     act(() => void vi.advanceTimersByTime(241_000));

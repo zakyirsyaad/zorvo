@@ -1,9 +1,10 @@
+import { useEffect, useRef } from "react";
 import { FileText } from "lucide-react";
 import type { MentionAgentStatus } from "../../lib/delegation";
 import { AgentTile } from "../ui/AgentTile";
 import { POPOVER_PANEL_STYLE } from "../ui/Popover";
 import { Highlighted } from "../ui/Highlighted";
-import { PROMPT_LIST_SIDES } from "./SlashCommandMenu";
+import { PROMPT_LIST_SIDES, promptOptionId } from "./SlashCommandMenu";
 
 /** One agent an @ at the start of the message can delegate to. */
 export interface MentionAgent {
@@ -16,6 +17,8 @@ export interface MentionMenuProps {
   /** Paths relative to the workspace. */
   files: string[];
   highlighted: number;
+  /** Starts the ids of the lists and their rows, which the prompt names for a screen reader. */
+  listId: string;
   onPick: (path: string) => void;
   /** The workspace folder's name, for the header. */
   folderName: string;
@@ -48,6 +51,9 @@ export function isPickableAgent(agent: MentionAgent): boolean {
   return agent.status !== "not-installed" && agent.status !== "needs-sign-in";
 }
 
+export const agentListId = (listId: string) => `${listId}-agents`;
+export const fileListId = (listId: string) => `${listId}-files`;
+
 /**
  * Workspace files matching what follows the `@`, and the agents a delegation can
  * go to when the `@` starts the message, above the prompt (under the card in a draft).
@@ -56,6 +62,7 @@ export function isPickableAgent(agent: MentionAgent): boolean {
 export function MentionMenu({
   files,
   highlighted,
+  listId,
   onPick,
   folderName,
   query,
@@ -64,18 +71,26 @@ export function MentionMenu({
   side = "top",
 }: MentionMenuProps) {
   const pickableAgents = agents.filter(isPickableAgent);
+  const highlightedRef = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
+    highlightedRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [highlighted]);
+
   return (
     <div className={`absolute ${PROMPT_LIST_SIDES[side]} left-0 z-50 w-full ${POPOVER_PANEL_STYLE}`}>
       {agents.length > 0 && (
         <>
           <p className="px-2 pb-1.5 pt-1 text-caption font-medium text-fg-muted">Delegate to an agent</p>
-          <ul role="listbox" aria-label="Agents to delegate to" className="max-h-64 overflow-y-auto">
+          <ul id={agentListId(listId)} role="listbox" aria-label="Agents to delegate to" className="max-h-64 overflow-y-auto">
             {agents.map((agent) => {
               const index = pickableAgents.indexOf(agent);
               const isPickable = index !== -1;
               return (
                 <li
                   key={agent.id}
+                  id={isPickable ? promptOptionId(listId, index) : undefined}
+                  ref={index === highlighted ? highlightedRef : undefined}
                   role="option"
                   aria-selected={index === highlighted}
                   aria-disabled={isPickable ? undefined : "true"}
@@ -118,13 +133,16 @@ export function MentionMenu({
         <>
           {agents.length > 0 && <div aria-hidden="true" className="my-1 h-px bg-border" />}
           <p className="px-2 pb-1.5 pt-1 text-caption font-medium text-fg-muted">Files in {folderName}</p>
-          <ul role="listbox" aria-label="Files to mention" className="max-h-64 overflow-y-auto">
+          <ul id={fileListId(listId)} role="listbox" aria-label="Files to mention" className="max-h-64 overflow-y-auto">
             {files.map((path, index) => {
               const slash = path.lastIndexOf("/");
-              const isHighlighted = pickableAgents.length + index === highlighted;
+              const position = pickableAgents.length + index;
+              const isHighlighted = position === highlighted;
               return (
                 <li
                   key={path}
+                  id={promptOptionId(listId, position)}
+                  ref={isHighlighted ? highlightedRef : undefined}
                   role="option"
                   aria-selected={isHighlighted}
                   data-file={path}

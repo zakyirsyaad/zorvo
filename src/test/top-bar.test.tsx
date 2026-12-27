@@ -263,8 +263,8 @@ describe("TopBar", () => {
       renderTopBar({
         sessionName: "Alpha",
         delegationEnds: [
-          { label: "End delegation to Codex", run: endCodex },
-          { label: "End delegation to Qwen Code", run: endQwen },
+          { id: "s-codex", label: "End delegation to Codex", run: endCodex },
+          { id: "s-qwen", label: "End delegation to Qwen Code", run: endQwen },
         ],
       });
 
@@ -276,6 +276,18 @@ describe("TopBar", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: "End delegation to Qwen Code" }));
       expect(endQwen).toHaveBeenCalledTimes(1);
       expect(endCodex).not.toHaveBeenCalled();
+    });
+
+    it("lists two delegates of one name as two items", () => {
+      const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+      renderTopBar({
+        sessionName: "Alpha",
+        delegationEnds: ["s-1", "s-2"].map((id) => ({ id, label: "End delegation to Codex: Fix it", run: vi.fn() })),
+      });
+      fireEvent.click(screen.getByRole("button", { name: "More options" }));
+      expect(screen.getAllByRole("menuitem")).toHaveLength(2);
+      expect(reported).not.toHaveBeenCalled();
+      reported.mockRestore();
     });
 
     it("offers Stop allowing delegation only while the session is allowed", () => {
@@ -506,6 +518,40 @@ describe("TopBar", () => {
       expect(onRename).toHaveBeenCalledTimes(1);
       expect(onRename).toHaveBeenCalledWith("Beta");
       expect(screen.queryByRole("textbox", { name: "Rename Alpha" })).toBeNull();
+    });
+
+    it("puts focus on the title when a rename ends from the keyboard, not after a click elsewhere", () => {
+      renderTopBar({ sessionId: "s1", sessionName: "Alpha", onRename: vi.fn() });
+      fireEvent.doubleClick(screen.getByText("Alpha"));
+      fireEvent.blur(screen.getByRole("textbox", { name: "Rename Alpha" }));
+      expect(screen.getByText("Alpha")).not.toHaveFocus();
+
+      fireEvent.doubleClick(screen.getByText("Alpha"));
+      typeAndPress("Alpha", "Enter");
+      expect(screen.getByText("Alpha")).toHaveFocus();
+    });
+
+    it("keeps the field on the Return that accepts an input method's suggestion", () => {
+      const onRename = vi.fn();
+      renderTopBar({ sessionId: "s1", sessionName: "Alpha", onRename });
+      fireEvent.doubleClick(screen.getByText("Alpha"));
+      const field = screen.getByRole("textbox", { name: "Rename Alpha" });
+      fireEvent.change(field, { target: { value: "にほ" } });
+      fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+      // WebKit ends the composition first, and marks the Return only by its code.
+      fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+      expect(onRename).not.toHaveBeenCalled();
+
+      fireEvent.change(field, { target: { value: "日本" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onRename).toHaveBeenCalledWith("日本");
+    });
+
+    it("tells a title that is cut in full, then how to rename it", () => {
+      const { rerender } = renderTopBar({ sessionId: "s1", sessionName: "Alpha", onRename: vi.fn() });
+      expect(screen.getByText("Alpha")).toHaveAttribute("title", "Alpha\nDouble-click to rename");
+      rerender(<TopBar sessionId="s1" sessionName="Alpha" />);
+      expect(screen.getByText("Alpha")).toHaveAttribute("title", "Alpha");
     });
 
     it("keeps the name on Escape, a blank name or the same name", () => {

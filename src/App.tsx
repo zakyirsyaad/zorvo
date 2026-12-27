@@ -92,7 +92,7 @@ import { AppUpdateNotice } from "./components/AppUpdateNotice";
 import { restartWarning } from "./lib/app-update";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useAgentTools } from "./hooks/useAgentTools";
-import { withLinkChange, workerHandleOf, workerStateOf } from "./lib/workers";
+import { withLinkChange, workerHandleOf, workerStateOf, type NotStarted } from "./lib/workers";
 import { useComputerUse } from "./hooks/useComputerUse";
 import { isComputerUseCardId } from "./lib/computer-use-card";
 import { ComputerUseStatusLine } from "./components/chat/ComputerUseStatusLine";
@@ -162,6 +162,9 @@ import {
 import type { ArtifactComment, ReviewComment, DelegationLink, Session, Settings, WorkerTurnEnd } from "./types";
 import { replyBlockedReason } from "./lib/reply-quote";
 import { lazyComponent } from "./lib/lazy";
+import { takeStartsOnNewSession } from "./lib/window-mode";
+import { SessionProblem } from "./components/WindowProblem";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 
 const Onboarding = lazyComponent(() => import("./components/Onboarding").then((m) => m.Onboarding));
 const SettingsPage = lazyComponent(() => import("./components/settings/SettingsPage").then((m) => m.SettingsPage));
@@ -211,8 +214,9 @@ export default function App() {
   const inspectorButtonRef = useRef<HTMLButtonElement>(null);
   // The top bar's Overview button: focus goes back to it when the overview card folds from its own button.
   const overviewButtonRef = useRef<HTMLButtonElement>(null);
-  // The chat + overview sheet body: measured so narrow sheets (< 900px) float the overview when toggled.
-  const sheetBodyRef = useRef<HTMLDivElement>(null);
+  // The chat + overview sheet body: measured so narrow sheets (< 900px) float the overview when toggled. The
+  // element itself, not a ref: setup takes the sheet away and a new one comes back, which must be measured too.
+  const [sheetBody, setSheetBody] = useState<HTMLDivElement | null>(null);
   const [isNarrowSheet, setNarrowSheet] = useState(false);
   const [isOverviewFloating, setOverviewFloating] = useState(false);
   // The top bar's ⋯ button: focus goes back to it when the delegate dialog the menu opened closes.
@@ -223,14 +227,16 @@ export default function App() {
   const delegationTurnEndedRef = useRef<(sessionId: string, reason: AttentionReason) => void>(() => {});
   const queueRewoundRef = useRef<(sessionId: string) => void>(() => {});
   const queuePromptStartedRef = useRef<(sessionId: string) => void>(() => {});
+  const queuePromptUnsentRef = useRef<(sessionId: string, how: "cancelled" | "refused") => void>(() => {});
   const queueAgentEndedRef = useRef<(sessionId: string) => void>(() => {});
   const queueTurnSettledRef = useRef<(sessionId: string, end: { how: WorkerTurnEnd }) => void>(() => {});
   const delegationTurnSettledRef = useRef<(sessionId: string, end: { how: WorkerTurnEnd; reason?: string; isBackgroundTurn?: boolean }) => void>(() => {});
+  const delegationNotStartedRef = useRef<(sessionId: string, why: NotStarted) => void>(() => {});
   // Set once useDelegation is built: the engine's retries read why the pair blocks them, as it is built before the hook.
   const delegationBlockedRef = useRef<(sessionId: string) => string | null>(() => null);
 
   const reportError = useCallback((message: string) => setNotice(message), [setNotice]);
-  const { state, isLoaded, updateState, getState, saveNow } = usePersistedState(reportError);
+  const { state, isLoaded, updateState, getState, saveNow, lostState, dismissLostState } = usePersistedState(reportError);
   useAppearance(state.settings.appearance, isLoaded, reportError);
   const { transcripts, transcriptStatus, ensureLoaded, updateMessages, saveSoon, removeTranscript, flush: flushTranscripts } = useTranscripts(reportError);
   const {
@@ -426,7 +432,9 @@ export default function App() {
 
   // Once saved sessions are loaded, show the most recent one.
   useEffect(() => {
-    if (isLoaded) setActiveSessionId((current) => current || mostRecentSessionId(state.sessions.filter(isListed)));
+    if (isLoaded && !takeStartsOnNewSession()) {
+      setActiveSessionId((current) => current || mostRecentSessionId(state.sessions.filter(isListed)));
+    }
     // Only on the load transition; later session changes must not move the selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded]);
@@ -644,6 +652,8 @@ export default function App() {
     },
     onAgentEnded: (id) => queueAgentEndedRef.current(id),
     onPromptStarted: (id) => queuePromptStartedRef.current(id),
+    onPromptUnsent: (id, how) => queuePromptUnsentRef.current(id, how),
+    onNotStarted: (id, why) => delegationNotStartedRef.current(id, why),
     onTurnFailed: (sessionId, error) =>
       error ? setFailedTurns((prev) => ({ ...prev, [sessionId]: error })) : clearFailedTurn(sessionId),
     // Read when a retry runs, long after the render that built the engine: the latest hook decides.
@@ -692,12 +702,19 @@ export default function App() {
   const startChoices = draftAgent ? withPreferred(acpChoices, agentOptions?.[draftAgent.id]) : acpChoices;
 
   /** Nothing goes into a message that is not on screen: not behind a run's panel, nor behind Settings. */
+  const canInsertPaths = !isComposerHidden && settingsPage.section === null;
   const insertPaths = (paths: string[]) => {
-    if (!isComposerHidden && settingsPage.section === null) composerRef.current?.insertPaths(paths);
+    if (canInsertPaths) composerRef.current?.insertPaths(paths);
   };
+  /** Asked when files are dropped, since what else can have the chat's place is worked out further down. */
+  const isMessageOnScreen = () => canInsertPaths && !isGalleryShown && !isChatColumnHidden && !isBrowserExpanded;
 
   /** Dropped files are added to the message; a name with control characters is left out. */
   const handleDroppedFiles = (dropped: string[]) => {
+    if (!isMessageOnScreen()) {
+      setNotice("The dropped files were not added: there is no message on screen.", "warning");
+      return;
+    }
     const paths = dropped.filter((path) => !CONTROL_CHARACTER.test(path));
     if (paths.length < dropped.length) {
       setNotice("Left out a dropped file whose name has control characters.", "warning");
@@ -765,11 +782,13 @@ export default function App() {
     hasTaskTabs: taskTabs.tabs.length > 0,
     hasUsage: Boolean(activeInfo?.usage),
   });
+  /** What is on screen: a session, a run or a folder's draft. */
+  const shownView = activeSession ? activeSession.id : activeRun ? `run:${activeRun.id}` : `draft:${filesFolder?.path ?? ""}`;
   const inspector = useInspector(filesFolder?.path, isRepository, turnsEnded, reportError, {
     isSidebarShown: !isSidebarHidden,
     offered: inspectorTabs,
-    // What is on screen: the full review takes the chat's place only in the view it opened in.
-    view: activeSession ? activeSession.id : activeRun ? `run:${activeRun.id}` : `draft:${filesFolder?.path ?? ""}`,
+    // The full review takes the chat's place only in the view it opened in.
+    view: shownView,
     onCrowded: () => setSidebarHidden(true),
     // The Terminal tab starts the folder's first shell in the click that shows it.
     onShow: (tab) => {
@@ -869,7 +888,8 @@ export default function App() {
     sessions,
     activeSession,
     isSessionBusy,
-    isGithubSignedIn: github.status?.state === "signed-in",
+    githubState: github.status?.state,
+    hasGithubRemote: Boolean(workspaceDetails?.hasGithubRemote),
     isRepository,
     shownFolderPath,
     branch: workspaceDetails?.branch,
@@ -1091,8 +1111,7 @@ export default function App() {
     resumeAgent: acp.resume,
     canReopen: (sessionId) => acp.info[sessionId]?.canReopen === true,
     isTurnUnderWay: acp.isTurnUnderWay,
-    hasLiveTasks: (sessionId) =>
-      backgroundTasks.tasks.some((task) => task.kind === "shell" && task.sessionId === sessionId),
+    hasLiveTasks: hasBackgroundTasks,
     hasFailedTurn: (sessionId) => Boolean(failedTurns[sessionId]),
     hasQueuedMessages: (sessionId) => queue.queueOf(sessionId).length > 0,
     ensureLoaded,
@@ -1105,6 +1124,7 @@ export default function App() {
     onNotice: setNotice,
     delegationTurnEndedRef,
     delegationTurnSettledRef,
+    delegationNotStartedRef,
     delegationBlockedRef,
   });
 
@@ -1122,6 +1142,19 @@ export default function App() {
     const isArchivedNow = latestSessions.find((session) => session.id === sessionId)?.archivedAt != null;
     if (!isArchivedNow) return;
     endDelegationsForArchived(sessionId, latestSessions);
+  };
+
+  // Read at each session's turn, since an earlier one's agent can take a while to stop.
+  const latestArchive = useLatest(handleArchiveSession);
+  const latestIsBusy = useLatest(isSessionBusy);
+  const archiveFolderSessions = async (path: string) => {
+    const left = await sessionActions.archiveWorkspaceSessions(
+      path,
+      (sessionId) => latestIsBusy.current(sessionId) || acp.isTurnUnderWay(sessionId),
+      (sessionId) => latestArchive.current(sessionId, true),
+    );
+    if (left === 1) offerNotice("1 session was not archived: its agent is working.", "warning");
+    if (left > 1) offerNotice(`${left} sessions were not archived: their agents are working.`, "warning");
   };
 
   /** Stops the agent's current turn; the session stays open for the next message. */
@@ -1330,6 +1363,7 @@ export default function App() {
     queueTurnSettledRef,
     queueAgentEndedRef,
     queuePromptStartedRef,
+    queuePromptUnsentRef,
     queueRewoundRef,
     agentSwitch,
   });
@@ -1342,6 +1376,7 @@ export default function App() {
     delegationSummary,
     delegationSendLabel,
     delegateAgents,
+    delegateSource,
     delegationEnds,
     onDelegate,
     openerSession,
@@ -1393,6 +1428,7 @@ export default function App() {
 
   usePopoutHost({
     sessions,
+    isLoaded,
     transcripts,
     ensureLoaded,
     statusOf: (sessionId) => ({
@@ -1447,8 +1483,10 @@ export default function App() {
     onSearchSessions: () => {
       setSidebarHidden(false);
       setTimeout(() => {
-        const btn = document.querySelector<HTMLButtonElement>('button[aria-label="Search sessions"]');
-        btn?.click();
+        // The button that opens the field, or the field itself once it is open.
+        const search = document.querySelector<HTMLElement>('[aria-label="Search sessions"]');
+        if (search instanceof HTMLInputElement) search.focus();
+        else search?.click();
       }, 0);
     },
     onToggleSidebar: () => setSidebarHidden((hidden) => !hidden),
@@ -1458,8 +1496,7 @@ export default function App() {
     onBack: canGoBack ? () => navigateTo(!activeSession ? lastViewedSessionId : navigation.back()) : undefined,
     onForward: navigation.canGoForward ? () => navigateTo(navigation.forward()) : undefined,
     onStopAgent: activeSession && isActiveSessionBusy ? () => void handleInterrupt(activeSession.id) : undefined,
-    onToggleInspector:
-      inspectorTabs.length > 0 ? () => (inspector.tab ? inspector.close() : inspector.show(inspectorTabs[0])) : undefined,
+    onToggleInspector: inspectorTabs.length > 0 ? () => inspector.toggle(inspectorTabs) : undefined,
   });
   const sessionOverview = useMemo(
     () =>
@@ -1484,20 +1521,19 @@ export default function App() {
       (isNarrowSheet ? isOverviewFloating : !overviewCollapse.isCollapsed(activeSession.id)),
   );
   useEffect(() => {
-    const node = sheetBodyRef.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
+    if (!sheetBody || typeof ResizeObserver === "undefined") return;
     const sync = (width: number) => {
       const narrow = width > 0 && width < 900;
       setNarrowSheet(narrow);
       if (!narrow) setOverviewFloating(false);
     };
-    sync(node.clientWidth);
+    sync(sheetBody.clientWidth);
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) sync(entry.contentRect.width);
     });
-    observer.observe(node);
+    observer.observe(sheetBody);
     return () => observer.disconnect();
-  }, []);
+  }, [sheetBody]);
   useEffect(() => {
     setOverviewFloating(false);
   }, [activeSession?.id]);
@@ -1545,8 +1581,10 @@ export default function App() {
   const isCheckingDraftSecrets = isNewSessionDraft && secretGuard.isCheckingDraft;
   // The composer's own rule for a blocked Send; a queued row's Send now follows it, with the note the composer shows.
   const isComposerSendBlocked = isSendWaiting || isCheckingDraftSecrets || review.blocksSend || delegationBlock !== undefined;
+  // Comments added for this session's agent never go to the one picked to continue with.
+  const commentsLockSwitch = Boolean(switchAgent && activeSession && review.slot?.sessionId === activeSession.id);
   // The switch waits only for the composer's own Send: queued messages and the next-step box still go to this session.
-  const isSendBlocked = isComposerSendBlocked || isQueueFull || switchWaits !== undefined;
+  const isSendBlocked = isComposerSendBlocked || isQueueFull || switchWaits !== undefined || commentsLockSwitch;
   const privateModelId = activeSession?.privateMode?.modelId ?? privateDraft.privateMode?.modelId;
   const privateModel = privateCredits.models?.find((model) => model.id === privateModelId);
   const privateSessionCap = activeSession?.privateMode?.sessionCap;
@@ -1569,6 +1607,7 @@ export default function App() {
     delegationBlock,
     queueFull: isQueueFull,
     switchWaits,
+    commentsLockSwitch,
     commentsWaitFor: canQueueActive && review.slot?.sessionId === activeSessionId ? activeAgent?.name ?? "The agent" : undefined,
     continuesSession: isResumable || Boolean(activeSession),
   });
@@ -1605,7 +1644,14 @@ export default function App() {
   });
 
   // Shown in the sessions' column, or on the Settings page while that hides the column; never both.
-  const noticeToast = notice && <Toast tone={notice.tone} message={notice.message} onDismiss={() => setNotice(null)} />;
+  const noticeToast = (lostState !== null || notice !== null) && (
+    <>
+      {lostState !== null && <Toast tone="error" message={lostState} onDismiss={dismissLostState} />}
+      {notice && <Toast tone={notice.tone} message={notice.message} onDismiss={() => setNotice(null)} />}
+    </>
+  );
+  /** Something else has the chat's place, and the toasts over the composer are hidden with the chat. */
+  const isChatColumnHidden = (isDiffOpen && inspector.isDiffExpanded) || isArtifactExpanded;
   const busyCount = sessions.filter((session) => isSessionBusy(session.id)).length;
 
   if (isLoaded && !state.settings.onboardingCompleted) {
@@ -1686,7 +1732,7 @@ export default function App() {
               setNotice(`Could not copy the folder path: ${String(error)}`);
             });
           }}
-          onArchiveFolderSessions={(path) => void sessionActions.archiveWorkspaceSessions(path, isSessionBusy)}
+          onArchiveFolderSessions={(path) => void archiveFolderSessions(path)}
           onRemoveFolder={(path) => {
             sessionActions.deleteWorkspaceSessions(path);
             removeFolder(path);
@@ -1717,7 +1763,12 @@ export default function App() {
           }
         />
 
-        <div data-stage data-tauri-drag-region className="flex min-w-0 flex-1 bg-sheet">
+        <div data-stage data-tauri-drag-region className="relative flex min-w-0 flex-1 bg-sheet">
+          {/* The full review, an expanded page and the expanded browser hide the chat's own toasts. A native page
+              hides under the stack while a notice shows. */}
+          {settingsPage.section === null && !isGalleryShown && (isChatColumnHidden || isBrowserExpanded) && noticeToast && (
+            <ToastStack>{noticeToast}</ToastStack>
+          )}
           {isGalleryShown && (
             <Suspense fallback={null}>
               <ArtifactGallery
@@ -1725,6 +1776,7 @@ export default function App() {
                 onOpen={openFromGallery}
                 onOpenCanvas={openCanvasFromGallery}
                 onOpenDesignSystem={openDesignSystemFromGallery}
+                isWritingOn={artifactComments.isWritingOn}
                 onError={reportError}
                 onShowSidebar={isSidebarHidden ? () => setSidebarHidden(false) : undefined}
                 notice={settingsPage.section === null && noticeToast}
@@ -1795,11 +1847,12 @@ export default function App() {
               planSource={activeAgent?.name}
             />
             {/* Measured so narrow sheets (< 900px) float the overview over the chat when toggled from the top bar. */}
-            <div ref={sheetBodyRef} className="@container relative flex min-h-0 flex-1">
+            <div ref={setSheetBody} className="@container relative flex min-h-0 flex-1">
+              <ErrorBoundary resetKey={shownView} fallback={() => <SessionProblem />}>
               {/* A still frame: the drop overlay is placed against it and the update banner sits on it, so both stay on
                   screen whatever the column under them is scrolled to. */}
-              <article className={`${(isDiffOpen && inspector.isDiffExpanded) || isArtifactExpanded ? "hidden" : "flex"} flex-1 flex-col relative overflow-hidden`}>
-                {isDraggingFiles && <FileDropOverlay />}
+              <article className={`${isChatColumnHidden ? "hidden" : "flex"} flex-1 flex-col relative overflow-hidden`}>
+                {isDraggingFiles && isMessageOnScreen() && <FileDropOverlay />}
                 <UpdateNotice
                   agents={agentUpdates.unnotified}
                   onShow={() => { agentUpdates.acknowledge(); settingsPage.open("agents"); }}
@@ -1967,7 +2020,7 @@ export default function App() {
                         onInstall={() => void appUpdate.install()}
                         onLater={appUpdate.dismiss}
                       />
-                      {settingsPage.section === null && noticeToast}
+                      {settingsPage.section === null && !isChatColumnHidden && !isBrowserExpanded && noticeToast}
                     </ToastStack>
                   </div>
                   {activeAgentRemoved !== null && (
@@ -2279,9 +2332,6 @@ export default function App() {
                       insertBlockedReason={canvasInsertBlockedReason}
                     />
                   </Suspense>
-                  {/* The chat, which draws the app's notice, is hidden under an expanded page: a failure here
-                      (export, rename, delete, a page that cannot be shown) is said here. The page hides under it. */}
-                  {settingsPage.section === null && noticeToast && <ToastStack>{noticeToast}</ToastStack>}
                 </section>
               )}
               {isDiffOpen && filesFolder && (
@@ -2301,6 +2351,7 @@ export default function App() {
                   />
                 </Suspense>
               )}
+              </ErrorBoundary>
             </div>
           </div>
           {inspectorTab && !isArtifactExpanded && !isGalleryShown && (
@@ -2411,12 +2462,14 @@ export default function App() {
       {delegateDialog.dialog !== null && (
         <DelegateDialog
           agents={delegateAgents}
-          sourceAgentName={activeAgent?.name ?? "The agent"}
-          isSourceRunning={isActiveRunning}
+          sourceAgentName={agents.find((agent) => agent.id === delegateSource?.profileId)?.name ?? "The agent"}
+          isSourceRunning={delegateSource?.status === "running"}
           initialAgentId={delegateDialog.dialog.initialAgentId}
           initialTask={delegateDialog.dialog.initialTask}
+          isStarting={delegateDialog.dialog.isStarting}
+          refusal={delegateDialog.dialog.refusal}
           controlsFor={delegateDialog.controlsFor}
-          onDelegate={delegateDialog.delegate}
+          onDelegate={(agentId, task, choices) => void delegateDialog.delegate(agentId, task, choices)}
           onCancel={delegateDialog.close}
         />
       )}

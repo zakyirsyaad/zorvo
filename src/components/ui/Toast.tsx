@@ -37,7 +37,7 @@ export function Toast({ tone = "warning", message, action, onDismiss }: ToastPro
       </span>
       <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
         {/* As wide as the card, never as wide as its longest word: an error's path has no spaces to break at. */}
-        <p className={`w-full min-w-0 text-ui ${text} [overflow-wrap:anywhere]`}>{message}</p>
+        <p className={`w-full min-w-0 text-ui max-h-[40vh] overflow-y-auto whitespace-pre-line ${text} [overflow-wrap:anywhere]`}>{message}</p>
         {action && (
           <Button size="sm" onClick={action.onClick}>
             <span className="text-fg">{action.label}</span>

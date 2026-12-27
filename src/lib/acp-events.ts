@@ -278,6 +278,16 @@ export function toDetails(content: unknown): ToolDetail[] | undefined {
   });
 }
 
+/** Adds streamed content to a tool's details; a text that follows a text continues it, within the same bound. */
+export function appendDetails(details: readonly ToolDetail[], added: readonly ToolDetail[]): ToolDetail[] {
+  return added.reduce<ToolDetail[]>((all, detail) => {
+    const last = all[all.length - 1];
+    return last?.kind === 'text' && detail.kind === 'text'
+      ? [...all.slice(0, -1), { kind: 'text', text: boundedText(last.text + detail.text) }]
+      : [...all, detail];
+  }, [...details]);
+}
+
 /**
  * The files a permission request's diffs would change, with the lines each adds and removes,
  * read through the same `toDetails` as a tool call's content. A diff too large to keep is still
@@ -294,16 +304,22 @@ export function editsOf(content: unknown): ActionCard['edits'] {
   return edits.length > 0 ? edits : undefined;
 }
 
-/** The longest command kept, in the transcript and on screen. */
+/** The longest command a tool call keeps, in the transcript and on screen. */
 export const MAX_COMMAND_LENGTH = 2000;
 
 const quotedArg = (arg: string) => (/\s/.test(arg) ? `"${arg}"` : arg);
 
-/** The command in a tool's input, as a string or an argument list, under the names agents use. */
-export function commandOf(rawInput: unknown): string | undefined {
+/** The whole command in a tool's input, as a string or an argument list, under the names agents use. */
+function wholeCommandOf(rawInput: unknown): string | undefined {
   if (!isObject(rawInput)) return undefined;
   const raw = rawInput.command ?? rawInput.cmd;
   const command = Array.isArray(raw) && raw.every((arg) => typeof arg === 'string') ? raw.map(quotedArg).join(' ') : str(raw);
+  return command || undefined;
+}
+
+/** The command in a tool's input, cut to the length a tool call keeps. */
+export function commandOf(rawInput: unknown): string | undefined {
+  const command = wholeCommandOf(rawInput);
   if (!command) return undefined;
   return command.length > MAX_COMMAND_LENGTH ? `${command.slice(0, MAX_COMMAND_LENGTH - 1)}…` : command;
 }
@@ -364,6 +380,19 @@ function filedInTurn(
   return undefined;
 }
 
+/** A compaction divider, note, terminal or session-directed message: a row in the chat that is not a reply. */
+const isRowBesideReplies = (message: ChatMessage) =>
+  Boolean(message.compaction || message.note || message.terminal || message.sessionMessage);
+
+/** The last reply since the user's last message, past the rows that are not replies; -1 when there is none. */
+export function lastReplyIndex(messages: readonly ChatMessage[]): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (isRowBesideReplies(messages[index])) continue;
+    return messages[index].role === 'agent' ? index : -1;
+  }
+  return -1;
+}
+
 /**
  * The replies of the turn that runs now, newest first. The turn began with the user's message,
  * and a finished reply belongs to an earlier one: `closeTurn` marks the turn's last reply complete.
@@ -372,8 +401,7 @@ export function runningTurnReplyIndexes(messages: readonly ChatMessage[]): numbe
   const indexes: number[] = [];
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
-    // A compaction divider, note, terminal or session-directed message is not a reply: the turn's replies go on before it.
-    if (message.compaction || message.note || message.terminal || message.sessionMessage) continue;
+    if (isRowBesideReplies(message)) continue;
     if (message.role !== 'agent' || message.isComplete) break;
     indexes.push(index);
   }
@@ -603,9 +631,11 @@ function withCompactionSummary(
   });
 }
 
+const GOAL_CLEARED_KEY = 'goal:cleared';
+
 /** The goal line an OpenCode goal update says, or undefined when it says nothing usable. */
 function openCodeGoalNote(goal: unknown): ChatMessage['note'] | undefined {
-  if (goal === null) return { key: 'goal:cleared', text: 'Goal cleared' };
+  if (goal === null) return { key: GOAL_CLEARED_KEY, text: 'Goal cleared' };
   if (!isObject(goal)) return undefined;
   const id = str(goal.id);
   const objective = str(goal.objective);
@@ -626,7 +656,7 @@ function qwenGoalNote(state: unknown, card: unknown): ChatMessage['note'] | unde
   const goal = isObject(state) ? state.goal : undefined;
   const objective = isObject(goal) ? str(goal.objective) : undefined;
   const kind = isObject(card) ? str(card.kind) : undefined;
-  if (kind === 'cleared') return { key: 'goal:cleared', text: 'Goal cleared' };
+  if (kind === 'cleared') return { key: GOAL_CLEARED_KEY, text: 'Goal cleared' };
   if (!objective) return undefined;
   const name = escapeVisible(objective.trim().slice(0, 160));
   const word =
@@ -680,11 +710,24 @@ export function noteOf(update: Json): ChatMessage['note'] | undefined {
 }
 
 /**
+ * Whether the chat already says a note. A hook or a notice is about its turn, so a later turn says it
+ * again. A goal is about the session, and an agent may repeat the same snapshot in every turn.
+ */
+function isNoteShown(messages: readonly ChatMessage[], { key }: NonNullable<ChatMessage['note']>): boolean {
+  if (key === GOAL_CLEARED_KEY) {
+    const goals = messages.filter((message) => message.note?.key.startsWith('goal:'));
+    return goals[goals.length - 1]?.note?.key === key;
+  }
+  const turnStart = key.startsWith('goal:') ? 0 : messages.map((message) => message.role).lastIndexOf('user') + 1;
+  return messages.slice(turnStart).some((message) => message.note?.key === key);
+}
+
+/**
  * Shows a note as Zorvo's own row, once. A note that arrives after the turn ended
  * explains the silence, so it also takes back the empty-command mark.
  */
 export function withNote(messages: ChatMessage[], note: NonNullable<ChatMessage['note']>, ctx: AcpReducerContext): ChatMessage[] {
-  if (messages.some((message) => message.note?.key === note.key)) return messages;
+  if (isNoteShown(messages, note)) return messages;
   const cleared = messages.map((message) => {
     if (!message.emptyCommandReply) return message;
     const { emptyCommandReply: _cleared, ...rest } = message;
@@ -844,7 +887,8 @@ export function applyPermissionRequest(
     sessionId: ctx.sessionId,
     title: 'Permission requested',
     prompt,
-    commandSnippet: str(rawInput.command),
+    // Never cut: the user allows the whole command, so its tail must be in sight.
+    commandSnippet: wholeCommandOf(rawInput),
     toolName: str(toolCall.kind),
     status: 'pending',
     timestamp: ctx.now,
@@ -989,6 +1033,21 @@ function settleTools(tools: ToolExecution[] | undefined): ToolExecution[] | unde
 }
 
 /**
+ * An ACP v2 agent may write under a new message id after `wrap_up`. The next-step box belongs under the
+ * turn's last reply, so a step an earlier reply of the running turn holds moves there.
+ */
+function withStepOnLastReply(messages: ChatMessage[], lastIndex: number): ChatMessage[] {
+  if (messages[lastIndex]?.nextStep) return messages;
+  const from = runningTurnReplyIndexes(messages).find((index) => messages[index].nextStep);
+  if (from === undefined) return messages;
+  const { nextStep, ...rest } = messages[from];
+  return messages.map((message, index) => {
+    if (index === from) return rest;
+    return index === lastIndex ? { ...message, nextStep } : message;
+  });
+}
+
+/**
  * Ends the agent's turn. A v2 foreground idle does not settle pending
  * permission requests. Only their own cancellation, answer or exit does.
  *
@@ -1002,18 +1061,12 @@ export function closeTurn(
   stopReason?: string,
   preservePendingPermissions = false,
 ): ChatMessage[] {
-  const lastIndex = messages.length - 1;
-  return messages.map((message, index) => {
+  const lastIndex = lastReplyIndex(messages);
+  return withStepOnLastReply(messages, lastIndex).map((message, index) => {
     const card = !preservePendingPermissions && isPendingRequest(message.actionCard)
       ? { ...message.actionCard, status: 'rejected' as const }
       : message.actionCard;
-    const isLastReply =
-      index === lastIndex &&
-      message.role === 'agent' &&
-      !message.compaction &&
-      !message.note &&
-      !message.terminal &&
-      !message.sessionMessage;
+    const isLastReply = index === lastIndex;
     if (card === message.actionCard && !isLastReply) return message;
     // The turn's end, once: a turn closed again (Stop, then its turn end) keeps the first time, and a
     // replayed reply, whose times are not known, gets none.

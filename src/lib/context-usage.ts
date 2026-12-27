@@ -141,10 +141,23 @@ export function agentFills(breakdown: ContextBreakdown): FillRow[] {
 
 const tokensOfChars = (chars: number) => Math.round(chars / CHARS_PER_TOKEN);
 
-/** The characters of the chat as the agent was sent and wrote it: messages, reasoning, and the tools' text. */
+/** Where the agent last finished compacting its context, or -1; a row with no status was saved finished. */
+function lastCompactionIndex(messages: readonly ChatMessage[]): number {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const { compaction } = messages[i];
+    if (compaction && (compaction.status ?? "completed") === "completed") return i;
+  }
+  return -1;
+}
+
+/**
+ * The characters of the chat as the agent was sent and wrote it: messages, reasoning, and the tools' text. After a
+ * compaction the agent holds only its summary and what came since.
+ */
 export function transcriptChars(messages: readonly ChatMessage[]): number {
-  let chars = 0;
-  for (const message of messages) {
+  const compactedAt = lastCompactionIndex(messages);
+  let chars = messages[compactedAt]?.compaction?.summary?.length ?? 0;
+  for (const message of messages.slice(compactedAt + 1)) {
     chars += message.content.length + (message.thinking?.length ?? 0);
     for (const tool of message.tools ?? []) {
       chars += tool.command?.length ?? 0;
@@ -157,11 +170,12 @@ export function transcriptChars(messages: readonly ChatMessage[]): number {
 /**
  * Zorvo's count for an agent that reports only the total: the chat and the instruction files it can
  * measure, and the rest of `used` as one row for the system prompt, tools, skills and memory together.
+ * The chat is counted as no more than the files leave of `used`: an agent may drop messages without saying so.
  */
 export function zorvoFills(used: number, messageChars: number, files: readonly InstructionFile[]): FillRow[] {
-  const messages = tokensOfChars(messageChars);
   const items = files.map((file) => ({ name: file.path, tokens: tokensOfChars(file.bytes) }));
   const instructions = items.reduce((sum, item) => sum + item.tokens, 0);
+  const messages = Math.min(tokensOfChars(messageChars), Math.max(0, used - instructions));
   const rows: FillRow[] = [{ label: CATEGORY_LABELS.messages, tokens: messages, items: [], more: 0, isEstimate: true }];
   if (instructions > 0) rows.push({ label: CATEGORY_LABELS.instructionFiles, tokens: instructions, items, more: 0, isEstimate: true });
   rows.push({ label: "Everything else", tokens: Math.max(0, used - messages - instructions), items: [], more: 0, isEstimate: true });

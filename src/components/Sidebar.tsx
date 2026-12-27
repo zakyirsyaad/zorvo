@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, FolderPlus, PanelLeft, PanelsTopLeft, Pin } from "lucide-react";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
@@ -6,8 +6,11 @@ import { TOP_BAR_TRAFFIC_LIGHT_INSET_PX } from "./TopBar";
 import { isInUse, type EnabledSettings } from "../lib/enabled-agents";
 import type { AgentProfile, Session, Workspace } from "../types";
 import type { PullRequestStatus } from "../hooks/usePullRequest";
+import { useNow } from "../hooks/useNow";
+import { useSessionAnswers } from "../hooks/useSessionAnswers";
+import { useStableCallbacks } from "../hooks/useStableCallbacks";
 import { FolderGroup } from "./sidebar/FolderGroup";
-import { RemoveProjectDialog, type PendingProjectRemoval } from "./sidebar/RemoveProjectDialog";
+import { RemoveProjectDialog } from "./sidebar/RemoveProjectDialog";
 import { SessionTree, type SessionListContext } from "./sidebar/SessionList";
 import { SidebarFilter } from "./sidebar/SidebarFilter";
 import { SidebarSearch } from "./sidebar/SidebarSearch";
@@ -135,25 +138,117 @@ const EMPTY_FILTER_TEXT: Record<Exclude<FilterId, "all">, string> = {
   working: "No sessions are working.",
 };
 
+const REMOVE_BLOCKED = "A session in this project is working. Stop it or wait until it finishes.";
+
+/** What the Remove project dialog says it will delete. */
+function removalCounts(sessions: readonly Session[]) {
+  const archivedCount = sessions.filter(isArchived).length;
+  const pinnedCount = sessions.filter((s) => !isArchived(s) && isShownPinned(s)).length;
+  const activeCount = sessions.length - archivedCount - pinnedCount;
+  return { activeCount, pinnedCount, archivedCount, totalCount: sessions.length };
+}
+
+/** Asked when the caller has no answer: no session is busy, waiting or at work. */
+const NEVER = () => false;
+const NO_SETTINGS: EnabledSettings = {};
+
+/**
+ * App renders for every streamed chunk, and nothing here changes with the text an agent writes. So
+ * what the list needs is made stable first (the answers about each session, and the callbacks App
+ * writes inline), and the list itself is drawn again only when one of them says something new.
+ */
 export function Sidebar({
+  footer,
+  isHidden = false,
+  settings = NO_SETTINGS,
+  isSessionBusy = NEVER,
+  isSessionStarting = NEVER,
+  hasBackgroundTasks = NEVER,
+  isSessionWaiting = NEVER,
+  usesComputer = NEVER,
+  onHide,
+  onNewSession,
+  onOpenFolder,
+  onOpenGallery,
+  onSelectSession,
+  onOpenRun,
+  onNewSessionIn,
+  onStopSession,
+  onDeleteSession,
+  onRenameSession,
+  onPinSession,
+  onArchiveSession,
+  onRevealFolder,
+  onCopyFolderPath,
+  onArchiveFolderSessions,
+  onRemoveFolder,
+  ...rest
+}: SidebarProps) {
+  const answers = useSessionAnswers(rest.sessions, {
+    isSessionBusy,
+    isSessionStarting,
+    hasBackgroundTasks,
+    isSessionWaiting,
+    usesComputer,
+  });
+  const callbacks = useStableCallbacks({
+    onHide,
+    onNewSession,
+    onOpenFolder,
+    onOpenGallery,
+    onSelectSession,
+    onOpenRun,
+    onNewSessionIn,
+    onStopSession,
+    onDeleteSession,
+    onRenameSession,
+    onPinSession,
+    onArchiveSession,
+    onRevealFolder,
+    onCopyFolderPath,
+    onArchiveFolderSessions,
+    onRemoveFolder,
+  });
+  return (
+    <aside
+      hidden={isHidden}
+      className="w-66 shrink-0 flex flex-col justify-between border-r border-border bg-ground select-none text-ui text-fg-secondary"
+    >
+      <SidebarList {...rest} settings={settings} isHidden={isHidden} {...answers} {...callbacks} />
+      {/* The footer draws its own top border and surface; a wrapper here would double them. */}
+      {footer}
+    </aside>
+  );
+}
+
+type SidebarListProps = Omit<SidebarProps, "footer"> &
+  Required<
+    Pick<
+      SidebarProps,
+      "settings" | "isSessionBusy" | "isSessionStarting" | "hasBackgroundTasks" | "isSessionWaiting" | "usesComputer"
+    >
+  >;
+
+/** Everything above the footer: the search, the filter and the sessions. */
+const SidebarList = memo(function SidebarList({
   workspaces,
   activeWorkspacePath,
   sessions,
   activeSessionId,
   activeRunId,
   agents,
-  settings = {},
+  settings,
   onNewSession,
   onOpenFolder,
   onSelectSession,
   onOpenRun,
   onNewSessionIn,
   defaultAgentId,
-  isSessionBusy = () => false,
-  isSessionStarting = () => false,
-  hasBackgroundTasks = () => false,
+  isSessionBusy,
+  isSessionStarting,
+  hasBackgroundTasks,
   pullRequestOf,
-  isSessionWaiting = () => false,
+  isSessionWaiting,
   usesComputer,
   onStopSession,
   onDeleteSession,
@@ -164,18 +259,19 @@ export function Sidebar({
   onCopyFolderPath,
   onArchiveFolderSessions,
   onRemoveFolder,
-  footer,
   isHidden = false,
   onHide,
   artifactCount = 0,
   isGalleryOpen = false,
   onOpenGallery,
-}: SidebarProps) {
+}: SidebarListProps) {
+  // Rows say how long ago a session began; nothing else here draws again as time passes.
+  useNow(undefined, !isHidden);
   const [searchQuery, setSearchQuery] = useState("");
   const [filter, setFilter] = useState<FilterId>("all");
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [collapsedPaths, setCollapsedPaths] = useState<ReadonlySet<string>>(() => new Set());
-  const [pendingRemove, setPendingRemove] = useState<PendingProjectRemoval | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<{ path: string; name: string } | null>(null);
   const query = searchQuery.trim().toLowerCase();
 
   const sessionsByWorkspace = useMemo(() => {
@@ -188,6 +284,7 @@ export function Sidebar({
     }
     return map;
   }, [sessions]);
+  const pendingSessions = pendingRemove ? (sessionsByWorkspace.get(pendingRemove.path) ?? []) : [];
 
   // Pinned sessions sit on top and archived ones at the bottom, out of their workspace.
   // A pinned session of a run stays in the run's group instead, so it is not listed twice.
@@ -248,10 +345,7 @@ export function Sidebar({
   };
 
   return (
-    <aside
-      hidden={isHidden}
-      className="w-66 shrink-0 flex flex-col justify-between border-r border-border bg-ground select-none text-ui text-fg-secondary"
-    >
+    <>
       {/* The window's own buttons float in this header's inset; the rest of it drags the window. */}
       <div
         data-tauri-drag-region
@@ -329,17 +423,7 @@ export function Sidebar({
                     onRemoveFolder(path);
                     return;
                   }
-                  const archivedCount = folderSessions.filter(isArchived).length;
-                  const pinnedCount = folderSessions.filter((s) => !isArchived(s) && isShownPinned(s)).length;
-                  const activeCount = folderSessions.length - archivedCount - pinnedCount;
-                  setPendingRemove({
-                    path,
-                    name: group.name,
-                    activeCount,
-                    pinnedCount,
-                    archivedCount,
-                    totalCount: folderSessions.length,
-                  });
+                  setPendingRemove({ path, name: group.name });
                 }
               : undefined;
             return (
@@ -397,11 +481,11 @@ export function Sidebar({
         )}
       </div>
 
-      {/* The footer draws its own top border and surface; a wrapper here would double them. */}
-      {footer}
       {pendingRemove && onRemoveFolder && (
         <RemoveProjectDialog
-          project={pendingRemove}
+          project={{ ...pendingRemove, ...removalCounts(pendingSessions) }}
+          // Confirming deletes the folder's sessions as they are then, so a turn that started meanwhile blocks it.
+          blockedReason={pendingSessions.some((s) => isSessionBusy(s.id)) ? REMOVE_BLOCKED : null}
           onCancel={() => setPendingRemove(null)}
           onConfirm={() => {
             const path = pendingRemove.path;
@@ -410,6 +494,6 @@ export function Sidebar({
           }}
         />
       )}
-    </aside>
+    </>
   );
-}
+});

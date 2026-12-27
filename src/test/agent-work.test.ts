@@ -70,6 +70,17 @@ describe("agentWorkOf", () => {
     });
   });
 
+  it("does not call the default branch the agent's own because it pushed to it", () => {
+    const work = agentWorkOf([
+      reply(shell("git push -u origin main")),
+      reply(shell("git push --set-upstream origin HEAD:master")),
+      reply(shell("git push -u origin fix/notice")),
+    ]);
+    expect(work.branches).toEqual(["fix/notice"]);
+    // Nor from a session an older version saved.
+    expect(validAgentWork({ branches: ["main", "fix/notice"], pullRequestUrls: [] })?.branches).toEqual(["fix/notice"]);
+  });
+
   it("ignores what did not finish, other programs, and pull requests it only mentioned", () => {
     const work = agentWorkOf([
       reply(shell("git worktree add -b fix/failed wt", "", "failed")),

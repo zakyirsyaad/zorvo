@@ -11,7 +11,8 @@ const CHECK_AGAIN_MS = 10_000;
 const MAX_CHECKS = 3;
 /**
  * The proxy closes a call's record only when NEAR AI ends the response body, which live came well
- * after the agent's turn end. An answer with no record yet is asked again this often, this many times.
+ * after the agent's turn end. An answer with no record yet, or with a call still open, is asked
+ * again this often, this many times.
  */
 const WAIT_AGAIN_MS = 5_000;
 const MAX_WAITS = 24;
@@ -87,17 +88,19 @@ export function usePrivateVerification({ updateMessages, saveSoon, isKnownSessio
     [clearAgain],
   );
 
-  /** No record yet, or the check failed: ask again, on its own longer count. */
-  const noteWaiting = useCallback((sessionId: string, run: number) => {
+  /** No record yet, an open call, or a failed check: ask again, on its own longer count. False once that ran out. */
+  const noteWaiting = useCallback((sessionId: string, run: number): boolean => {
     const entry = timersRef.current.get(sessionId);
-    if (!entry || entry.again !== undefined) return;
+    if (!entry) return false;
+    if (entry.again !== undefined) return true;
     entry.waits += 1;
-    if (entry.waits > MAX_WAITS) return;
+    if (entry.waits > MAX_WAITS) return false;
     entry.again = setTimeout(() => {
       const current = timersRef.current.get(sessionId);
       if (current) current.again = undefined;
       checkRef.current(sessionId, run);
     }, WAIT_AGAIN_MS);
+    return true;
   }, []);
 
   const check = useCallback(
@@ -126,8 +129,13 @@ export function usePrivateVerification({ updateMessages, saveSoon, isKnownSessio
             noteWaiting(sessionId, run);
             return;
           }
-          updateMessages(sessionId, (prev) => foldVerifications(prev, records));
+          const hasOpenCall = records.some((record) => record.open);
+          const isWaiting = hasOpenCall && noteWaiting(sessionId, run);
+          // A call that never closed was never checked, so its reply must not read verified.
+          const settled = isWaiting ? records : records.map(withoutOpenCall);
+          updateMessages(sessionId, (prev) => foldVerifications(prev, settled));
           saveSoon?.(sessionId);
+          if (hasOpenCall) return;
           if (!records.some((record) => record.state === 'checking')) {
             clearAgain(sessionId);
             return;
@@ -166,6 +174,10 @@ export function usePrivateVerification({ updateMessages, saveSoon, isKnownSessio
   );
 
   return { verifyTurn };
+}
+
+function withoutOpenCall(record: VerificationRecord): VerificationRecord {
+  return record.open ? { ...record, state: 'not_signed' } : record;
 }
 
 function clearTimers(entry: SessionTimers) {

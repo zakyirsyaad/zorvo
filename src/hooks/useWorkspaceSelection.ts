@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { PersistedState, Workspace } from '../types';
 import { addRecentFolder, removeRecentFolder } from '../lib/recent-folders';
@@ -38,9 +38,14 @@ export function useWorkspaceSelection(
     setActiveWorkspacePath(path);
   }, []);
 
-  const workspaces = [...state.recentFolders]
-    .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
-    .map(({ name, path }) => ({ name, path }));
+  // The same list until a folder changes: App renders for every streamed chunk, and the sidebar draws from it.
+  const workspaces = useMemo(
+    () =>
+      [...state.recentFolders]
+        .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
+        .map(({ name, path }) => ({ name, path })),
+    [state.recentFolders],
+  );
 
   // After loading, start in the most recently opened folder.
   useEffect(() => {

@@ -4,7 +4,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use zorvo_lib::changes::{list_changes, ChangeKind};
-use zorvo_lib::checkpoints::{create_checkpoint, restore_checkpoint};
+use zorvo_lib::checkpoints::{create_checkpoint, restore_checkpoint, ReportedFile, Restored};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -46,8 +46,29 @@ fn git_path() -> PathBuf {
     PathBuf::from("git")
 }
 
-fn paths(list: &[&str]) -> Vec<String> {
-    list.iter().map(|path| path.to_string()).collect()
+/// Files the agent first changed in the turn right after `checkpoint`.
+fn changed_after(checkpoint: &str, list: &[&str]) -> Vec<ReportedFile> {
+    list.iter()
+        .map(|path| ReportedFile {
+            path: path.to_string(),
+            first_checkpoint: Some(checkpoint.to_string()),
+            is_new_file: None,
+            moved_from: None,
+        })
+        .collect()
+}
+
+fn checkpoint(dir: &Path) -> String {
+    create_checkpoint(&git_path(), dir)
+        .expect("checkpoint")
+        .expect("in a repository")
+}
+
+fn restored(changed: usize) -> Restored {
+    Restored {
+        changed,
+        kept: Vec::new(),
+    }
 }
 
 #[test]
@@ -99,17 +120,20 @@ fn snapshots_pre_turn_edits_and_restores_across_modify_delete_create_and_stage()
         &git_path(),
         &dir,
         &cp,
-        &paths(&[
-            "src/app.ts",
-            "keep.txt",
-            "user-note.txt",
-            "agent-created.ts",
-            "agent-staged.ts",
-        ]),
+        &changed_after(
+            &cp,
+            &[
+                "src/app.ts",
+                "keep.txt",
+                "user-note.txt",
+                "agent-created.ts",
+                "agent-staged.ts",
+            ],
+        ),
     )
     .expect("restore checkpoint");
 
-    assert_eq!(changed, 5);
+    assert_eq!(changed, restored(5));
     assert_eq!(
         fs::read_to_string(dir.join("src/app.ts")).expect("read app"),
         "user-pre-turn\n"
@@ -146,8 +170,9 @@ fn leaves_gitignored_files_untouched_and_reports_zero_when_unchanged() {
 
     // Nothing changed -> 0 restored.
     assert_eq!(
-        restore_checkpoint(&git_path(), &dir, &cp, &paths(&["src/app.ts"])).expect("noop"),
-        0
+        restore_checkpoint(&git_path(), &dir, &cp, &changed_after(&cp, &["src/app.ts"]))
+            .expect("noop"),
+        restored(0)
     );
 
     // Update .env and create a file inside ignored/ plus modify tracked file.
@@ -159,10 +184,10 @@ fn leaves_gitignored_files_untouched_and_reports_zero_when_unchanged() {
         &git_path(),
         &dir,
         &cp,
-        &paths(&[".env", "ignored/more.bin", "src/app.ts"]),
+        &changed_after(&cp, &[".env", "ignored/more.bin", "src/app.ts"]),
     )
     .expect("restore");
-    assert_eq!(count, 1);
+    assert_eq!(count, restored(1));
     assert_eq!(
         fs::read_to_string(dir.join("src/app.ts")).expect("restored"),
         "v1\n"
@@ -202,10 +227,10 @@ fn works_before_first_commit_and_rejects_invalid_checkpoint() {
         &git_path(),
         &unborn,
         &cp,
-        &paths(&["draft.txt", "extra.txt"]),
+        &changed_after(&cp, &["draft.txt", "extra.txt"]),
     )
     .expect("restore unborn");
-    assert_eq!(changed, 2);
+    assert_eq!(changed, restored(2));
     assert_eq!(
         fs::read_to_string(unborn.join("draft.txt")).expect("read draft"),
         "before turn\n"
@@ -220,12 +245,18 @@ fn works_before_first_commit_and_rejects_invalid_checkpoint() {
         }]
     );
 
-    assert!(restore_checkpoint(&git_path(), &unborn, "not-a-sha", &paths(&["draft.txt"])).is_err());
+    assert!(restore_checkpoint(
+        &git_path(),
+        &unborn,
+        "not-a-sha",
+        &changed_after(&cp, &["draft.txt"])
+    )
+    .is_err());
     assert!(restore_checkpoint(
         &git_path(),
         &unborn,
         &"0".repeat(40),
-        &paths(&["draft.txt"])
+        &changed_after(&cp, &["draft.txt"])
     )
     .is_err());
 
@@ -245,10 +276,10 @@ fn restores_only_the_named_files_and_keeps_the_rest() {
     fs::write(dir.join("notes.md"), "mine\n").expect("user note");
     fs::write(dir.join("keep.txt"), "user edit\n").expect("user edit");
 
-    let changed =
-        restore_checkpoint(&git_path(), &dir, &cp, &paths(&["src/app.ts"])).expect("restore");
+    let changed = restore_checkpoint(&git_path(), &dir, &cp, &changed_after(&cp, &["src/app.ts"]))
+        .expect("restore");
 
-    assert_eq!(changed, 1);
+    assert_eq!(changed, restored(1));
     assert_eq!(
         fs::read_to_string(dir.join("src/app.ts")).expect("app"),
         "v1\n"
@@ -264,10 +295,10 @@ fn restores_only_the_named_files_and_keeps_the_rest() {
             &git_path(),
             &dir,
             &cp,
-            &paths(&["/etc/passwd", "../outside"])
+            &changed_after(&cp, &["/etc/passwd", "../outside"])
         )
         .expect("outside"),
-        0
+        restored(0)
     );
 
     fs::remove_dir_all(dir).ok();
@@ -293,11 +324,11 @@ fn skips_nested_repositories_and_large_untracked_files() {
         &git_path(),
         &dir,
         &cp,
-        &paths(&["worktrees/x", "render.mp4", "src/app.ts"]),
+        &changed_after(&cp, &["worktrees/x", "render.mp4", "src/app.ts"]),
     )
     .expect("restore despite the nested repository");
 
-    assert_eq!(changed, 1);
+    assert_eq!(changed, restored(1));
     assert!(nested.join("f.txt").exists());
     assert!(dir.join("render.mp4").exists());
     assert_eq!(
@@ -318,5 +349,243 @@ fn gives_up_a_checkpoint_that_runs_over_its_budget() {
     );
     assert!(checkpoint.is_err());
 
+    fs::remove_dir_all(dir).ok();
+}
+
+/// What one report of a file says: its path, the checkpoint before the turn that first changed
+/// it, and whether that change made the file.
+fn report(path: &str, first_checkpoint: Option<&str>, is_new_file: Option<bool>) -> ReportedFile {
+    ReportedFile {
+        path: path.to_string(),
+        first_checkpoint: first_checkpoint.map(str::to_string),
+        is_new_file,
+        moved_from: None,
+    }
+}
+
+#[test]
+fn gives_back_the_users_own_file_when_the_agent_edited_it_in_a_later_turn() {
+    let dir = repo("users-file");
+    let first = checkpoint(&dir);
+    // Between the two messages the user writes notes.md, and the agent makes plan.md.
+    fs::write(dir.join("notes.md"), "mine\n").expect("user note");
+    let second = checkpoint(&dir);
+    fs::write(dir.join("notes.md"), "mine\nand the agent's\n").expect("agent edit");
+    fs::write(dir.join("plan.md"), "agent\n").expect("agent file");
+
+    // An agent that never read notes.md reports it as new: the later checkpoint knows better.
+    let done = restore_checkpoint(
+        &git_path(),
+        &dir,
+        &first,
+        &[
+            report("notes.md", Some(&second), Some(true)),
+            report("plan.md", Some(&second), Some(true)),
+        ],
+    )
+    .expect("restore");
+
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).expect("the user's file"),
+        "mine\n"
+    );
+    assert!(!dir.join("plan.md").exists());
+    assert_eq!(done, restored(2));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn keeps_and_names_a_file_the_checkpoint_left_out() {
+    let dir = repo("left-out");
+    // Too large for a checkpoint, so it holds no copy of the user's file.
+    let big = vec![b'x'; (zorvo_lib::checkpoints::MAX_UNTRACKED_BYTES + 1) as usize];
+    fs::write(dir.join("data.csv"), &big).expect("user data");
+    let first = checkpoint(&dir);
+    fs::write(dir.join("data.csv"), "shrunk\n").expect("agent edit");
+    fs::write(dir.join("src/app.ts"), "agent\n").expect("agent edit");
+
+    let done = restore_checkpoint(
+        &git_path(),
+        &dir,
+        &first,
+        &[
+            report("data.csv", Some(&first), Some(false)),
+            report("src/app.ts", Some(&first), Some(false)),
+        ],
+    )
+    .expect("restore");
+
+    assert_eq!(
+        done,
+        Restored {
+            changed: 1,
+            kept: vec!["data.csv".to_string()],
+        }
+    );
+    assert!(dir.join("data.csv").exists());
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn keeps_a_new_file_when_no_checkpoint_can_say_whose_it_is() {
+    let dir = repo("unknown-owner");
+    let first = checkpoint(&dir);
+    fs::write(dir.join("notes.md"), "mine\n").expect("write");
+    fs::create_dir_all(dir.join("drafts")).expect("folder");
+    fs::write(dir.join("drafts/one.md"), "mine\n").expect("write");
+    let gone = "0".repeat(40);
+
+    for before in [None, Some(gone.as_str()), Some("not-a-sha")] {
+        let done = restore_checkpoint(
+            &git_path(),
+            &dir,
+            &first,
+            &[report("notes.md", before, Some(true))],
+        )
+        .expect("restore");
+        assert_eq!(done.kept, ["notes.md"], "{before:?}");
+    }
+    // A folder the agent named says nothing about each file in it.
+    let done = restore_checkpoint(
+        &git_path(),
+        &dir,
+        &first,
+        &[report("drafts", Some(&first), Some(true))],
+    )
+    .expect("restore");
+    assert_eq!(done.kept, ["drafts/one.md"]);
+
+    assert!(dir.join("notes.md").exists());
+    assert!(dir.join("drafts/one.md").exists());
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_first_report_of_a_file_says_whose_it_is_however_its_path_is_written() {
+    let dir = repo("two-names");
+    let first = checkpoint(&dir);
+    fs::write(dir.join("notes.md"), "mine\n").expect("user note");
+    let second = checkpoint(&dir);
+    fs::write(dir.join("notes.md"), "edited\n").expect("agent edit");
+    let third = checkpoint(&dir);
+    fs::write(dir.join("notes.md"), "edited twice\n").expect("agent edit");
+    let absolute = dir.join("notes.md").to_string_lossy().into_owned();
+
+    restore_checkpoint(
+        &git_path(),
+        &dir,
+        &first,
+        &[
+            report("./notes.md", Some(&second), Some(false)),
+            report(&absolute, Some(&third), Some(false)),
+        ],
+    )
+    .expect("restore");
+
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).expect("read"),
+        "mine\n"
+    );
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn gives_back_the_users_own_file_when_the_agent_moved_or_deleted_it() {
+    let dir = repo("moved");
+    let first = checkpoint(&dir);
+    fs::write(dir.join("notes.md"), "mine\n").expect("user note");
+    fs::create_dir_all(dir.join("drafts")).expect("folder");
+    fs::write(dir.join("drafts/one.md"), "mine too\n").expect("user draft");
+    let second = checkpoint(&dir);
+    fs::create_dir_all(dir.join("archive")).expect("folder");
+    fs::rename(dir.join("notes.md"), dir.join("archive/notes.md")).expect("agent move");
+    fs::remove_dir_all(dir.join("drafts")).expect("agent delete");
+
+    // Neither the checkpoint nor the folder has them now: only the one between them does.
+    let done = restore_checkpoint(
+        &git_path(),
+        &dir,
+        &first,
+        &[
+            report("notes.md", Some(&second), None),
+            report("archive/notes.md", Some(&second), None),
+            report("drafts", Some(&second), None),
+        ],
+    )
+    .expect("restore");
+
+    assert_eq!(done, restored(3));
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).expect("the user's note"),
+        "mine\n"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("drafts/one.md")).expect("the user's draft"),
+        "mine too\n"
+    );
+    assert!(!dir.join("archive/notes.md").exists());
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn gives_back_the_users_own_file_when_nothing_else_differs_from_the_checkpoint() {
+    let dir = repo("only-deleted");
+    let first = checkpoint(&dir);
+    fs::write(dir.join("notes.md"), "mine\n").expect("user note");
+    let second = checkpoint(&dir);
+    fs::remove_file(dir.join("notes.md")).expect("agent delete");
+    // The folder is the first checkpoint again, without the note.
+    assert_eq!(checkpoint(&dir), first);
+
+    let done = restore_checkpoint(
+        &git_path(),
+        &dir,
+        &first,
+        &[report("notes.md", Some(&second), Some(false))],
+    )
+    .expect("restore");
+
+    assert_eq!(done, restored(1));
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).expect("the user's note"),
+        "mine\n"
+    );
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn undoes_a_move_only_when_the_file_can_go_back_to_where_it_was() {
+    let dir = repo("moved");
+    fs::create_dir_all(dir.join("ignored")).expect("ignored folder");
+    fs::write(dir.join("ignored/notes.md"), "the only copy\n").expect("write notes");
+    let before = checkpoint(&dir);
+    fs::rename(dir.join("keep.txt"), dir.join("moved.txt")).expect("move a tracked file");
+    fs::rename(dir.join("ignored/notes.md"), dir.join("notes.md")).expect("move an ignored file");
+    let moved = |path: &str, from: &str| ReportedFile {
+        moved_from: Some(from.to_string()),
+        ..report(path, Some(&before), None)
+    };
+
+    let result = restore_checkpoint(
+        &git_path(),
+        &dir,
+        &before,
+        &[
+            moved("moved.txt", "keep.txt"),
+            report("keep.txt", Some(&before), None),
+            moved("notes.md", "ignored/notes.md"),
+            report("ignored/notes.md", Some(&before), None),
+        ],
+    )
+    .expect("restore");
+
+    assert_eq!(result.kept, vec!["notes.md".to_string()]);
+    assert_eq!(result.changed, 2);
+    assert!(!dir.join("moved.txt").exists());
+    assert_eq!(fs::read_to_string(dir.join("keep.txt")).unwrap(), "keep\n");
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.md")).unwrap(),
+        "the only copy\n"
+    );
     fs::remove_dir_all(dir).ok();
 }

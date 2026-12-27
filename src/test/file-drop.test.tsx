@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, act, fireEvent, within } from "@testing-library/react";
 
 type DragHandler = (event: { payload: { type: string; paths?: string[] } }) => void;
@@ -15,6 +15,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
 }));
 
 import App from "../App";
+import { openInspectorTab } from "./inspector-helpers";
 import { fakeTauriInvoke, type FakeTauriStore } from "./setup";
 
 type TauriInternals = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
@@ -34,6 +35,8 @@ async function typeInPrompt(text: string) {
     fireEvent.change(screen.getByRole("textbox", { name: "Prompt" }), { target: { value: text } });
   });
 }
+
+const NOT_ADDED = "The dropped files were not added: there is no message on screen.";
 
 describe("Dropping files onto the window", () => {
   it("shows where files will go while they are dragged, and attaches dropped files to the message", async () => {
@@ -72,7 +75,7 @@ describe("Dropping files onto the window", () => {
     expect(column!.contains(overlay)).toBe(false);
   });
 
-  it("adds nothing to the message from a compare run's panel, which shows no message", async () => {
+  it("says that a drop on a compare run's panel, which shows no message, was not added", async () => {
     const session = (id: string, profileId: string) => ({
       id,
       name: "Fix the login",
@@ -95,8 +98,13 @@ describe("Dropping files onto the window", () => {
     });
 
     await act(async () => {
+      dragHandler({ payload: { type: "enter", paths: ["/Users/test/shot.png"] } });
+    });
+    expect(screen.queryByText("Drop files to add them to your message")).toBeNull();
+    await act(async () => {
       dragHandler({ payload: { type: "drop", paths: ["/Users/test/shot.png"] } });
     });
+    expect(screen.getByText(NOT_ADDED)).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Open Claude Code" }));
     });
@@ -115,11 +123,84 @@ describe("Dropping files onto the window", () => {
     await act(async () => {
       dragHandler({ payload: { type: "drop", paths: ["/Users/test/shot.png"] } });
     });
+    expect(screen.getByText(NOT_ADDED)).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole("link", { name: "Back to sessions" }));
     });
 
     expect(screen.queryByRole("list", { name: "Attachments" })).toBeNull();
+  });
+
+  describe("while something else has the chat's place", () => {
+    const click = async (element: HTMLElement) => {
+      await act(async () => {
+        fireEvent.click(element);
+      });
+    };
+    const inspector = () => within(screen.getByRole("region", { name: "Inspector" }));
+    const openPage = async () => {
+      await click(await screen.findByRole("button", { name: "Artifacts, 1" }));
+      await click(within(screen.getByRole("region", { name: "Artifact gallery" })).getByRole("button", { name: /Session list/ }));
+    };
+
+    beforeEach(async () => {
+      (window as unknown as { __FAKE_TAURI_STORE__: FakeTauriStore }).__FAKE_TAURI_STORE__.state.sessions = [
+        { id: "s-1", name: "Alpha work", profileId: "claude-code", cwd: "/Users/test/developer/zorvo", status: "terminated", createdAt: 1, transport: "acp" },
+      ];
+      const page = { id: "a-0123456789abcdef", title: "Session list", sourcePath: "/w/r.html", versions: [{ n: 1, at: 1, bytes: 9 }] };
+      vi.spyOn(tauriInternals(), "invoke").mockImplementation((cmd, args) => {
+        if (cmd === "artifact_list") return Promise.resolve([{ sessionId: "s-1", artifacts: [page] }]);
+        if (cmd === "session_changes") return Promise.resolve([{ path: "src/app.ts", oldPath: null, kind: "modified" }]);
+        if (cmd === "session_diff_stats") {
+          return Promise.resolve([{ path: "src/app.ts", oldPath: null, kind: "modified", added: 12, removed: 3, isBinary: false }]);
+        }
+        if (cmd === "session_diff_targets") return Promise.resolve({ base: null });
+        return fakeTauriInvoke(cmd, args);
+      });
+      await act(async () => {
+        render(<App />);
+      });
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ["the gallery", async () => click(await screen.findByRole("button", { name: "Artifacts, 1" }))],
+      ["an expanded page", async () => {
+        await openPage();
+        await click(await screen.findByRole("button", { name: "Expand" }));
+      }],
+      ["the full review", async () => {
+        await openInspectorTab("Changes");
+        await click(await inspector().findByRole("button", { name: /Open the diff/ }));
+      }],
+      ["the expanded browser", async () => {
+        await openInspectorTab("Browser");
+        await click(await inspector().findByRole("button", { name: "Expand browser" }));
+      }],
+    ])("adds nothing to the message behind %s, and says so", async (_name, show) => {
+      await show();
+
+      await act(async () => {
+        dragHandler({ payload: { type: "drop", paths: ["/Users/test/shot.png"] } });
+      });
+
+      // The gallery draws the notice itself, over the one in the sheet it hides.
+      expect(screen.getAllByText(NOT_ADDED).filter((notice) => !notice.closest(".hidden"))).toHaveLength(1);
+      expect(screen.queryByRole("list", { name: "Attachments", hidden: true })).toBeNull();
+    });
+
+    it("still adds a file while the review shows beside the chat", async () => {
+      await openInspectorTab("Changes");
+      await click(await inspector().findByRole("button", { name: /Open the diff/ }));
+      await click(screen.getByRole("button", { name: "Shrink diff view" }));
+
+      await act(async () => {
+        dragHandler({ payload: { type: "drop", paths: ["/Users/test/shot.png"] } });
+      });
+
+      expect(attachedPaths()).toEqual(["/Users/test/shot.png"]);
+    });
   });
 
   it("lists the session folder's files after an @ in the prompt", async () => {

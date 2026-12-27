@@ -20,3 +20,24 @@ export function readWindowMode(search: string): WindowMode {
   }
   return { kind: 'main' };
 }
+
+export interface ReloadOptions {
+  /** Opens on a new session instead of the newest saved one. */
+  opensNewSession: boolean;
+}
+
+const START_PARAM = 'start';
+const NEW_SESSION = 'new';
+
+/** Loads the page again; the main window's page starts over, and its agents end (`end_orphaned_sessions`). */
+export function reloadWindow({ opensNewSession }: ReloadOptions): void {
+  if (opensNewSession) window.location.search = `?${START_PARAM}=${NEW_SESSION}`;
+  else window.location.reload();
+}
+
+/** Whether this page was loaded to open on a new session. Asked once: the next reload opens the newest one again. */
+export function takeStartsOnNewSession(): boolean {
+  if (new URLSearchParams(window.location.search).get(START_PARAM) !== NEW_SESSION) return false;
+  window.history.replaceState(null, '', window.location.pathname);
+  return true;
+}

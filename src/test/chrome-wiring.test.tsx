@@ -351,7 +351,9 @@ describe("Window chrome wiring", () => {
             isDraft: false,
             checks: { passing: 3, failing: 0, pending: 0, skipped: 0 },
           })
-        : fakeTauriInvoke(cmd, args)
+        : cmd === "github_status"
+          ? Promise.resolve({ state: "signed-in", login: "octocat", name: null, message: null, canConnect: false })
+          : fakeTauriInvoke(cmd, args)
     );
     await renderApp();
 

@@ -6,6 +6,7 @@ import { QuestionsCard } from "./QuestionsCard";
 import type { QuestionAnswers } from "./UserQuestionsForm";
 import { orderedChoices, permissionTitle, titleHoldsPrompt } from "../lib/permission-copy";
 import { usableQuestions } from "../lib/user-questions";
+import { escapeVisibleLines } from "../lib/visible-text";
 import { settledWords, usableZorvoTool } from "../lib/agent-tool-card";
 import { usableComputerUse } from "../lib/computer-use-card";
 import { ComputerUseCard } from "./chat/ComputerUseCard";
@@ -132,8 +133,10 @@ export function ActionCard({ card, onChoose, disabled = false, agentName = "The 
   }
   // A card Zorvo made for an agent's tool call carries its own title, and its prompt is the task.
   const zorvoTool = usableZorvoTool(card.zorvoTool);
+  // What is read here is what will run: a character that hides or reorders text is spelled out.
+  const prompt = escapeVisibleLines(card.prompt);
   // Keep v2's independent question and operation details together as agent text.
-  const headingPrompt = card.permissionProtocol === "v2" ? "" : card.prompt;
+  const headingPrompt = card.permissionProtocol === "v2" ? "" : prompt;
   const title = zorvoTool ? card.title : permissionTitle(agentName, headingPrompt);
   const showsPrompt = !zorvoTool && !titleHoldsPrompt(headingPrompt);
   const isPending = card.status === "pending";
@@ -156,8 +159,8 @@ export function ActionCard({ card, onChoose, disabled = false, agentName = "The 
       </div>
 
       <RequestingChild id={card.childSessionId} />
-      {showsPrompt && card.prompt.trim() && (
-        <p className="whitespace-pre-wrap break-words text-ui-sm leading-relaxed text-fg-secondary">{card.prompt}</p>
+      {showsPrompt && prompt.trim() && (
+        <p className="whitespace-pre-wrap break-words text-ui-sm leading-relaxed text-fg-secondary">{prompt}</p>
       )}
 
       {zorvoTool && (
@@ -190,7 +193,7 @@ export function ActionCard({ card, onChoose, disabled = false, agentName = "The 
       {/* Command Snippet */}
       {card.commandSnippet && (
         <div className="overflow-x-auto rounded-md border border-border bg-ground px-2.5 py-2 font-mono text-ui-sm text-fg-secondary">
-          <code className="whitespace-pre">{card.commandSnippet}</code>
+          <code className="whitespace-pre">{escapeVisibleLines(card.commandSnippet)}</code>
         </div>
       )}
 

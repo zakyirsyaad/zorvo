@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 type Listener = (event: { payload: unknown }) => void;
 const listeners = new Map<string, Listener[]>();
@@ -21,6 +21,8 @@ import { ArtifactsPanel } from "../components/artifacts/ArtifactsPanel";
 import { defaultProblemLine, shownName, type DesignSystemEntry } from "../lib/design-systems";
 import { parseArtifactCard } from "../lib/artifacts";
 import { ArtifactCardRow } from "../components/chat/ArtifactCardRow";
+import type { ArtifactCommentsState } from "../hooks/useArtifactComments";
+import type { ArtifactComment } from "../types";
 
 const SESSION = "session-1794800000000-k3x9a";
 const KEY = "d-0123456789abcdef";
@@ -49,7 +51,39 @@ const READ = {
   },
 };
 
-function panel(designSystems: DesignSystemEntry[], viewed: Parameters<typeof ArtifactsPanel>[0]["viewed"] = null) {
+const systemComment = (id: string): ArtifactComment => ({
+  id,
+  artifactId: KEY,
+  version: 0,
+  anchor: { kind: "text", quote: "Accent", before: "", after: "" },
+  body: "Make it darker.",
+  createdAt: 1,
+  designSystem: { key: KEY, target: { kind: "token", name: "accent" }, hash: "h" },
+});
+
+const commentsState = (overrides: Partial<ArtifactCommentsState> = {}): ArtifactCommentsState => ({
+  sessionId: SESSION,
+  comments: [],
+  isCommenting: false,
+  setCommenting: vi.fn(),
+  candidate: null,
+  candidateBody: () => "",
+  setCandidateBody: vi.fn(),
+  cancelCandidate: vi.fn(),
+  saveCandidate: vi.fn(() => "saved" as const),
+  startArtboardComment: vi.fn(),
+  missing: new Set<number>(),
+  canvasMissing: new Map(),
+  editComment: vi.fn(),
+  deleteComment: vi.fn(),
+  editDraftOf: () => null,
+  isWritingOn: () => false,
+  setEditDraft: vi.fn(),
+  clearSent: vi.fn(),
+  ...overrides,
+});
+
+function panel(designSystems: DesignSystemEntry[], viewed: Parameters<typeof ArtifactsPanel>[0]["viewed"] = null, comments?: ArtifactCommentsState) {
   const onView = vi.fn();
   render(
     <ArtifactsPanel
@@ -63,6 +97,7 @@ function panel(designSystems: DesignSystemEntry[], viewed: Parameters<typeof Art
       cwd="/w"
       canvases={[{ key: "c-0123456789abcdef", folder: "/w/c", relative: "c", title: "Checkout", shownAt: 1, artboards: 2 }]}
       designSystems={designSystems}
+      comments={comments}
     />,
   );
   return onView;
@@ -90,6 +125,35 @@ describe("design systems in the Artifacts tab", () => {
     panel([ENTRY]);
     fireEvent.click(screen.getByRole("button", { name: "Remove Acme from Artifacts" }));
     expect(invoke).toHaveBeenCalledWith("ds_forget", { sessionId: SESSION, key: KEY });
+  });
+
+  it("asks before removing a system whose comments go with it", () => {
+    const forgets = () => invoke.mock.calls.filter(([cmd]) => cmd === "ds_forget").map(([, args]) => args);
+    panel([ENTRY], null, commentsState({ comments: [systemComment("c-1"), systemComment("c-2")] }));
+    const remove = screen.getByRole("button", { name: "Remove Acme from Artifacts" });
+
+    fireEvent.click(remove);
+    const question = screen.getByRole("dialog", { name: "Remove Acme" });
+    expect(question.textContent).toContain("Remove Acme? Its 2 comments are deleted too.");
+    expect(forgets()).toEqual([]);
+
+    fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(forgets()).toEqual([]);
+
+    fireEvent.click(remove);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Remove Acme" })).getByRole("button", { name: "Remove" }));
+    expect(forgets()).toEqual([{ sessionId: SESSION, key: KEY }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks before removing a system with a half-written comment on it", () => {
+    panel([ENTRY], null, commentsState({ isWritingOn: (sessionId, id) => sessionId === SESSION && id === KEY }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Acme from Artifacts" }));
+
+    expect(screen.getByRole("dialog", { name: "Remove Acme" }).textContent).toContain("Remove Acme? Its 1 comment is deleted too.");
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === "ds_forget")).toEqual([]);
   });
 
   it("shows the viewer with its notes and hands the shell its state", async () => {
@@ -197,23 +261,7 @@ describe("out of date and Sync again", () => {
 describe("comment mode in the design system viewer", () => {
   it("turns comment mode on through the session's comments", async () => {
     const setCommenting = vi.fn();
-    const comments = {
-      sessionId: SESSION,
-      comments: [],
-      isCommenting: false,
-      setCommenting,
-      candidate: null,
-      candidateBody: () => "",
-      setCandidateBody: vi.fn(),
-      cancelCandidate: vi.fn(),
-      saveCandidate: vi.fn(() => "saved" as const),
-      startArtboardComment: vi.fn(),
-      missing: new Set<number>(),
-      canvasMissing: new Map(),
-      editComment: vi.fn(),
-      deleteComment: vi.fn(),
-      clearSent: vi.fn(),
-    };
+    const comments = commentsState({ setCommenting });
     const addReview = { inMessage: new Set<string>(), blockedReason: undefined, add: vi.fn(), addCanvas: vi.fn(), addDesignSystem: vi.fn() };
     render(
       <ArtifactsPanel
@@ -232,5 +280,14 @@ describe("comment mode in the design system viewer", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Comment" }));
     expect(setCommenting).toHaveBeenCalledWith(true);
+  });
+
+  it("turns comment mode off on Reload, since the new view starts without it", async () => {
+    const comments = commentsState({ isCommenting: true });
+    panel([ENTRY], { designSystemKey: KEY }, comments);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reload" }));
+
+    expect(comments.setCommenting).toHaveBeenCalledWith(false);
   });
 });

@@ -13,7 +13,7 @@ use super::billing::{BillingApi, CostAnswer, KeyCheck, OfflineBilling};
 use super::client::{
     Balance, CreatedSession, CreatedTopup, CreditsApi, ModelPrice, PromoResult, Stock, TopupState,
 };
-use super::device::{MemoryStore, SecretStore, DEVICE_SECRET};
+use super::device::{MemoryStore, SecretStore, DEVICE_SECRET, DEVICE_SECRET_NEXT};
 use super::local_state::LocalState;
 use super::proxy::PrivateProxy;
 use super::service::PrivateMode;
@@ -492,7 +492,16 @@ impl Harness {
         Self::with_billing(Arc::new(CheckBilling(check)))
     }
 
+    /// A harness whose proxy forwards to `upstream` instead of a closed port.
+    pub(crate) fn with_upstream(upstream: &str) -> Self {
+        Self::build(Arc::new(OfflineBilling), upstream)
+    }
+
     fn with_billing(billing: Arc<dyn BillingApi>) -> Self {
+        Self::build(billing, "http://127.0.0.1:1/v1")
+    }
+
+    fn build(billing: Arc<dyn BillingApi>, upstream: &str) -> Self {
         let store = Arc::new(TestStore::default());
         let api = Arc::new(FakeCredits::default());
         let opened = Arc::new(Mutex::new(Vec::new()));
@@ -500,7 +509,7 @@ impl Harness {
         let recorder = Arc::clone(&opened);
         let opens_fail = Arc::new(AtomicBool::new(false));
         let failing = Arc::clone(&opens_fail);
-        let proxy = Arc::new(PrivateProxy::with_upstream("http://127.0.0.1:1/v1"));
+        let proxy = Arc::new(PrivateProxy::with_upstream(upstream));
         let mode = PrivateMode::new(
             Box::new(Arc::clone(&store)),
             Box::new(Arc::clone(&api)),
@@ -545,6 +554,21 @@ impl Harness {
 
     pub(crate) fn secret(&self, account: &str) -> Option<String> {
         self.store.get(account).expect("store reads")
+    }
+
+    /// The new secrets of restores that are not settled, oldest first.
+    pub(crate) fn next_secrets(&self) -> Vec<String> {
+        self.secret(DEVICE_SECRET_NEXT)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.split(' ').next().map(str::to_string))
+            .collect()
+    }
+
+    pub(crate) fn only_next_secret(&self) -> String {
+        let secrets = self.next_secrets();
+        assert_eq!(secrets.len(), 1, "one restore in flight");
+        secrets[0].clone()
     }
 
     pub(crate) fn state(&self) -> LocalState {

@@ -64,6 +64,49 @@ describe("The inspector in the app", () => {
     expect(inspectorButton()).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("keeps the commit message and the unticked files while another tab shows", async () => {
+    seedWithChanges();
+    await renderApp();
+    await openInspectorTab("Changes");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Include src/app.ts in the commit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "Half a mess" } });
+
+    await openInspectorTab("Files");
+    expect(screen.queryByRole("textbox", { name: "Commit message" })).toBeNull();
+    await openInspectorTab("Changes");
+
+    expect(await screen.findByRole("textbox", { name: "Commit message" })).toHaveValue("Half a mess");
+    expect(screen.getByRole("checkbox", { name: "Include src/app.ts in the commit" })).not.toBeChecked();
+  });
+
+  it("ticks an unticked file again when it was committed while another tab showed", async () => {
+    const spy = seedWithChanges();
+    const seeded = spy.getMockImplementation()!;
+    let paths = ["src/app.ts", "src/main.ts"];
+    spy.mockImplementation((cmd, args) =>
+      cmd === "session_changes" ? Promise.resolve(paths.map((path) => ({ path, oldPath: null, kind: "modified" }))) : seeded(cmd, args),
+    );
+    /** The window's focus reads the list again, whichever tab shows. */
+    const readAgainWith = async (next: string[]) => {
+      paths = next;
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+    };
+    await renderApp();
+    await openInspectorTab("Changes");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Include src/app.ts in the commit" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Include src/main.ts in the commit" }));
+
+    await openInspectorTab("Files");
+    await readAgainWith(["src/main.ts"]);
+    await readAgainWith(["src/app.ts", "src/main.ts"]);
+    await openInspectorTab("Changes");
+
+    expect(await screen.findByRole("checkbox", { name: "Include src/app.ts in the commit" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Include src/main.ts in the commit" })).not.toBeChecked();
+  });
+
   it("opens the full diff from the diff chip, leaving the inspector closed", async () => {
     seedWithChanges();
     await renderApp();
@@ -203,6 +246,111 @@ describe("The inspector in the app", () => {
     await click(screen.getByRole("button", { name: "Close diff view" }));
     expect(screen.queryByRole("complementary", { name: "Diff view" })).toBeNull();
     expect(chat.classList.contains("hidden")).toBe(false);
+  });
+
+  it("reopens the tab it showed last from Cmd+Shift+I, like the button", async () => {
+    seedWithChanges();
+    await renderApp();
+    await openInspectorTab("Files");
+    await closeInspector();
+
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "I", metaKey: true, shiftKey: true });
+    });
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("starts no shell when the arrow keys pass the Terminal tab", async () => {
+    const spy = seedWithChanges();
+    await renderApp();
+    await openInspectorTab("Files");
+    const terminal = screen.getByRole("tab", { name: "Terminal" });
+
+    act(() => screen.getByRole("tab", { name: "Files" }).focus());
+    for (let step = 0; step < 6 && document.activeElement !== terminal; step += 1) {
+      await act(async () => {
+        fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+      });
+    }
+    expect(terminal).toHaveFocus();
+    await act(async () => {
+      fireEvent.keyDown(terminal, { key: "ArrowRight" });
+    });
+    expect(terminal).not.toHaveFocus();
+    expect(callsTo(spy, "workspace_terminal_open")).toHaveLength(0);
+
+    await click(terminal);
+    expect(callsTo(spy, "workspace_terminal_open")).toHaveLength(1);
+  });
+
+  it("puts focus back in the search field from Cmd+K when it is already open", async () => {
+    seedWithChanges();
+    await renderApp();
+    const pressCmdK = async () => {
+      await act(async () => {
+        fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      });
+    };
+    await pressCmdK();
+    const field = screen.getByRole("textbox", { name: "Search sessions" });
+    expect(field).toHaveFocus();
+    act(() => inspectorButton().focus());
+
+    await pressCmdK();
+    expect(field).toHaveFocus();
+  });
+
+  it("keeps the notice about saved sessions set aside when something else fails after it", async () => {
+    const seeded = seedWithChanges();
+    const real = seeded.getMockImplementation()!;
+    seeded.mockImplementation((cmd, args) =>
+      cmd === "take_lost_state_file" ? Promise.resolve("state.json.corrupt-7") : real(cmd, args),
+    );
+    await renderApp();
+    const kept = () => screen.queryByText(/Your old file is kept as state\.json\.corrupt-7/);
+    expect(kept()).toBeInTheDocument();
+
+    await click(screen.getByRole("button", { name: "Actions for zorvo" }));
+    await click(screen.getByRole("menuitem", { name: "Copy path" }));
+    expect(screen.getByText("Could not copy the folder path.")).toBeInTheDocument();
+    expect(kept()).toBeInTheDocument();
+
+    await click(within(kept()!.closest('[role="alert"]') as HTMLElement).getByRole("button", { name: "Dismiss notice" }));
+    expect(kept()).toBeNull();
+    expect(screen.getByText("Could not copy the folder path.")).toBeInTheDocument();
+  });
+
+  describe("a notice while the chat is hidden", () => {
+    /** Something that fails in the sidebar, which is on screen whatever covers the chat: this window has no clipboard. */
+    async function failToCopyThePath() {
+      await click(screen.getByRole("button", { name: "Actions for zorvo" }));
+      await click(screen.getByRole("menuitem", { name: "Copy path" }));
+    }
+    const notice = () => screen.getByText("Could not copy the folder path.");
+
+    it("shows over the full review", async () => {
+      seedWithChanges();
+      await renderApp();
+      await openInspectorTab("Changes");
+      await click(await within(inspector() as HTMLElement).findByRole("button", { name: /Open the diff/ }));
+
+      await failToCopyThePath();
+
+      expect(notice().closest(".hidden")).toBeNull();
+    });
+
+    it("shows over the expanded browser, whose page hides under it", async () => {
+      seedWithChanges();
+      await renderApp();
+      await openInspectorTab("Browser");
+      await click(await within(inspector() as HTMLElement).findByRole("button", { name: "Expand browser" }));
+
+      await failToCopyThePath();
+
+      expect(notice().closest(".hidden")).toBeNull();
+      expect(notice().closest("[data-overlay]")).not.toBeNull();
+    });
   });
 
   it("shows the chat of another session in the same folder, with the review beside it", async () => {

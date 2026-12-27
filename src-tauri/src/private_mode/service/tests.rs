@@ -327,14 +327,14 @@ fn status_promotes_a_next_secret_whose_balance_succeeds() {
 }
 
 #[test]
-fn status_deletes_a_next_secret_the_server_refuses() {
+fn status_keeps_a_next_secret_the_server_does_not_know_yet_and_uses_the_old_one() {
     let h = Harness::with_device(CODE);
     h.store.set(DEVICE_SECRET_NEXT, OTHER_CODE).expect("seed");
     h.api.balance.then(Err(PrivateError::Unauthorized));
     let status = h.mode.status(false);
     assert_eq!(status.device, DeviceState::Ready);
     assert_eq!(h.secret(DEVICE_SECRET).as_deref(), Some(CODE));
-    assert_eq!(h.secret(DEVICE_SECRET_NEXT), None);
+    assert_eq!(h.next_secrets(), vec![OTHER_CODE.to_string()]);
 }
 
 #[test]
@@ -706,7 +706,7 @@ fn an_unreachable_recovery_keeps_next_and_a_later_status_promotes_it() {
     let h = Harness::new();
     h.api.recover.then(Err(PrivateError::Unreachable));
     assert_eq!(h.mode.recover(CODE), Err(PrivateError::Unreachable));
-    let next = h.secret(DEVICE_SECRET_NEXT).expect("next kept");
+    let next = h.only_next_secret();
     assert_eq!(h.secret(DEVICE_SECRET), None);
 
     h.api.balance.then(Ok(balance(70, false)));
@@ -717,16 +717,116 @@ fn an_unreachable_recovery_keeps_next_and_a_later_status_promotes_it() {
 }
 
 #[test]
-fn an_unreachable_recovery_the_server_never_saw_is_dropped_by_a_later_status() {
+fn a_slow_recovery_the_server_takes_after_a_401_is_still_promoted() {
     let h = Harness::with_device(OTHER_CODE);
-    h.api.recover.then(Err(PrivateError::Unreachable));
-    assert_eq!(h.mode.recover(CODE), Err(PrivateError::Unreachable));
-    assert!(h.secret(DEVICE_SECRET_NEXT).is_some());
+    let next = lose_a_recovery(&h);
 
+    // The server still waits on the device's lock, so it does not know NEXT yet.
+    h.api.balance.then(Err(PrivateError::Unauthorized));
+    h.mode.status(false);
+    assert_eq!(h.next_secrets(), vec![next.clone()]);
+    assert_eq!(h.secret(DEVICE_SECRET).as_deref(), Some(OTHER_CODE));
+
+    h.api.balance.then(Ok(balance(70, false)));
+    assert_eq!(h.mode.status(false).balance, Some(balance(70, false)));
+    assert_eq!(h.secret(DEVICE_SECRET), Some(next));
+    assert_eq!(h.secret(DEVICE_SECRET_NEXT), None);
+}
+
+#[test]
+fn restoring_the_same_code_again_sends_the_same_new_secret() {
+    let h = Harness::new();
+    let next = lose_a_recovery(&h);
+    h.api.balance.then(Err(PrivateError::Unauthorized));
+    assert_eq!(h.mode.recover(CODE), Ok(next.clone()));
+    assert_eq!(
+        h.api.count(
+            |c| matches!(c, Call::Recover { new_hash, .. } if *new_hash == secret_hash(&next))
+        ),
+        2
+    );
+    assert_eq!(h.secret(DEVICE_SECRET), Some(next));
+}
+
+#[test]
+fn a_retry_refused_because_the_first_try_went_through_returns_its_code() {
+    let h = Harness::new();
+    let next = lose_a_recovery(&h);
+    h.api.balance.then(Err(PrivateError::Unauthorized));
+    h.api.recover.then(Err(PrivateError::BadRequest));
+    h.api.balance.then(Ok(balance(70, false)));
+    assert_eq!(h.mode.recover(CODE), Ok(next.clone()));
+    assert_eq!(h.secret(DEVICE_SECRET), Some(next));
+}
+
+#[test]
+fn a_retry_of_a_dead_code_drops_its_secret() {
+    let h = Harness::new();
+    lose_a_recovery(&h);
+    h.api.balance.always(Err(PrivateError::Unauthorized));
+    h.api.recover.then(Err(PrivateError::BadRequest));
+    assert_eq!(h.mode.recover(CODE), Err(PrivateError::BadCode));
+    assert_eq!(h.secret(DEVICE_SECRET_NEXT), None);
+}
+
+#[test]
+fn a_retry_refused_while_the_server_cannot_be_asked_keeps_its_secret() {
+    let h = Harness::new();
+    let next = lose_a_recovery(&h);
+    h.api.balance.then(Err(PrivateError::Unauthorized));
+    h.api.recover.then(Err(PrivateError::BadRequest));
+    h.api.balance.then(Err(PrivateError::Unreachable));
+    assert_eq!(h.mode.recover(CODE), Err(PrivateError::Unreachable));
+    assert_eq!(h.next_secrets(), vec![next]);
+}
+
+#[test]
+fn another_codes_restore_keeps_the_first_ones_secret() {
+    let h = Harness::new();
+    let first = lose_a_recovery(&h);
+    h.api.balance.then(Err(PrivateError::Unauthorized));
+    h.api.recover.then(Err(PrivateError::BadRequest));
+    assert_eq!(h.mode.recover(OTHER_CODE), Err(PrivateError::BadCode));
+    assert_eq!(h.next_secrets(), vec![first]);
+}
+
+#[test]
+fn a_different_code_never_gets_the_earlier_restores_answer() {
+    let h = Harness::new();
+    let first = lose_a_recovery(&h);
+    h.api.balance.always(Ok(balance(70, false)));
+    // The first restore went through and brought credits here, which the second would orphan.
+    assert_eq!(h.mode.recover(OTHER_CODE), Err(PrivateError::HasOwnCredits));
+    assert_eq!(h.secret(DEVICE_SECRET), Some(first));
+}
+
+#[test]
+fn a_late_restore_never_replaces_a_device_that_got_credits_meanwhile() {
+    let h = Harness::with_device(OTHER_CODE);
+    let next = lose_a_recovery(&h);
+    h.set_state(&state_with_balance(50));
+    h.api.balance.always(Ok(balance(50, false)));
+    assert_eq!(h.mode.status(false).device, DeviceState::Ready);
+    assert_eq!(h.secret(DEVICE_SECRET).as_deref(), Some(OTHER_CODE));
+    assert_eq!(h.next_secrets(), vec![next.clone()]);
+
+    // Its own code restored: the server no longer knows the old secret, so NEXT replaces it.
+    h.api.balance.then(Ok(balance(50, false)));
+    h.api.balance.then(Err(PrivateError::Unauthorized));
+    h.mode.status(false);
+    assert_eq!(h.secret(DEVICE_SECRET), Some(next));
+}
+
+#[test]
+fn a_secret_the_server_has_not_known_for_a_month_is_dropped() {
+    let h = Harness::with_device(CODE);
+    let written = now_millis() - 31 * 24 * 60 * 60 * 1000;
+    h.store
+        .set(DEVICE_SECRET_NEXT, &format!("{OTHER_CODE} {written}"))
+        .expect("seed");
     h.api.balance.then(Err(PrivateError::Unauthorized));
     h.mode.status(false);
     assert_eq!(h.secret(DEVICE_SECRET_NEXT), None);
-    assert_eq!(h.secret(DEVICE_SECRET).as_deref(), Some(OTHER_CODE));
 }
 
 #[test]
@@ -734,7 +834,7 @@ fn a_retry_finishes_a_recovery_the_server_already_took_instead_of_replacing_next
     let h = Harness::new();
     h.api.recover.then(Err(PrivateError::Unreachable));
     assert_eq!(h.mode.recover(CODE), Err(PrivateError::Unreachable));
-    let next = h.secret(DEVICE_SECRET_NEXT).expect("next kept");
+    let next = h.only_next_secret();
 
     h.api.balance.then(Ok(balance(70, false)));
     assert_eq!(h.mode.recover(CODE), Ok(next.clone()));
@@ -747,7 +847,7 @@ fn a_failed_promotion_keeps_next_and_reads_keychain() {
     let h = Harness::new();
     h.store.fail_writes_to(DEVICE_SECRET);
     assert_eq!(h.mode.recover(CODE), Err(PrivateError::Keychain));
-    let next = h.secret(DEVICE_SECRET_NEXT).expect("next kept");
+    let next = h.only_next_secret();
     assert_eq!(
         h.api.calls(),
         vec![Call::Recover {
@@ -775,7 +875,7 @@ fn forget_deletes_a_moved_device_and_resets_the_state_file() {
     h.mode.create_topup(10).expect("top-up");
     h.api.balance.then(Err(PrivateError::Unauthorized));
     assert_eq!(h.mode.status(false).device, DeviceState::Moved);
-    // A recovery left behind that the server never took is settled and dropped too.
+    // A recovery the server does not know yet may still go through: its secret stays.
     h.store.set(DEVICE_SECRET_NEXT, OTHER_CODE).expect("seed");
     h.api.balance.then(Err(PrivateError::Unauthorized));
     h.mode.forget_device().expect("forgotten");
@@ -783,11 +883,13 @@ fn forget_deletes_a_moved_device_and_resets_the_state_file() {
         secret: OTHER_CODE.into(),
         fresh: false
     }));
-    for account in [DEVICE_SECRET, DEVICE_SECRET_NEXT, NEARAI_KEY] {
+    for account in [DEVICE_SECRET, NEARAI_KEY] {
         assert_eq!(h.secret(account), None, "{account}");
     }
+    assert_eq!(h.next_secrets(), vec![OTHER_CODE.to_string()]);
     assert_eq!(h.state(), LocalState::default());
     assert_eq!(h.mode.open_checkout(TOPUP_ID), Err(PrivateError::NotFound));
+    h.api.balance.then(Err(PrivateError::Unauthorized));
     assert_eq!(h.mode.status(false).device, DeviceState::None);
 }
 
@@ -852,7 +954,7 @@ fn now_secs() -> u64 {
 fn lose_a_recovery(h: &Harness) -> String {
     h.api.recover.then(Err(PrivateError::Unreachable));
     assert_eq!(h.mode.recover(CODE), Err(PrivateError::Unreachable));
-    h.secret(DEVICE_SECRET_NEXT).expect("next kept")
+    h.only_next_secret()
 }
 
 #[test]
@@ -861,7 +963,7 @@ fn forget_never_deletes_a_recovery_it_had_to_settle() {
     let next = lose_a_recovery(&h);
     h.api.balance.then(Err(PrivateError::Unreachable));
     assert_eq!(h.mode.forget_device(), Err(PrivateError::Unreachable));
-    assert_eq!(h.secret(DEVICE_SECRET_NEXT), Some(next.clone()));
+    assert_eq!(h.next_secrets(), vec![next.clone()]);
     assert_eq!(h.secret(DEVICE_SECRET).as_deref(), Some(OTHER_CODE));
 
     // NEXT's balance succeeds: the recovery is promoted, and nothing deleted

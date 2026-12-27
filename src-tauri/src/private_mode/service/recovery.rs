@@ -1,5 +1,5 @@
-//! Recovery: moving a device to this Mac with a recovery code, settling a
-//! recovery left in `device-secret-next`, and forgetting a device.
+//! Recovery: moving a device to this Mac with a recovery code, settling the
+//! recoveries left in `device-secret-next`, and forgetting a device.
 
 use std::sync::atomic::Ordering;
 
@@ -9,6 +9,7 @@ use super::super::device::{
     NEARAI_KEY,
 };
 use super::super::local_state::LocalState;
+use super::super::unconfirmed::{self, Unconfirmed};
 use super::super::PrivateError;
 use super::{has_own_credits, lock, now_millis, PrivateMode, ROTATION_WINDOW_MS};
 
@@ -21,34 +22,100 @@ impl PrivateMode {
         self.finish_recovery_locked(fresh)
     }
 
-    /// Settles a recovery left in `device-secret-next`, with `handover` held:
-    /// a balance with it that succeeds means the server took it, so it is
-    /// promoted; a `401` means the server never did, so it is deleted; any
-    /// other error leaves it for next time.
+    /// Settles the recoveries left in `device-secret-next`, with `handover` held:
+    /// a balance with one's secret that succeeds means the server took it, so it
+    /// is promoted. A `401` only means the server does not know the secret yet: a
+    /// recovery can still wait there for the device's lock, so the secret stays
+    /// and is asked about again. Any other error leaves everything for next time.
     pub(super) fn finish_recovery_locked(
         &self,
         fresh: bool,
     ) -> Result<Option<(String, Balance)>, PrivateError> {
-        let Some(next) = self.store.get(DEVICE_SECRET_NEXT)? else {
-            return Ok(None);
-        };
-        if self.store.get(DEVICE_SECRET)?.as_deref() == Some(next.as_str()) {
-            // Already promoted; only its delete failed.
-            self.store.delete(DEVICE_SECRET_NEXT)?;
-            return Ok(None);
+        let settled = self.settle_unconfirmed(fresh)?;
+        Ok(settled.map(|(entry, balance)| (entry.secret, balance)))
+    }
+
+    fn settle_unconfirmed(
+        &self,
+        fresh: bool,
+    ) -> Result<Option<(Unconfirmed, Balance)>, PrivateError> {
+        for entry in self.unconfirmed()? {
+            let current = self.store.get(DEVICE_SECRET)?;
+            if current.as_deref() == Some(entry.secret.as_str()) {
+                // Already promoted; only its delete failed.
+                self.drop_unconfirmed(&entry.secret)?;
+                continue;
+            }
+            match self.api.balance(&entry.secret, fresh) {
+                Ok(balance) => {
+                    if self.is_in_use(current.as_deref(), fresh)? {
+                        continue;
+                    }
+                    self.promote(&entry.secret, false)?;
+                    self.remember_balance(&balance);
+                    return Ok(Some((entry, balance)));
+                }
+                Err(PrivateError::Unauthorized) => self.note_unknown(entry),
+                Err(error) => return Err(error),
+            }
         }
-        match self.api.balance(&next, fresh) {
-            Ok(balance) => {
-                self.promote(&next, false)?;
-                self.remember_balance(&balance);
-                Ok(Some((next, balance)))
-            }
-            Err(PrivateError::Unauthorized) => {
-                self.store.delete(DEVICE_SECRET_NEXT)?;
-                Ok(None)
-            }
+        Ok(None)
+    }
+
+    /// Whether `current` still opens a device with credits of its own. Since an
+    /// unconfirmed recovery no longer keeps this Mac's device from being used,
+    /// one that goes through late must not replace the only copy of a secret
+    /// that got credits meanwhile. A secret the server no longer knows is free
+    /// to go: that is this Mac's own code restored.
+    fn is_in_use(&self, current: Option<&str>, fresh: bool) -> Result<bool, PrivateError> {
+        let Some(current) = current.filter(|_| has_own_credits(&self.load_state())) else {
+            return Ok(false);
+        };
+        match self.api.balance(current, fresh) {
+            Ok(_) => Ok(true),
+            Err(PrivateError::Unauthorized) => Ok(false),
             Err(error) => Err(error),
         }
+    }
+
+    fn unconfirmed(&self) -> Result<Vec<Unconfirmed>, PrivateError> {
+        let text = self.store.get(DEVICE_SECRET_NEXT)?.unwrap_or_default();
+        Ok(unconfirmed::parse(&text))
+    }
+
+    /// Keeps `entry` as the newest unconfirmed secret, in place of an older line of its own.
+    fn keep_unconfirmed(&self, entry: Unconfirmed) -> Result<(), PrivateError> {
+        let mut entries = self.unconfirmed()?;
+        entries.retain(|other| other.secret != entry.secret);
+        entries.push(entry);
+        self.store
+            .set(DEVICE_SECRET_NEXT, &unconfirmed::format(&entries))
+    }
+
+    fn drop_unconfirmed(&self, secret: &str) -> Result<(), PrivateError> {
+        let mut entries = self.unconfirmed()?;
+        entries.retain(|entry| entry.secret != secret);
+        if entries.is_empty() {
+            return self.store.delete(DEVICE_SECRET_NEXT);
+        }
+        self.store
+            .set(DEVICE_SECRET_NEXT, &unconfirmed::format(&entries))
+    }
+
+    /// The server does not know `entry`'s secret. It is dropped only when that has been so for
+    /// long; one without a date gets today's. Best effort: a failed write is tried next time.
+    fn note_unknown(&self, entry: Unconfirmed) {
+        let now = now_millis();
+        let _ = if entry.is_expired(now) {
+            self.drop_unconfirmed(&entry.secret)
+        } else if entry.at.is_none() {
+            self.keep_unconfirmed(Unconfirmed {
+                at: Some(now),
+                ..entry
+            })
+        } else {
+            Ok(())
+        };
     }
 
     /// Makes `next` this Mac's secret once the server holds its hash. The old
@@ -63,9 +130,9 @@ impl PrivateMode {
         self.store.set(DEVICE_SECRET, next)?;
         self.registered.store(true, Ordering::SeqCst);
         *lock(&self.unsaved_key) = None;
-        // A leftover copy equals the secret now; `finish_recovery_locked`
-        // deletes it next time without promoting it again.
-        let _ = self.store.delete(DEVICE_SECRET_NEXT);
+        // A leftover copy equals the secret now; `settle_unconfirmed`
+        // drops it next time without promoting it again.
+        let _ = self.drop_unconfirmed(next);
         self.change_state(|old| LocalState {
             recovery_saved: false,
             recovery_prompted: false,
@@ -80,12 +147,18 @@ impl PrivateMode {
     /// Moves the device behind the typed code to this Mac and returns this
     /// Mac's new code. The new code is stored under `device-secret-next`
     /// before the server is called, so it is never lost: a failure after the
-    /// server took it is finished by the next `status`.
+    /// server took it is finished by the next `status`. The same code typed
+    /// again sends the same new secret, so whichever try the server takes, this
+    /// Mac holds the secret it stored.
     pub fn recover(&self, input: &str) -> Result<String, PrivateError> {
         let typed = normalize_recovery_code(input).ok_or(PrivateError::BadCode)?;
         let _guard = lock(&self.handover);
-        if let Some((promoted, _)) = self.finish_recovery_locked(false)? {
-            return Ok(promoted);
+        let typed_hash = secret_hash(&typed);
+        if let Some((entry, _)) = self.settle_unconfirmed(false)? {
+            // An earlier restore of another code is not the answer to this one.
+            if entry.typed_hash.is_none_or(|hash| hash == typed_hash) {
+                return Ok(entry.secret);
+            }
         }
         let same_device = self.is_own_code(&typed)?;
         // Only a secret this Mac still holds has credits to orphan: with the
@@ -95,16 +168,52 @@ impl PrivateMode {
         if !same_device && has_own_secret && has_own_credits(&self.load_state()) {
             return Err(PrivateError::HasOwnCredits);
         }
-        let new = new_recovery_code()?;
-        self.store.set(DEVICE_SECRET_NEXT, &new)?;
+        let earlier = self
+            .unconfirmed()?
+            .into_iter()
+            .find(|entry| entry.typed_hash.as_deref() == Some(typed_hash.as_str()));
+        let is_retry = earlier.is_some();
+        let new = match earlier {
+            Some(entry) => entry.secret,
+            None => new_recovery_code()?,
+        };
+        self.keep_unconfirmed(Unconfirmed {
+            secret: new.clone(),
+            at: Some(now_millis()),
+            typed_hash: Some(typed_hash),
+        })?;
         match self.api.recover(&typed, &secret_hash(&new)) {
             Ok(()) => {
                 self.promote(&new, same_device)?;
                 self.remember_recovered_balance(&new);
                 Ok(new)
             }
+            Err(PrivateError::BadRequest) if is_retry => {
+                self.settle_refused_retry(&new, same_device)
+            }
             Err(PrivateError::BadRequest) => {
-                self.store.delete(DEVICE_SECRET_NEXT)?;
+                self.drop_unconfirmed(&new)?;
+                Err(PrivateError::BadCode)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The server no longer has a device behind the typed code. Either the earlier try moved it
+    /// to `secret`, or neither try ever will.
+    fn settle_refused_retry(
+        &self,
+        secret: &str,
+        same_device: bool,
+    ) -> Result<String, PrivateError> {
+        match self.api.balance(secret, false) {
+            Ok(balance) => {
+                self.promote(secret, same_device)?;
+                self.remember_balance(&balance);
+                Ok(secret.to_string())
+            }
+            Err(PrivateError::Unauthorized) => {
+                self.drop_unconfirmed(secret)?;
                 Err(PrivateError::BadCode)
             }
             Err(error) => Err(error),
@@ -158,6 +267,9 @@ impl PrivateMode {
     ///   has not seen the recovered device's code yet (the next status shows it);
     /// - a device that is not moved and has credits or a top-up: `HasOwnCredits`.
     ///
+    /// The secret of a recovery the server does not know yet stays, since the
+    /// recovery may still go through.
+    ///
     /// Without a device it only resets the state file.
     pub fn forget_device(&self) -> Result<(), PrivateError> {
         let _guard = lock(&self.handover);
@@ -181,7 +293,7 @@ impl PrivateMode {
                 }
             }
         }
-        for account in [NEARAI_KEY, DEVICE_SECRET_NEXT, DEVICE_SECRET] {
+        for account in [NEARAI_KEY, DEVICE_SECRET] {
             self.store.delete(account)?;
         }
         self.registered.store(false, Ordering::SeqCst);

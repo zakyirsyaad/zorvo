@@ -1,7 +1,8 @@
 # Computer use — design
 
 Date: 2026-11-17
-Status: looking is built (plan Tasks 1 to 12); acting (Task 13) and full screen (Tasks 14 and 15) are not
+Status: looking is built (plan Tasks 1 to 12); acting (Task 13), full screen (Task 14)
+and the closing round on a real Mac with real agents (Task 15) are not
 Revised 2026-11-21: the driver runs as a private worker and draws an agent cursor (§1, §4, spike 2 in
 §6). The first draft used `mcp --direct` and showed no cursor.
 
@@ -692,8 +693,9 @@ The worker handles one request at a time and cannot cancel one; that comes from 
 - **One driver call at a time.** Two sessions that act at once take turns, call by call.
 - **The worker is not a public interface of the driver.** A new pin can change its protocol; Zorvo
   refuses a version it does not know, so such a pin fails in development before it reaches a user.
-- **Ad-hoc signing:** permissions are asked again after every update, and (if the spike confirms) a
-  process of the same user could change `Zorvo.app`.
+- **Ad-hoc builds only** (a build without the Apple secrets; releases are signed with a Developer ID
+  since 0.14.1, §5): permissions are asked again after every update, and a process of the same user
+  can change `Zorvo.app` (spike item 10). The spikes did not try the second on a Developer ID build.
 - **Apps inside apps:** Simulator and virtual machines show other apps that Zorvo cannot tell apart.
 - **What the agent sees leaves the Mac** through its model provider, and screen text it reports can
   stay in the session's transcript.

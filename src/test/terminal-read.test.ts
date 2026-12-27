@@ -38,6 +38,81 @@ describe("stripTerminalAnsi", () => {
   });
 });
 
+describe("a command line edited at the prompt", () => {
+  // Recorded from `zsh -f -i` in a 60 column window; its prompt is "mac% ".
+  const eol = `\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m${" ".repeat(59)}\r \r\r`;
+  const prompt = `${eol}\x1b[0m\x1b[27m\x1b[24m\x1b[Jmac% \x1b[K\x1b[?2004h`;
+  const enter = "\x1b[?2004l\r\r\n";
+  const older = "whsec_FAKEOLD8fJq2Zx7Lm1";
+  const newer = "whsec_FAKENEW3hQw9Rt5Yb7Nc1";
+  const read = (rawOutput: string) =>
+    formatTerminalReadResult({ tabLabel: "zsh", status: "running", otherTabs: [], rawOutput });
+
+  it("shows the command that ran after Up twice", () => {
+    const line = `echo pnpm test\x1b[9Dgit push origin main${enter}git push origin main\r\n`;
+    expect(stripTerminalAnsi(prompt + line)).toBe("mac% echo git push origin main\ngit push origin main\n");
+    // Before any prompt that tells the window's width, and as bash writes it.
+    expect(stripTerminalAnsi(`mac% ${line}`)).toBe("mac% echo git push origin main\ngit push origin main\n");
+    expect(stripTerminalAnsi(`mac% echo pnpm test${"\b".repeat(9)}git push origin main\r\n`)).toBe(
+      "mac% echo git push origin main\n",
+    );
+  });
+
+  it("never shows a secret typed over a recalled one, or a recalled one's end", () => {
+    const rotated =
+      `${prompt}export HOOK_SECRET="${older}"\x1b[38D${" ".repeat(38)}\x1b[38D` + `HOOK_SECRET="${newer}"${enter}`;
+    expect(read(rotated)).toMatch(/mac% export HOOK_SECRET="\[redacted: Secret\]"$/);
+
+    const recalled = `${prompt}API_TOKEN=FAKEBBBB echo run dev\x1b[17DAAAA8fJq2Zx7Lm1Vt9 echo run dev${enter}`;
+    expect(read(recalled)).toMatch(/mac% API_TOKEN=\[redacted: Secret\] echo run dev$/);
+    // bash inserts the characters instead of drawing the rest of the line again.
+    const inserted = `mac% API_TOKEN=FAKEBBBB echo run dev${"\b".repeat(17)}\x1b[14@AAAA8fJq2Zx7Lm1Vt9${"\x1b[C".repeat(13)}\r\n`;
+    expect(read(inserted)).toMatch(/mac% API_TOKEN=\[redacted: Secret\] echo run dev$/);
+  });
+
+  it("shows a line edited in the middle", () => {
+    const rest = "\x1b[3Ca \x1b[3Cb \x1b[3Cc \x1b[3Cd\x1b[20D";
+    const typed = `${prompt}e\becho aaaa bbbb cccc dddd${"\b".repeat(20)}X ${rest}Y ${rest}${enter}`;
+    expect(stripTerminalAnsi(typed)).toBe("mac% echoXY aaaa bbbb cccc dddd\n");
+    const erased = `${prompt}echo aaaa bbbb cccc dddd${"\b".repeat(11)}\x1b[P\x1b[10C \x1b[11D\b\x1b[P\x1b[10C \x1b[11D${enter}`;
+    expect(stripTerminalAnsi(erased)).toBe("mac% echo aaaa bb cccc dddd\n");
+  });
+
+  it("follows the cursor over the rows of a recalled command longer than the window", () => {
+    const long = `export AAAAAAAAAAAAAAAA=1 STRIPE_WEBHOOK_SECRET=${older}${newer}`;
+    // Up to the first row, back to the name, both rows erased, then a new value over the window's edge.
+    const raw =
+      `${prompt}${long}\x1b[K\x1b[A\x1b[13D\x1b[K\x1b[1B\r\x1b[K\x1b[A\x1b[31C` +
+      `STRIPE_WEBHOOK_SECRET=whsec_F \r\x1b[KA\rAKENEW3hQw9Rt5Yb7Nc1${enter}`;
+    expect(stripTerminalAnsi(raw)).toBe(
+      `mac% export AAAAAAAAAAAAAAAA=1 STRIPE_WEBHOOK_SECRET=${newer}\n`,
+    );
+    // A short command recalled over a long one: its output lands on the row the long one had.
+    const short = `${prompt}${"echo ".repeat(15)}\x1b[A\x1b[10Dls\x1b[K\x1b[1B\r\x1b[K\x1b[A\x1b[12C\x1b[?2004l\x1b[1B\rsrc\r\n`;
+    expect(stripTerminalAnsi(short)).toMatch(/^mac% echo ls\nsrc\n$/);
+  });
+
+  it("starts the prompt on its own line after output with no line break, and keeps tabs and wide letters", () => {
+    expect(stripTerminalAnsi(`${prompt}x${enter}no newline${prompt}`)).toBe("mac% x\nno newline\nmac%");
+    expect(stripTerminalAnsi("a\tb\r\n")).toBe("a\tb\n");
+    expect(stripTerminalAnsi(`${prompt}echo xx\b\b日本語 abc\b\b\b\bZ abc\b\b\b\b${enter}`)).toBe(
+      "mac% echo 日本語Z abc\n",
+    );
+  });
+
+  it("follows zsh to the edge the window has after a resize", () => {
+    // Typed in a window made 40 columns wide after the prompt was drawn at 60.
+    const raw = `${prompt}export HOOK_SECRET=whsec_FAKENEW3hQ \r\x1b[Kw\rw9Rt5Yb7Nc1${enter}`;
+    expect(stripTerminalAnsi(raw)).toBe(`mac% export HOOK_SECRET=${newer}\n`);
+  });
+
+  it("does not let a screen that is cleared or drawn anywhere overwrite what came before", () => {
+    expect(stripTerminalAnsi(`${prompt}top${enter}one\r\n\x1b[H\x1b[2Jtwo\x1b[5Athree\r\n`)).toBe(
+      "mac% top\none\ntwothree\n",
+    );
+  });
+});
+
 describe("redactTerminalSecrets", () => {
   it("redacts full PEM private key blocks including truncated tails", () => {
     const pemHeader = "-----BEGIN " + "OPENSSH PRIVATE KEY-----";

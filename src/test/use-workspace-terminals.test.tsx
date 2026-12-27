@@ -506,7 +506,6 @@ describe("Run from the chat while text waits at the prompt", () => {
   it.each([
     ["Enter", "\r"],
     ["Ctrl-C", "\x03"],
-    ["Ctrl-U", "\x15"],
   ])("uses the same shell again after %s", async (_name, key) => {
     const result = await shellWithRun();
 
@@ -519,6 +518,17 @@ describe("Run from the chat while text waits at the prompt", () => {
       ["shell-1", "pnpm test\r"],
       ["shell-1", "pnpm lint\r"],
     ]);
+  });
+
+  // zsh's Ctrl-U removes one line of a pasted block; the lines above it still wait for an Enter.
+  it("opens a fresh shell after Ctrl-U on a pasted block", async () => {
+    const result = await shellWithRun();
+
+    await run("rm -rf dist\nrm -rf build", false);
+    act(() => result.current.send("shell-1", "\x15"));
+    await run("pnpm test", true);
+
+    expect(sent().slice(-1)).toEqual([["shell-2", "pnpm test\r"]]);
   });
 
   it("does not take the terminal's own answers for typing", async () => {

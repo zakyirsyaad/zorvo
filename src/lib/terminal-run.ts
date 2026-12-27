@@ -51,8 +51,8 @@ const PASTE_RE = /\x1b\[200~[\s\S]*?(?:\x1b\[201~|$)/g;
 /** What a terminal sends by itself: cursor position, device attributes, modes, focus, and answers to colour queries. */
 const AUTOMATIC_REPLY_RE =
   /\x1b\[[?>]?[\d;]*(?:[Rcn]|\$y)|\x1b\[[IO]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\/g;
-/** Enter, Ctrl-C and Ctrl-U: what leaves the prompt empty. */
-const LINE_END_RE = /[\r\n\x03\x15]/;
+/** Enter and Ctrl-C leave the prompt empty. Ctrl-U does not: in zsh it removes one line of a pasted block. */
+const LINE_END_RE = /[\r\n\x03]/;
 /* eslint-enable no-control-regex */
 
 /**

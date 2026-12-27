@@ -15,7 +15,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::env_resolver;
-use crate::git_filters::block_for;
+use crate::git_filters::{block_for, LIST_FILTERS};
 
 /// Variables of the user's shell, or of a git that started the app, that would send a command to
 /// another repository or index, change how it reads paths, or change what it prints.
@@ -106,7 +106,10 @@ fn read_command_in(
     dir: &Path,
     args: &[&str],
 ) -> Command {
-    let block = block_for(&|dir: &Path| base_command(user_env, git, dir), dir, args);
+    let Some(block) = block_for(&|dir: &Path| base_command(user_env, git, dir), dir, args) else {
+        // Fails again with git's own reason, in place of a read that could run any filter.
+        return snapshot_command_in(user_env, git, dir, &LIST_FILTERS);
+    };
     let mut guarded = args.to_vec();
     if block.skips_submodules && !guarded.is_empty() {
         guarded.insert(1, "--ignore-submodules=dirty");
@@ -390,6 +393,32 @@ mod tests {
             name == "GIT_CONFIG_KEY_0" && value == Some("zorvo.test".as_ref())
         });
         assert!(kept);
+    }
+
+    #[test]
+    fn a_read_fails_when_git_cannot_name_the_filters() {
+        let (base, dir, env) = repo("unknown-filters");
+        let marker = own_filter(&base.0, &dir, "own");
+        fs::write(dir.join("a.txt"), "changed\n").expect("edit");
+        // A git older than `--show-scope`.
+        let old_git = base.0.join("old-git");
+        let real = git_binary();
+        script(
+            &old_git,
+            &format!(
+                "case \"$*\" in *--show-scope*) echo 'unknown option' >&2; exit 129;; esac\nexec '{}' \"$@\"",
+                real.display()
+            ),
+        );
+
+        for args in READS {
+            let output = read_command_in(&env, &old_git, &dir, args)
+                .output()
+                .expect("run git");
+            assert!(!output.status.success(), "{args:?}: {}", text(&output));
+            assert!(text(&output).contains("unknown option"), "{args:?}");
+        }
+        assert!(!marker.exists());
     }
 
     #[test]

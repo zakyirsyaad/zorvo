@@ -17,6 +17,10 @@ const GITLINK: &[u8] = b"160000 ";
 /// Submodules nested deeper than this count as having a filter.
 const MAX_DEPTH: usize = 8;
 
+/// Lists the filters git knows of in a folder, in the order it reads them. It runs none of them.
+pub(crate) const LIST_FILTERS: [&str; 5] =
+    ["config", "--show-scope", "-z", "--get-regexp", r"^filter\."];
+
 /// One `filter.<driver>.<name>` setting.
 struct Setting {
     is_own: bool,
@@ -34,15 +38,20 @@ pub(crate) struct Block {
     pub(crate) skips_submodules: bool,
 }
 
-/// What reading `dir` with `args` needs. `git` makes a git command that runs in a folder.
-pub(crate) fn block_for(git: &dyn Fn(&Path) -> Command, dir: &Path, args: &[&str]) -> Block {
+/// What reading `dir` with `args` needs, or `None` when git cannot list the filters, so nothing
+/// says which are the repository's. `git` makes a git command that runs in a folder.
+pub(crate) fn block_for(
+    git: &dyn Fn(&Path) -> Command,
+    dir: &Path,
+    args: &[&str],
+) -> Option<Block> {
     if !args.first().is_some_and(|name| HASHING.contains(name)) {
-        return Block::default();
+        return Some(Block::default());
     }
-    Block {
-        overrides: overrides_of(&settings_of(git(dir))),
+    Some(Block {
+        overrides: overrides_of(&settings_of(git(dir))?),
         skips_submodules: has_filtering_submodule(git, dir, 0),
-    }
+    })
 }
 
 fn overrides_of(settings: &[Setting]) -> Vec<(OsString, OsString)> {
@@ -69,12 +78,13 @@ fn off_value(key: &OsStr) -> OsString {
     OsString::from(if is_required { "false" } else { "" })
 }
 
-/// The filters git knows of in a folder, in the order it reads them. Reading them runs nothing.
-fn settings_of(mut git: Command) -> Vec<Setting> {
-    git.args(["config", "--show-scope", "-z", "--get-regexp", r"^filter\."]);
-    let Ok(output) = git.output() else {
-        return Vec::new();
-    };
+/// What `LIST_FILTERS` prints, or `None` when git failed.
+fn settings_of(mut git: Command) -> Option<Vec<Setting>> {
+    let output = git.args(LIST_FILTERS).output().ok()?;
+    // Exit 1 means there are none.
+    if !matches!(output.status.code(), Some(0 | 1)) {
+        return None;
+    }
     let mut settings = Vec::new();
     let mut fields = output.stdout.split(|byte| *byte == 0);
     while let (Some(scope), Some(entry)) = (fields.next(), fields.next()) {
@@ -89,15 +99,16 @@ fn settings_of(mut git: Command) -> Vec<Setting> {
             ),
         });
     }
-    settings
+    Some(settings)
 }
 
-/// Whether a submodule checked out in `dir`'s repository, or one inside it, defines a filter.
+/// Whether a submodule checked out in `dir`'s repository, or one inside it, defines a filter. An
+/// answer git could not give counts as one.
 fn has_filtering_submodule(git: &dyn Fn(&Path) -> Command, dir: &Path, depth: usize) -> bool {
     let mut listing = in_repository_of(git, dir, depth);
     listing.args(["ls-files", "-s", "-z", "--", ":/"]);
-    let Ok(output) = listing.output() else {
-        return false;
+    let Some(output) = listing.output().ok().filter(|out| out.status.success()) else {
+        return true;
     };
     output
         .stdout
@@ -111,8 +122,7 @@ fn has_filtering_submodule(git: &dyn Fn(&Path) -> Command, dir: &Path, depth: us
         .any(|submodule| {
             depth >= MAX_DEPTH
                 || settings_of(in_repository_of(git, &submodule, depth + 1))
-                    .iter()
-                    .any(|setting| setting.is_own)
+                    .is_none_or(|settings| settings.iter().any(|setting| setting.is_own))
                 || has_filtering_submodule(git, &submodule, depth + 1)
         })
 }

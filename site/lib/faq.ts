@@ -16,7 +16,7 @@ export const QUESTIONS: readonly Question[] = [
   {
     question: "Is Zorvo free?",
     answer:
-      "Yes. Zorvo is free and open source under the Apache License 2.0, and the source is on GitHub. Your agents run on your own accounts with their makers. The one paid part is optional: private mode, which uses prepaid credits.",
+      "Yes. Zorvo is free and open source under the Apache License 2.0, and the source is on GitHub. Your agents run on your own accounts with their makers.",
   },
   {
     question: "Does Zorvo need my API keys?",

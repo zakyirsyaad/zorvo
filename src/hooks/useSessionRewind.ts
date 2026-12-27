@@ -4,6 +4,7 @@ import { changedFilesOf, restoredNotice, restoreTurnCheckpoint } from '../lib/tu
 import type { AcpEngine, FirstMessage } from './session-engine/useAcpEngine';
 import type { NoticeTone } from './useNotice';
 import { writeConversationHandoff } from '../lib/session-handoff';
+import { OLD_PRIVATE_SESSION_NOTE } from '../lib/old-private-session';
 import type { AgentProfile, ChatMessage, Session } from '../types';
 
 export interface RewindOptions {
@@ -81,6 +82,11 @@ export function useSessionRewind(deps: SessionRewindDeps): SessionRewind {
   };
 
   const rewind = (session: Session, messageId: string, options?: RewindOptions) => {
+    // The next message would start a fresh agent on what is left of the conversation.
+    if (session.wasPrivate) {
+      onNotice(OLD_PRIVATE_SESSION_NOTE);
+      return;
+    }
     const message = transcripts[session.id]?.find((m) => m.id === messageId);
     if (message?.role !== 'user') return;
     // Read before the messages go: only the files the agent reported changing from this message on

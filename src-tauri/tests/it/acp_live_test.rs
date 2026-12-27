@@ -38,8 +38,6 @@ impl Live {
             program,
             args: command.collect(),
             env: Vec::new(),
-            private: false,
-            mcp_servers: Vec::new(),
             workflows: None,
             protocol: AcpVersion::V2,
             protocol_cache_key: Some(("live".into(), "installed".into())),

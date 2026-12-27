@@ -171,7 +171,7 @@ fn reload_address<'a>(failed: Option<&'a str>, has_page: bool, asked: &'a str) -
 
 fn popup_host(raw_url: Option<&str>) -> String {
     raw_url
-        .and_then(|url| reqwest::Url::parse(url).ok())
+        .and_then(|url| url::Url::parse(url).ok())
         .filter(|url| matches!(url.scheme(), "http" | "https"))
         .and_then(|url| url.host_str().map(str::to_string))
         .unwrap_or_default()

@@ -1,8 +1,11 @@
 # NEAR HACKATHON: Zorvo Private
 
+> Private mode was removed from Zorvo after v0.29.3. This page describes the submission, and its code is at
+> [that tag](https://github.com/zakyirsyaad/zorvo/tree/v0.29.3).
+
 Tracks: `privacy` (primary), `security`, `open`, `agents`. Branch: `hackathon/near-credits` (tag `hackathon-submission`), also on `main` since Zorvo 0.12.0.
 
-Paths below are from the repository root.
+Paths below are from the repository root at v0.29.3.
 
 Zorvo Private is an opt-in private mode in Zorvo, an open-source macOS app that hosts coding agents over
 the Agent Client Protocol (ACP). In Private mode Qwen Code runs only on NEAR AI Cloud models that run
@@ -62,7 +65,7 @@ _The badge's link opens NEAR AI's Verification Center on the session's model: th
   finds is stored or sent.
 - **`open`.** Zorvo and the Credits Worker are in this Apache-2.0 repository. The Worker is a plain
   Cloudflare Worker with one SQLite Durable Object; its contract, operator setup and deploy steps are in
-  [`server/README.md`](../../server/README.md). Outside Private mode, no API keys are stored in the app; Private
+  [`server/README.md`](https://github.com/zakyirsyaad/zorvo/blob/v0.29.3/server/README.md). Outside Private mode, no API keys are stored in the app; Private
   mode keeps its keys in the macOS Keychain.
 - **`agents`.** A coding agent spends prepaid credits on private compute through its own spend-limited
   NEAR AI key. The key's limit is enforced by NEAR AI's gateway (`402`), and a session can also carry a

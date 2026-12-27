@@ -486,16 +486,12 @@ export function useAcpSessions(handlers: AcpHandlers) {
     return started;
   }, [setBusy]);
 
-  /** A `privateModelId` makes it a Zorvo Private session; an ordinary start sends no such key at all. */
   const start = useCallback(
     async (
       sessionId: string,
       cwd: string,
       profileId: string,
       tools: ToolsRole | null,
-      privateModelId?: string,
-      privateOwnKey = false,
-      privateSessionCap?: number,
     ) =>
       open(
         sessionId,
@@ -505,16 +501,11 @@ export function useAcpSessions(handlers: AcpHandlers) {
           profileId,
           agentTools: tools !== null,
           workerTools: tools === 'worker',
-          // An ordinary launch carries none of the private keys.
-          ...(privateModelId !== undefined ? { privateModelId } : {}),
-          ...(privateModelId !== undefined && privateOwnKey ? { privateOwnKey: true } : {}),
-          ...(privateModelId !== undefined && privateSessionCap !== undefined ? { privateSessionCap } : {}),
         }),
       ),
     [open],
   );
 
-  /** A private session is reopened on its model again; the backend refuses a plain reopen of one. */
   const reopen = useCallback(
     async (
       sessionId: string,
@@ -522,9 +513,6 @@ export function useAcpSessions(handlers: AcpHandlers) {
       profileId: string,
       acpSessionId: string,
       tools: ToolsRole | null,
-      privateModelId?: string,
-      privateOwnKey = false,
-      privateSessionCap?: number,
     ) =>
       open(
         sessionId,
@@ -535,19 +523,9 @@ export function useAcpSessions(handlers: AcpHandlers) {
           acpSessionId,
           agentTools: tools !== null,
           workerTools: tools === 'worker',
-          // An ordinary launch carries none of the private keys.
-          ...(privateModelId !== undefined ? { privateModelId } : {}),
-          ...(privateModelId !== undefined && privateOwnKey ? { privateOwnKey: true } : {}),
-          ...(privateModelId !== undefined && privateSessionCap !== undefined ? { privateSessionCap } : {}),
         }),
       ),
     [open],
-  );
-
-  const takeSessionCapReset = useCallback(
-    async (sessionId: string): Promise<number | null> =>
-      invoke<number | null>('private_take_session_cap_reset', { sessionId }).catch(() => null),
-    [],
   );
 
   const importSession = useCallback(
@@ -674,7 +652,6 @@ export function useAcpSessions(handlers: AcpHandlers) {
     info,
     start,
     reopen,
-    takeSessionCapReset,
     importSession,
     listSessions,
     fork,

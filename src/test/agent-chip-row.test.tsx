@@ -84,8 +84,8 @@ describe("Option A draft agent selector (AgentChipRow)", () => {
     expect(document.querySelectorAll("[data-agent-tile]")).toHaveLength(0);
   });
 
-  it("hides Compare outside a repository or when Private mode locks the row", () => {
-    const { rerender } = render(
+  it("hides Compare outside a repository", () => {
+    render(
       <AgentChipRow
         options={OPTIONS}
         selected={["claude-acp"]}
@@ -97,23 +97,6 @@ describe("Option A draft agent selector (AgentChipRow)", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
-
-    rerender(
-      <AgentChipRow
-        options={OPTIONS}
-        selected={["qwen-code"]}
-        canTick
-        lockedTo={{ agentId: "qwen-code", reason: "Private mode runs on Qwen Code." }}
-        isOpen={false}
-        onToggle={vi.fn()}
-        onChange={vi.fn()}
-        onPick={vi.fn()}
-      />,
-    );
-    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
-    const trigger = screen.getByRole("button", { name: "All agents" });
-    expect(trigger).toBeDisabled();
-    expect(trigger).toHaveAttribute("title", "Private mode runs on Qwen Code.");
   });
 
   it("switches to Compare mode when clicking Compare and exits cleanly back to the first agent", () => {

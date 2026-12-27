@@ -17,7 +17,7 @@ export interface SwitchTargetsInput {
 export function useSwitchTargets({ session, messageCount, agentsInUse, signInOf }: SwitchTargetsInput): readonly SwitchTarget[] {
   const rows =
     session && !switchHiddenFor(session, messageCount, false)
-      ? switchTargets(agentsInUse, session.profileId, signInOf, Boolean(session.privateMode))
+      ? switchTargets(agentsInUse, session.profileId, signInOf)
       : [];
   const key = JSON.stringify(rows);
   return useMemo(() => JSON.parse(key) as SwitchTarget[], [key]);

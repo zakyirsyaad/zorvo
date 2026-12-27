@@ -9,7 +9,6 @@ const TOC: TocEntry[] = [
   { id: "sign-in", label: "Sign-in stays with the agents" },
   { id: "hosts", label: "A few hosts, all named" },
   { id: "pages", label: "Pages, the browser and apps" },
-  { id: "private-mode", label: "Private mode's hosts" },
   { id: "data", label: "Where your data lives" },
   { id: "folders", label: "Folder limits" },
   { id: "website", label: "This website" },
@@ -37,8 +36,8 @@ export default function PrivacyPage() {
 
       <H2 id="hosts">A few hosts, all named</H2>
       <P>
-        For its own work, Zorvo&apos;s backend contacts these hosts, and only these, until you open private mode (see{" "}
-        <DocLink href="#private-mode">Private mode&apos;s hosts</DocLink>). What a page or the browser loads is under{" "}
+        For its own work, Zorvo&apos;s backend contacts these hosts, and only these. What a page or the browser loads is
+        under{" "}
         <DocLink href="#pages">Pages, the browser and apps</DocLink>:
       </P>
       <UL>
@@ -88,44 +87,12 @@ export default function PrivacyPage() {
         </li>
       </UL>
 
-      <H2 id="private-mode">Private mode&apos;s hosts</H2>
-      <P>
-        Private mode adds two hosts. Zorvo contacts neither until you open Settings, Private mode, and NEAR AI only once
-        you run a private session or add your own NEAR AI key:
-      </P>
-      <UL>
-        <li>
-          the Zorvo Credits server (<Chip isCode>zorvo-credits-server.zkyxentertain.workers.dev</Chip>), run by
-          zorvolabs. Opening Settings, Private mode the first time registers this Mac with it and reads the packs on
-          offer and the models. From then on, Zorvo reads your balance from it each time it starts. It is also
-          contacted when you buy credits or redeem a code, start a private session with a spending cap, and use your
-          recovery code on another Mac. It never sees your prompts;
-        </li>
-        <li>
-          NEAR AI Cloud (<Chip isCode>cloud-api.near.ai</Chip>), during private sessions. Qwen Code sends its requests to
-          Zorvo&apos;s proxy on your Mac, which passes them on to NEAR AI. Zorvo also asks NEAR AI for each answer&apos;s signature and the
-          model&apos;s attestation, to show Verified in TEE, reads what each call cost, and checks your own NEAR AI key if
-          you add one.
-        </li>
-      </UL>
-      <P>
-        Your browser, not Zorvo, opens PingPay&apos;s checkout (<Chip isCode>pay.pingpay.io</Chip>) when you buy credits,
-        and NEAR AI&apos;s Verification Center (<Chip isCode>cloud.near.ai/verify</Chip>) when you open it from a
-        session. What you pay with stays between you and PingPay. See{" "}
-        <DocLink href="/docs/credits">Credits terms</DocLink>.
-      </P>
-
       <H2 id="data">Where your data lives</H2>
       <P>
         Sessions and transcripts are stored in <Chip isCode>~/Library/Application Support/xyz.zorvo.desktop/</Chip>, as{" "}
         <Chip isCode>state.json</Chip> and <Chip isCode>transcripts/</Chip>. Session worktrees live in{" "}
         <Chip isCode>worktrees/</Chip> there. On first launch, Zorvo copies sessions and transcripts from the folder
         earlier builds used and leaves that folder as it was.
-      </P>
-      <P>
-        Once you open private mode in Settings, Zorvo keeps its secrets in your Keychain: the recovery code that
-        identifies this Mac, the
-        NEAR AI key the Credits server hands over (or your own key), and the key of each session with a spending cap.
       </P>
 
       <H2 id="folders">Folder limits</H2>

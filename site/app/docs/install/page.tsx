@@ -141,8 +141,7 @@ export default function InstallPage() {
         <li>Agents that are working stop, and open terminals end, when Zorvo restarts. Your sessions are kept, since they are stored outside the app.</li>
         <li>
           Updating from 0.14.0 or earlier to 0.14.1 or later changes how Zorvo is signed, so macOS treats it as a new
-          app once. It may ask again for access to your folders, and Private mode may ask once to use its items in your
-          Keychain: choose <B>Always Allow</B>.
+          app once. It may ask again for access to your folders.
         </li>
       </UL>
       <Callout>

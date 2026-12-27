@@ -157,7 +157,7 @@ fn read_pages(
                 }
             }
             Ok(Err(error)) if pages == 0 => {
-                return Err(agent_error("session/list", init, &error, false));
+                return Err(agent_error("session/list", init, &error));
             }
             Ok(Err(_)) => return Ok(incomplete(sessions)),
             Err(message) if pages == 0 => return Err(message),

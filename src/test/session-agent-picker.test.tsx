@@ -28,7 +28,7 @@ function Harness(props: Omit<SessionAgentPickerProps, "isOpen" | "onToggle" | "o
 
 const renderPicker = (over: Partial<SessionAgentPickerProps> = {}) => {
   const onPick = vi.fn();
-  render(<Harness targets={TARGETS} pickedId="qwen-code" isPrivate={false} onPick={onPick} {...over} />);
+  render(<Harness targets={TARGETS} pickedId="qwen-code" onPick={onPick} {...over} />);
   return onPick;
 };
 
@@ -52,15 +52,6 @@ describe("SessionAgentPicker", () => {
     expect(screen.getByText("Continue in a new session with")).toBeInTheDocument();
     expect(screen.getByText("This conversation goes with it. This session stays as it is.")).toBeInTheDocument();
     expect(rows[0]).toHaveFocus();
-  });
-
-  it("a private session's header says outside the TEE and the other rows end in an ellipsis", () => {
-    renderPicker({ isPrivate: true });
-
-    fireEvent.click(screen.getByRole("button", { name: "Agent: Qwen Code" }));
-
-    expect(screen.getByText("Continue outside the TEE with")).toBeInTheDocument();
-    expect(screen.getByRole("menuitemradio", { name: /Claude Code…/ })).toBeInTheDocument();
   });
 
   it("picks a row and leaves a disabled one alone", () => {

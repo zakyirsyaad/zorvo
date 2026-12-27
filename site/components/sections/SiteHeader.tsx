@@ -68,7 +68,6 @@ export function SiteHeader({ anchorBase = "" }: { anchorBase?: "" | "/" }) {
               </div>
             </div>
           </div>
-          <a className="focus-ring lp-btn lp-btn-ghost" href={`${anchorBase}#private`}>Private mode</a>
           <a className="focus-ring lp-btn lp-btn-ghost" href={`${anchorBase}#privacy`}>Privacy</a>
           <a className="focus-ring lp-btn lp-btn-ghost" href={LINKS.docs}>Docs</a>
         </nav>
@@ -96,7 +95,6 @@ export function SiteHeader({ anchorBase = "" }: { anchorBase?: "" | "/" }) {
           <a key={id} className="focus-ring lp-sheet-link" href={`${anchorBase}#${id}`}>{title}</a>
         ))}
         <span className="h-px bg-border my-2" />
-        <a className="focus-ring lp-sheet-link" href={`${anchorBase}#private`}>Private mode</a>
         <a className="focus-ring lp-sheet-link" href={`${anchorBase}#privacy`}>Privacy</a>
         <a className="focus-ring lp-sheet-link" href={LINKS.docs}>Docs</a>
         <span className="h-px bg-border my-2" />

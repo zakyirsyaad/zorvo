@@ -13,8 +13,6 @@ import { VisualBlock } from "./VisualBlock";
 import { ToolDetails } from "./ToolDetails";
 import { shownTools, stepsOf } from "../../lib/task-view";
 import { PlanUpdatedRow, ThinkingBlock } from "./ReplyExtras";
-import { VerificationBadge } from "../private/VerificationBadge";
-import type { ModelPrice } from "../../lib/private-credits";
 import { partsOf } from "../../lib/acp-events";
 import { escapeVisible } from "../../lib/visible-text";
 import { OPENCODE_ID } from "../../lib/agent-ids";
@@ -70,12 +68,6 @@ export interface MessageRowProps {
   artifactIds?: ReadonlySet<string>;
   /** Shows an artifact card's version in the Artifacts tab. */
   onOpenArtifact?: (card: ArtifactCard) => void;
-  /** Opens NEAR AI's Verification Center from a private reply's badge. */
-  onOpenUrl?: (url: string) => void;
-  /** The private model id, for the badge's popover. */
-  privateModelId?: string;
-  /** That model's listed price, for a reply's credits. */
-  privateModel?: ModelPrice | null;
   /** A window with no overview card (a popout) shows a subagent's steps under the reply's tools. */
   showSubagentSteps?: boolean;
   /** True when the message arrived while its chat was on screen: it fades in once. */
@@ -169,9 +161,6 @@ function DrawnMessage({
   onReopenElicitationUrl,
   artifactIds,
   onOpenArtifact,
-  onOpenUrl,
-  privateModelId,
-  privateModel,
   showSubagentSteps = false,
   visualSessionId,
   sessionId,
@@ -439,14 +428,6 @@ function DrawnMessage({
             {timeLabel && <span className="shrink-0 text-caption text-fg-subtle">{timeLabel}</span>}
           </div>
           {text}
-          {message.verification && (
-            <VerificationBadge
-              verification={message.verification}
-              modelId={privateModelId}
-              model={privateModel}
-              onOpenUrl={onOpenUrl}
-            />
-          )}
           {/* The reply's actions, once its turn has ended */}
           {showActions && (
             <MessageActionBar

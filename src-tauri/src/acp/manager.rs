@@ -23,14 +23,11 @@ use super::protocol::{
     capabilities_of, capabilities_value, config_options_for_webview, AcpVersion,
 };
 use super::terminal_auth::SignInAttempts;
-use crate::private_mode::PrivateError;
 use crate::pty_session::validate_cwd;
-use private_errors::{is_model_command, is_model_option, model_option_ids, private_credits_error};
 
 mod authentication;
 mod elicitation_routes;
 mod handshake;
-mod private_errors;
 mod reopen;
 mod routing;
 mod sign_in;
@@ -79,12 +76,6 @@ pub struct AcpLaunch {
     pub program: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
-    /// A Zorvo Private session: the env holds a loopback proxy token, never the
-    /// NEAR AI key. Only `private_mode::launch::private_launch` sets this.
-    pub private: bool,
-    /// MCP servers to pass to session/new, session/load and session/resume. Only a private launch
-    /// has one; every plain launch and the probe pass none.
-    pub mcp_servers: Vec<serde_json::Value>,
     /// The direction sessions open with for the agent's dynamic workflows: `Some(true)` on,
     /// `Some(false)` off, `None` to leave the agent's own configuration alone. Claude Code
     /// reads it through the adapter's `_meta` (see [`with_launch_meta`]); Qwen Code takes the
@@ -97,14 +88,14 @@ pub struct AcpLaunch {
     pub protocol_cache_key: Option<(String, String)>,
 }
 
-/// The `mcpServers` a session is opened with: a private launch's own (its credits server), then the
-/// ones the command layer hands in (Zorvo's agent tools). A value that is not an array adds none.
-/// Names are unique within a session, so a later server with a name already taken is dropped.
-pub(super) fn all_servers(own: &[Value], given: &Value) -> Value {
+/// The `mcpServers` a session is opened with: the ones the command layer hands in (Zorvo's agent
+/// tools). A value that is not an array adds none. Names are unique within a session, so a later
+/// server with a name already taken is dropped.
+fn all_servers(given: &Value) -> Value {
     let given = given.as_array().map(Vec::as_slice).unwrap_or_default();
     let mut names = HashSet::new();
     let mut servers = Vec::new();
-    for server in own.iter().chain(given) {
+    for server in given {
         let name = server["name"].as_str();
         if let Some(name) = name {
             if !names.insert(name.to_string()) {
@@ -145,13 +136,8 @@ fn config_option_params(
 /// The `mcpServers` for a session: v2 requires a `type` discriminator on every
 /// server config and only accepts stdio servers when `session.mcp.stdio` is
 /// advertised; v1 has no discriminator and always supports stdio.
-fn mcp_servers_for(
-    version: AcpVersion,
-    supports_stdio: bool,
-    own: &[Value],
-    given: &Value,
-) -> Value {
-    let servers = all_servers(own, given);
+fn mcp_servers_for(version: AcpVersion, supports_stdio: bool, given: &Value) -> Value {
+    let servers = all_servers(given);
     if version == AcpVersion::V1 {
         return servers;
     }
@@ -223,8 +209,8 @@ pub(super) fn with_launch_meta(mut params: Value, launch: &AcpLaunch) -> Value {
     params
 }
 
-/// Prints the environment's names only: a private launch holds a proxy token
-/// in its env, and no `{:?}` may ever print it.
+/// Prints the environment's names only: a launch can hold a token or a key in
+/// its env, and no `{:?}` may ever print it.
 impl std::fmt::Debug for AcpLaunch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let env: Vec<(&str, &str)> = self
@@ -236,7 +222,6 @@ impl std::fmt::Debug for AcpLaunch {
             .field("program", &self.program)
             .field("args", &self.args)
             .field("env", &env)
-            .field("private", &self.private)
             .field("workflows", &self.workflows)
             .field("protocol", &self.protocol)
             .field("protocol_cache_key", &self.protocol_cache_key)
@@ -360,14 +345,6 @@ struct SessionEntry {
     pool_key: Option<PoolKey>,
     /// The folder the session works in.
     cwd: PathBuf,
-    /// A Zorvo Private session: NEAR AI's credit and key refusals are reported
-    /// as `PRIVATE_CREDITS:` errors, and the session is never offered a sign-in.
-    private: bool,
-    /// The ids, lower-cased, of the options the agent reported in the `model`
-    /// category, which a private session refuses to change.
-    model_options: Vec<String>,
-    /// The MCP servers the session was opened with; a native fork passes the same ones.
-    mcp_servers: Vec<serde_json::Value>,
     /// The ACP version this connection negotiated at `initialize`.
     protocol: AcpVersion,
     /// Config options the agent reports as booleans (v2 `type: "boolean"`).
@@ -375,13 +352,11 @@ struct SessionEntry {
 }
 
 /// What opening a session learned that its entry keeps: the sign-in methods
-/// the agent reported, its `initialize` answer, pool key, and whether the launch was private.
+/// the agent reported, its `initialize` answer and its pool key.
 struct EntryTraits {
     auth_methods: Value,
     init: Value,
     pool_key: Option<PoolKey>,
-    private: bool,
-    mcp_servers: Vec<serde_json::Value>,
     protocol: AcpVersion,
 }
 
@@ -642,13 +617,11 @@ impl AcpManager {
                             "mcpServers": mcp_servers_for(
                                 version,
                                 capabilities.mcp_stdio,
-                                &launch.mcp_servers,
                                 &mcp_servers,
                             ),
                         }),
                         launch,
                     ),
-                    launch,
                     self.route_on_answer(key, app_session_id, None, version),
                 )?;
                 session["configOptions"] =
@@ -668,9 +641,6 @@ impl AcpManager {
         pool_tools_scope: u8,
     ) -> Result<(), String> {
         validate_cwd(cwd)?;
-        if launch.private {
-            return Ok(());
-        }
         let key = PoolKey::from_launch(cwd, launch, pool_tools_scope);
         let now = Instant::now();
         let mut expired = Vec::new();
@@ -868,9 +838,7 @@ impl AcpManager {
         ) -> Result<StartedSession, OpenError>,
     ) -> Result<StartedSession, String> {
         validate_cwd(cwd)?;
-        let pool_key = pool_tools_scope
-            .filter(|_| !launch.private)
-            .map(|scope| PoolKey::from_launch(cwd, launch, scope));
+        let pool_key = pool_tools_scope.map(|scope| PoolKey::from_launch(cwd, launch, scope));
 
         let login = self.take_login(cwd, launch);
         let signed_in = login.is_some();
@@ -908,8 +876,6 @@ impl AcpManager {
                             auth_methods: auth_methods_of(&init),
                             init,
                             pool_key: Some(key.clone()),
-                            private: launch.private,
-                            mcp_servers: launch.mcp_servers.clone(),
                             protocol,
                         };
                         if !self.register(
@@ -1007,8 +973,6 @@ impl AcpManager {
             auth_methods: auth_methods_of(&init),
             init,
             pool_key,
-            private: launch.private,
-            mcp_servers: launch.mcp_servers.clone(),
             protocol,
         };
         if !self.register(
@@ -1330,13 +1294,10 @@ impl AcpManager {
                     e.connection_key,
                     e.acp_session_id.clone(),
                     e.agent_capabilities.clone(),
-                    // The fork lives in its source's process, so it is as private as its source.
                     EntryTraits {
                         auth_methods: e.auth_methods.clone(),
                         init: e.init.clone(),
                         pool_key: e.pool_key.clone(),
-                        private: e.private,
-                        mcp_servers: e.mcp_servers.clone(),
                         protocol: e.protocol,
                     },
                 )
@@ -1347,7 +1308,6 @@ impl AcpManager {
         }
         // A native fork lives in its source's process.
         self.tell_process(new_app_id, connection.pid());
-        let private = traits.private;
         // Marked opening so a stop during the fork keeps it from registering.
         self.set_opening(connection_key, new_app_id, true);
         let supports_stdio = capabilities_of(&traits.init, traits.protocol).mcp_stdio;
@@ -1361,25 +1321,17 @@ impl AcpManager {
                         "mcpServers": mcp_servers_for(
                             traits.protocol,
                             supports_stdio,
-                            &traits.mcp_servers,
                             &mcp_servers,
                         ),
                     }),
                     SESSION_REQUEST_TIMEOUT,
                     self.route_on_answer(connection_key, new_app_id, None, traits.protocol),
                 )?
-                // A private source's fork runs on NEAR AI too: its credit and key
-                // refusals read as `PRIVATE_CREDITS:` like an open's.
                 .map_err(|error| {
                     if error["code"].as_i64() == Some(UNKNOWN_SESSION) {
                         SESSION_ENDED.to_string()
                     } else {
-                        private
-                            .then(|| private_credits_error(&error))
-                            .flatten()
-                            .unwrap_or_else(|| {
-                                format!("session/fork failed: {}", error_message(&error))
-                            })
+                        format!("session/fork failed: {}", error_message(&error))
                     }
                 })?;
             started_session(response, capabilities, traits.protocol)
@@ -1431,23 +1383,17 @@ impl AcpManager {
         attachments: &[String],
         local_message_id: Option<String>,
     ) -> Result<(), String> {
-        let (connection, acp_id, capabilities, auth_methods, private, cwd, protocol) = self
-            .with_entry(app_session_id, |e| {
+        let (connection, acp_id, capabilities, auth_methods, cwd, protocol) =
+            self.with_entry(app_session_id, |e| {
                 (
                     Arc::clone(&e.connection),
                     e.acp_session_id.clone(),
                     e.agent_capabilities.clone(),
                     e.auth_methods.clone(),
-                    e.private,
                     e.cwd.clone(),
                     e.protocol,
                 )
             })?;
-        // `/model` or `/auth` would move the running process, history and all,
-        // to a provider from the user's own settings, outside the TEE.
-        if private && is_model_command(text) {
-            return Err(PrivateError::ModelLocked.into());
-        }
         let supports_images = if protocol == AcpVersion::V2 {
             capabilities["session"]["prompt"]["image"].is_object()
         } else {
@@ -1472,15 +1418,9 @@ impl AcpManager {
             Box::new(move |result| {
                 // An agent can open a session signed out and refuse only the
                 // prompt (Claude Code does): the UI then asks for a sign-in.
-                // A private session is never asked to sign in: used-up credits
-                // and a refused key come first, as `PRIVATE_CREDITS:` errors.
                 let describe_error = |e: Value| {
                     if e["code"].as_i64() == Some(UNKNOWN_SESSION) {
                         SESSION_ENDED.to_string()
-                    } else if let Some(credits) =
-                        private.then(|| private_credits_error(&e)).flatten()
-                    {
-                        credits
                     } else if is_auth_required(&e, offers_sign_in(&auth_methods)) {
                         auth_required_error(&auth_methods)
                     } else {
@@ -1683,11 +1623,7 @@ impl AcpManager {
     /// Sets the model of a session whose agent reported `models` (the unstable
     /// `session/set_model`; agents that moved to a model config option use
     /// `set_config_option` instead). An agent that does not know the model refuses it.
-    /// A private session keeps its model and refuses with `model_locked`.
     pub fn set_model(&self, app_session_id: &str, model_id: &str) -> Result<(), String> {
-        if self.is_private_session(app_session_id) {
-            return Err(PrivateError::ModelLocked.into());
-        }
         let (connection, acp_id) = self.connection_for(app_session_id)?;
         session_request(
             &connection,
@@ -1730,26 +1666,21 @@ impl AcpManager {
     }
 
     /// Sets a session config option (e.g. the model); returns the agent's updated
-    /// options. A private session refuses a model option with `model_locked`.
+    /// options.
     pub fn set_config_option(
         &self,
         app_session_id: &str,
         config_id: &str,
         value: &str,
     ) -> Result<Value, String> {
-        let (connection, acp_id, protocol, is_boolean, model_locked) =
-            self.with_entry(app_session_id, |e| {
-                (
-                    Arc::clone(&e.connection),
-                    e.acp_session_id.clone(),
-                    e.protocol,
-                    e.boolean_options.iter().any(|id| id == config_id),
-                    e.private && is_model_option(config_id, &e.model_options),
-                )
-            })?;
-        if model_locked {
-            return Err(PrivateError::ModelLocked.into());
-        }
+        let (connection, acp_id, protocol, is_boolean) = self.with_entry(app_session_id, |e| {
+            (
+                Arc::clone(&e.connection),
+                e.acp_session_id.clone(),
+                e.protocol,
+                e.boolean_options.iter().any(|id| id == config_id),
+            )
+        })?;
         let response = session_request(
             &connection,
             "session/set_config_option",
@@ -1859,13 +1790,6 @@ impl AcpManager {
     pub fn acp_session_id(&self, app_session_id: &str) -> Option<String> {
         self.with_entry(app_session_id, |e| e.acp_session_id.clone())
             .ok()
-    }
-
-    /// Whether the running session `app_session_id` is a Zorvo Private session
-    /// (false for an unknown id).
-    pub fn is_private_session(&self, app_session_id: &str) -> bool {
-        self.with_entry(app_session_id, |e| e.private)
-            .unwrap_or(false)
     }
 
     /// The app session ids of every running session, in no particular order.
@@ -2107,9 +2031,6 @@ impl AcpManager {
                     init: traits.init,
                     pool_key: traits.pool_key,
                     cwd: PathBuf::from(cwd),
-                    private: traits.private,
-                    model_options: model_option_ids(&started.config_options),
-                    mcp_servers: traits.mcp_servers,
                     protocol: traits.protocol,
                     boolean_options: crate::acp::protocol::boolean_options_of(
                         &started.config_options,

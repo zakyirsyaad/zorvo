@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, MousePointer2, ShieldCheck, Square } from "lucide-react";
+import { GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, MousePointer2, Square } from "lucide-react";
 import type { Session } from "../../types";
 import { SHOW_IN_ROW, rowSubtitle, rowTime, statusOf } from "../../lib/sidebar-status";
 import { AgentTile } from "../ui/AgentTile";
@@ -79,7 +79,7 @@ export function SessionRow({ session, context, isInRun = false }: SessionRowProp
   const isUnread = Boolean(session.hasUnread) && !isBusy;
   // How the session began, when the user did not start it: a fork or a delegated task.
   const origin = session.forkedFrom ? "fork" : session.delegatedFrom ? "delegated" : undefined;
-  const words = [session.privateMode ? "Private" : undefined, status?.label, origin].filter(Boolean).join(" · ");
+  const words = [status?.label, origin].filter(Boolean).join(" · ");
   // A run member's title is its agent and every member has a worktree (the run's panel says so),
   // so with nothing else to say its second line is left out and the row is one centred line.
   const showWorktreeMark = Boolean(session.worktree) && (!isInRun || Boolean(words));
@@ -144,7 +144,7 @@ export function SessionRow({ session, context, isInRun = false }: SessionRowProp
         title={[
           // The whole line a shortened name was cut from; a name you gave is shown as you wrote it.
           session.namedByUser ? session.name : (session.titleSource ?? session.name),
-          rowSubtitle(agentName, status, session.createdAt, Date.now(), session.privateMode !== undefined),
+          rowSubtitle(agentName, status, session.createdAt),
           session.worktree?.branch,
           pullRequest && `#${pullRequest.number} ${pullRequest.title}, ${pullRequestLine(pullRequest)}`,
         ]
@@ -178,11 +178,6 @@ export function SessionRow({ session, context, isInRun = false }: SessionRowProp
               {showWorktreeMark && (
                 <span role="img" aria-label="Runs in its own worktree" className="flex shrink-0">
                   <GitBranch size={11} aria-hidden="true" />
-                </span>
-              )}
-              {session.privateMode && (
-                <span role="img" aria-label="Private session" className="flex shrink-0">
-                  <ShieldCheck size={11} aria-hidden="true" />
                 </span>
               )}
               {usesComputer && (

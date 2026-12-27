@@ -32,13 +32,6 @@ export function Privacy() {
               </p>
             </li>
           </ul>
-          <p className="max-w-140 text-[14px] leading-5.5 text-fg-subtle" data-r="">
-            Private mode is the one exception: once you open it in Settings, Zorvo talks to the credits server and keeps its keys in your Keychain, and private sessions talk to NEAR AI.
-            {" "}
-            <a className="focus-ring text-fg-secondary underline decoration-(--lp-strong) underline-offset-3" href="#private">
-              See Private mode
-            </a>
-          </p>
         </div>
         <div className="lp-col basis-105">
           <div className="lp-term font-mono text-[12px] leading-5 text-fg-secondary" data-term="" role="img" aria-label="A terminal listing the folder where Zorvo keeps its data: state.json, tools, transcripts and worktrees.">

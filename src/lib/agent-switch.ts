@@ -19,10 +19,8 @@ export interface SwitchTarget {
 
 export const SWITCH_TEXT = {
   menuHeader: 'Continue in a new session with',
-  privateHeader: 'Continue outside the TEE with',
   footer: 'This conversation goes with it. This session stays as it is.',
   sourceWord: 'This session',
-  privateSourceWord: 'Private',
   notInstalled: 'Not installed',
   forkHeader: 'Continue with another agent',
   reviewLock: 'Send or clear the review comments first.',
@@ -38,7 +36,6 @@ export function switchTargets(
   agentsInUse: readonly AgentProfile[],
   sourceProfileId: string,
   signInOf: (profileId: string) => SignInState,
-  isPrivate: boolean,
 ): SwitchTarget[] {
   const source = agentsInUse.find((agent) => agent.id === sourceProfileId);
   const others = agentsInUse.filter((agent) => agent.id !== sourceProfileId);
@@ -49,7 +46,7 @@ export function switchTargets(
           name: source.name,
           isSource: true,
           status: 'ready',
-          word: isPrivate ? SWITCH_TEXT.privateSourceWord : SWITCH_TEXT.sourceWord,
+          word: SWITCH_TEXT.sourceWord,
           isDisabled: false,
         },
       ]
@@ -66,11 +63,11 @@ function otherRow(agent: AgentProfile, signIn: SignInState): SwitchTarget {
 
 /**
  * Whether a session offers no other agent: nothing to hand over yet, a compare run's session (its panel is the
- * place to compare), a worker still linked to its coordinator, or a popout, which only forwards actions.
+ * place to compare), a worker still linked to its coordinator, an old private session, or a popout, which only forwards actions.
  */
 export function switchHiddenFor(session: Session, messageCount: number, isPopout: boolean): boolean {
   if (isPopout || messageCount === 0) return true;
-  if (session.compareRunId) return true;
+  if (session.compareRunId || session.wasPrivate) return true;
   return Boolean(session.delegatedFrom && !session.delegatedFrom.endedAt);
 }
 

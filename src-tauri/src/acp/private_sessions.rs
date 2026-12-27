@@ -1,54 +1,24 @@
-//! Which ACP sessions ran privately, and what that forbids.
+//! Which ACP sessions ran in Private mode, which Zorvo no longer has.
 //!
-//! A private Qwen Code session lives in the same `~/.qwen` store as the user's
-//! plain ones. Reopening it with a plain launch would bring its conversation
-//! back and send the next prompt, code included, to the user's own provider,
-//! outside the TEE. So the backend records every ACP session id it started
-//! privately and, whatever the webview asks, refuses to open a recorded one
-//! unless the open is private again, and never offers one for import.
+//! Such a session lives in the same `~/.qwen` store as the user's plain ones.
+//! Opening it with an ordinary launch would bring its conversation back and
+//! send it, with the next prompt, to the user's own provider. So the backend
+//! never reopens, imports, forks or lists one, whatever the webview asks. Two
+//! places name them: the ids an older version recorded in
+//! `<data dir>/private/state.json`, which is only read here, and the saved
+//! sessions marked `was_private`.
 
-use super::manager::{AcpLaunch, StartedSession};
+use std::collections::HashSet;
+use std::path::Path;
+
 use super::session_list::ListedSessions;
-use crate::private_mode::service::{report_storage_failure, PrivateMode};
-use crate::private_mode::PrivateError;
+use crate::store::AppStore;
 
-/// Records the ACP session `result` opened when `is_private`. A failed open
-/// records nothing. A record that cannot be saved does not fail the session,
-/// which already runs; it is reported on stderr with a fixed line.
-pub fn note_if_private(
-    private: &PrivateMode,
-    is_private: bool,
-    result: Result<StartedSession, String>,
-) -> Result<StartedSession, String> {
-    let started = result?;
-    if is_private
-        && private
-            .note_private_session(&started.acp_session_id)
-            .is_err()
-    {
-        report_storage_failure();
-    }
-    Ok(started)
-}
+/// The error code of an old private session, which the UI knows.
+const PRIVATE_SESSION: &str = "private_session";
 
-/// Opens `fork`, a fork of the private session `source`. A fork lives in its source's process and
-/// works on that process's proxy token, so it holds the token before it opens: a source stopped
-/// meanwhile would take the token with it, and the fork's every prompt would be refused.
-pub fn fork_private(
-    private: &PrivateMode,
-    source: &str,
-    fork: &str,
-    open: impl FnOnce() -> Result<StartedSession, String>,
-) -> Result<StartedSession, String> {
-    // Nothing is shared once the user removed their own key. The fork still opens, and its first
-    // prompt then asks for the key, as its source's does.
-    private.share_proxy_token(source, fork);
-    let opened = open();
-    if opened.is_err() {
-        private.release_proxy_token(fork);
-    }
-    opened
-}
+/// The error code of a session id Zorvo does not open.
+const BAD_REQUEST: &str = "bad_request";
 
 /// Longest agent session id Zorvo opens.
 const MAX_SESSION_ID_LEN: usize = 128;
@@ -68,90 +38,148 @@ fn is_openable_session_id(id: &str) -> bool {
         && !id.contains("..")
 }
 
-/// Opens the agent's session `acp_session_id` (a reopen, or an import with no
-/// `private_model_id`). The id comes from the webview and the agent may build
-/// file paths from it, so one that could defeat the record
-/// (`is_openable_session_id`) is refused with `bad_request`. A recorded private session, in any
-/// letter case, is refused with `private_session`. Both happen before `launch`
-/// runs, let alone a process, unless `private_model_id` makes the open private
-/// again (the `private_session` refusal only). `launch` builds the launch
-/// and `open` starts it; a private open is recorded.
-pub fn open_session(
-    private: &PrivateMode,
-    acp_session_id: &str,
-    private_model_id: Option<&str>,
-    launch: impl FnOnce() -> Result<AcpLaunch, String>,
-    open: impl FnOnce(&AcpLaunch) -> Result<StartedSession, String>,
-) -> Result<StartedSession, String> {
-    if !is_openable_session_id(acp_session_id) {
-        return Err(PrivateError::BadRequest.into());
-    }
-    if private_model_id.is_none() && private.is_private_acp_session(acp_session_id) {
-        return Err(PrivateError::PrivateSession.into());
-    }
-    let launch = launch()?;
-    note_if_private(private, private_model_id.is_some(), open(&launch))
+/// The ids, lower-cased, an older version recorded under `data_dir`. A missing
+/// or malformed file, list or entry records nothing.
+fn recorded_ids(data_dir: &Path) -> HashSet<String> {
+    let Ok(raw) = std::fs::read(data_dir.join("private").join("state.json")) else {
+        return HashSet::new();
+    };
+    let Ok(state) = serde_json::from_slice::<serde_json::Value>(&raw) else {
+        return HashSet::new();
+    };
+    state["privateSessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .map(str::to_ascii_lowercase)
+        .collect()
 }
 
-/// `listed` without the sessions `is_hidden` names.
-pub fn without_hidden(listed: ListedSessions, is_hidden: impl Fn(&str) -> bool) -> ListedSessions {
-    ListedSessions {
+/// Every known private ACP session id, lower-cased.
+fn private_ids(store: &AppStore) -> Result<HashSet<String>, String> {
+    let saved = store
+        .load_state()?
+        .sessions
+        .into_iter()
+        .filter(|session| session.was_private)
+        .filter_map(|session| session.acp_session_id)
+        .map(|id| id.to_ascii_lowercase());
+    Ok(recorded_ids(store.root())
+        .into_iter()
+        .chain(saved)
+        .collect())
+}
+
+/// Refuses the saved session `session_id` when it ran in Private mode.
+pub fn refuse_private_session(store: &AppStore, session_id: &str) -> Result<(), String> {
+    let was_private = store
+        .load_state()?
+        .sessions
+        .iter()
+        .any(|session| session.id == session_id && session.was_private);
+    if was_private {
+        return Err(PRIVATE_SESSION.into());
+    }
+    Ok(())
+}
+
+/// Checks that the agent's session `acp_session_id` may be opened as app
+/// session `session_id`, before anything is launched. The id comes from the
+/// webview and the agent may build file paths from it, so one that could
+/// defeat the record is refused with `bad_request`; an old private session, in
+/// any letter case, with `private_session`.
+pub fn ensure_not_private(
+    store: &AppStore,
+    session_id: &str,
+    acp_session_id: &str,
+) -> Result<(), String> {
+    if !is_openable_session_id(acp_session_id) {
+        return Err(BAD_REQUEST.into());
+    }
+    refuse_private_session(store, session_id)?;
+    if private_ids(store)?.contains(&acp_session_id.to_ascii_lowercase()) {
+        return Err(PRIVATE_SESSION.into());
+    }
+    Ok(())
+}
+
+/// `listed` without the old private sessions, which the draft must not offer
+/// for import.
+pub fn without_private(listed: ListedSessions, store: &AppStore) -> Result<ListedSessions, String> {
+    let private = private_ids(store)?;
+    Ok(ListedSessions {
         sessions: listed
             .sessions
             .into_iter()
-            .filter(|session| !is_hidden(&session.acp_session_id))
+            .filter(|session| !private.contains(&session.acp_session_id.to_ascii_lowercase()))
             .collect(),
         ..listed
-    }
-}
-
-/// `listed` without the recorded private sessions, which the draft must not
-/// offer for import.
-pub fn without_private(listed: ListedSessions, private: &PrivateMode) -> ListedSessions {
-    let recorded = private.private_acp_sessions();
-    without_hidden(listed, |id| recorded.contains(&id.to_ascii_lowercase()))
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-
-    use serde_json::Value;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
-    use crate::acp::protocol::AcpVersion;
     use crate::acp::session_list::ListedSession;
-    use crate::private_mode::device::{SecretStore, NEARAI_KEY};
-    use crate::private_mode::testing::Harness;
+    use crate::store::{PersistedState, SessionRecord};
 
-    const MODEL: Option<&str> = Some("Qwen/Qwen3.8-27B");
+    /// A data dir of its own, removed on drop.
+    struct DataDir(PathBuf);
 
-    fn started(acp_session_id: &str) -> StartedSession {
-        StartedSession {
-            acp_session_id: acp_session_id.to_string(),
-            agent_capabilities: Value::Null,
-            modes: Value::Null,
-            models: Value::Null,
-            config_options: Value::Null,
-            commands: Value::Null,
-            reopened_with: None,
-            tools_path: None,
-            agent_tools: false,
-            protocol: AcpVersion::V1,
+    impl DataDir {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "zorvo-private-sessions-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::SeqCst)
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("private")).expect("data dir");
+            Self(dir)
+        }
+
+        /// A data dir whose record file holds `raw`.
+        fn recording(raw: &str) -> Self {
+            let dir = Self::new();
+            std::fs::write(dir.record(), raw).expect("record");
+            dir
+        }
+
+        fn record(&self) -> PathBuf {
+            self.0.join("private").join("state.json")
+        }
+
+        fn store(&self) -> AppStore {
+            AppStore::new(self.0.clone())
         }
     }
 
-    fn launch() -> AcpLaunch {
-        AcpLaunch {
-            program: "npx".to_string(),
-            args: Vec::new(),
-            env: Vec::new(),
-            private: false,
-            mcp_servers: Vec::new(),
-            workflows: None,
-            protocol: AcpVersion::V1,
-            protocol_cache_key: None,
+    impl Drop for DataDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// A store with the once-private session `old`, whose agent session is `acp-old`.
+    fn store_with_old_session(dir: &DataDir) -> AppStore {
+        let store = dir.store();
+        store
+            .save_state(&PersistedState {
+                sessions: vec![SessionRecord {
+                    id: "old".to_string(),
+                    acp_session_id: Some("acp-old".to_string()),
+                    was_private: true,
+                    ..SessionRecord::default()
+                }],
+                ..PersistedState::default()
+            })
+            .expect("save state");
+        store
     }
 
     fn listed(ids: &[&str]) -> ListedSessions {
@@ -169,262 +197,39 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_started_private_session_is_recorded() {
-        let harness = Harness::new();
-
-        let result = note_if_private(&harness.mode, true, Ok(started("acp-1")));
-
-        assert_eq!(result.expect("started").acp_session_id, "acp-1");
-        assert!(harness.mode.is_private_acp_session("acp-1"));
+    fn refusal(store: &AppStore, session_id: &str, acp_session_id: &str) -> Option<String> {
+        ensure_not_private(store, session_id, acp_session_id).err()
     }
 
     #[test]
-    fn a_plain_session_and_a_failed_start_record_nothing() {
-        let harness = Harness::new();
+    fn a_recorded_session_is_refused_in_any_letter_case() {
+        let dir = DataDir::recording(r#"{"privateSessions":["acp-1","Ses_abc.def:1"]}"#);
+        let store = dir.store();
 
-        let plain = note_if_private(&harness.mode, false, Ok(started("acp-1")));
-        let failed = note_if_private(&harness.mode, true, Err("boom".to_string()));
-
-        assert!(plain.is_ok());
-        assert_eq!(failed.unwrap_err(), "boom");
-        assert!(harness.state().private_sessions.is_empty());
+        for id in ["acp-1", "ACP-1", "ses_abc.def:1", "SES_ABC.DEF:1"] {
+            let refused = refusal(&store, "new", id);
+            assert_eq!(refused.as_deref(), Some("private_session"), "{id}");
+        }
     }
 
     #[test]
-    fn a_session_that_started_stays_started_when_the_record_cannot_be_saved() {
-        let harness = Harness::new();
-        std::fs::create_dir_all(&harness.dir).expect("dir");
-        std::fs::write(harness.dir.join("private"), "a file, not a folder").expect("blocker");
+    fn an_unrecorded_session_opens() {
+        let dir = DataDir::recording(r#"{"privateSessions":["other"]}"#);
+        let store = dir.store();
+        let at_limit = "a".repeat(MAX_SESSION_ID_LEN);
 
-        let result = note_if_private(&harness.mode, true, Ok(started("acp-1")));
-
-        assert_eq!(result.expect("still started").acp_session_id, "acp-1");
+        for id in ["ses_abc.def:1", "a.b", at_limit.as_str()] {
+            assert_eq!(refusal(&store, "new", id), None, "{id}");
+        }
     }
 
     #[test]
-    fn a_fork_of_a_private_session_is_recorded_and_a_plain_fork_is_not() {
-        let harness = Harness::new();
+    fn an_id_that_could_defeat_the_record_is_refused() {
+        let dir = DataDir::new();
+        let store = dir.store();
+        let too_long = "a".repeat(MAX_SESSION_ID_LEN + 1);
 
-        note_if_private(&harness.mode, true, Ok(started("fork-private"))).expect("fork");
-        note_if_private(&harness.mode, false, Ok(started("fork-plain"))).expect("fork");
-
-        assert!(harness.mode.is_private_acp_session("fork-private"));
-        assert!(!harness.mode.is_private_acp_session("fork-plain"));
-    }
-
-    /// Private mode with a running session `source` that holds a proxy token.
-    fn harness_with_source() -> Harness {
-        let harness = Harness::new();
-        harness.store.set(NEARAI_KEY, "sk-zorvo").expect("a key");
-        harness
-            .mode
-            .issue_proxy_token("source", "Qwen/Qwen3.8-27B", false)
-            .expect("a token");
-        harness
-    }
-
-    /// Whether `session` holds a token the proxy still takes: only such a one can be shared.
-    fn holds_a_live_token(harness: &Harness, session: &str) -> bool {
-        harness.mode.share_proxy_token(session, "probe")
-    }
-
-    #[test]
-    fn a_private_fork_keeps_the_token_when_its_source_stops_while_it_opens() {
-        let harness = harness_with_source();
-
-        let opened = fork_private(&harness.mode, "source", "fork", || {
-            harness.mode.release_proxy_token("source");
-            Ok(started("acp-fork"))
-        });
-
-        assert!(opened.is_ok());
-        assert!(holds_a_live_token(&harness, "fork"));
-    }
-
-    #[test]
-    fn a_private_fork_that_does_not_open_holds_no_token() {
-        let harness = harness_with_source();
-
-        let opened = fork_private(&harness.mode, "source", "fork", || Err("boom".to_string()));
-
-        assert_eq!(opened.unwrap_err(), "boom");
-        assert!(!holds_a_live_token(&harness, "fork"));
-        assert!(holds_a_live_token(&harness, "source"));
-    }
-
-    #[test]
-    fn a_plain_open_of_a_recorded_session_is_refused_before_anything_is_launched() {
-        let harness = Harness::new();
-        harness.mode.note_private_session("acp-1").expect("noted");
-        let launches = Cell::new(0);
-        let opens = Cell::new(0);
-
-        // Reopen and import both come through here with no private model.
-        let result = open_session(
-            &harness.mode,
-            "acp-1",
-            None,
-            || {
-                launches.set(launches.get() + 1);
-                Ok(launch())
-            },
-            |_| {
-                opens.set(opens.get() + 1);
-                Ok(started("acp-1"))
-            },
-        );
-
-        assert_eq!(result.unwrap_err(), "private_session");
-        assert_eq!(launches.get(), 0);
-        assert_eq!(opens.get(), 0);
-    }
-
-    #[test]
-    fn a_plain_open_of_an_unrecorded_session_goes_ahead_and_records_nothing() {
-        let harness = Harness::new();
-        harness.mode.note_private_session("other").expect("noted");
-
-        let result = open_session(
-            &harness.mode,
-            "acp-1",
-            None,
-            || Ok(launch()),
-            |_| Ok(started("acp-1")),
-        );
-
-        assert_eq!(result.expect("opened").acp_session_id, "acp-1");
-        assert!(!harness.mode.is_private_acp_session("acp-1"));
-    }
-
-    #[test]
-    fn a_private_open_of_a_recorded_session_is_allowed() {
-        let harness = Harness::new();
-        harness.mode.note_private_session("acp-1").expect("noted");
-        let opens = Cell::new(0);
-
-        let result = open_session(
-            &harness.mode,
-            "acp-1",
-            MODEL,
-            || Ok(launch()),
-            |_| {
-                opens.set(opens.get() + 1);
-                Ok(started("acp-1"))
-            },
-        );
-
-        assert!(result.is_ok());
-        assert_eq!(opens.get(), 1);
-        assert!(harness.mode.is_private_acp_session("acp-1"));
-    }
-
-    #[test]
-    fn a_private_open_of_an_unrecorded_session_records_what_the_agent_reports() {
-        let harness = Harness::new();
-
-        open_session(
-            &harness.mode,
-            "acp-1",
-            MODEL,
-            || Ok(launch()),
-            |_| Ok(started("acp-1-reported")),
-        )
-        .expect("opened");
-
-        assert!(harness.mode.is_private_acp_session("acp-1-reported"));
-    }
-
-    #[test]
-    fn a_launch_error_or_a_failed_open_is_passed_on_and_records_nothing() {
-        let harness = Harness::new();
-
-        let no_launch = open_session(
-            &harness.mode,
-            "acp-1",
-            MODEL,
-            || Err("not installed".to_string()),
-            |_| Ok(started("acp-1")),
-        );
-        let no_open = open_session(
-            &harness.mode,
-            "acp-1",
-            MODEL,
-            || Ok(launch()),
-            |_| Err("refused".to_string()),
-        );
-
-        assert_eq!(no_launch.unwrap_err(), "not installed");
-        assert_eq!(no_open.unwrap_err(), "refused");
-        assert!(harness.state().private_sessions.is_empty());
-    }
-
-    #[test]
-    fn recorded_private_sessions_are_left_out_of_a_listing() {
-        let all = listed(&["a", "b", "c"]);
-
-        let shown = without_hidden(all, |id| id == "b");
-
-        let ids: Vec<&str> = shown
-            .sessions
-            .iter()
-            .map(|session| session.acp_session_id.as_str())
-            .collect();
-        assert_eq!(ids, ["a", "c"]);
-        assert_eq!(shown.sessions[0].title.as_deref(), Some("title a"));
-        assert!(shown.truncated);
-        assert!(shown.incomplete);
-    }
-
-    #[test]
-    fn a_listing_without_private_sessions_is_unchanged() {
-        let all = listed(&["a", "b"]);
-
-        assert_eq!(without_hidden(all.clone(), |_| false), all);
-    }
-
-    #[test]
-    fn a_listing_is_filtered_by_what_private_mode_recorded() {
-        let harness = Harness::new();
-        harness.mode.note_private_session("b").expect("noted");
-
-        let shown = without_private(listed(&["a", "b"]), &harness.mode);
-
-        assert_eq!(shown.sessions.len(), 1);
-        assert_eq!(shown.sessions[0].acp_session_id, "a");
-    }
-
-    #[test]
-    fn a_plain_open_of_a_recorded_id_in_another_letter_case_is_refused() {
-        let harness = Harness::new();
-        harness.mode.note_private_session("acp-1").expect("noted");
-        let launches = Cell::new(0);
-        let opens = Cell::new(0);
-
-        let result = open_session(
-            &harness.mode,
-            "ACP-1",
-            None,
-            || {
-                launches.set(launches.get() + 1);
-                Ok(launch())
-            },
-            |_| {
-                opens.set(opens.get() + 1);
-                Ok(started("ACP-1"))
-            },
-        );
-
-        assert_eq!(result.unwrap_err(), "private_session");
-        assert_eq!(launches.get(), 0);
-        assert_eq!(opens.get(), 0);
-    }
-
-    #[test]
-    fn an_id_that_could_defeat_the_record_is_refused_before_any_launch_for_every_kind_of_open() {
-        let harness = Harness::new();
-        let too_long = "a".repeat(200);
-        let odd = [
+        for id in [
             "./acp-1",
             "../x",
             "..",
@@ -436,114 +241,62 @@ mod tests {
             "acp\u{0}1",
             "acp-1\n",
             "acp\u{7f}1",
+            "\u{e9}",
             "",
             too_long.as_str(),
-        ];
-        for model in [None, MODEL] {
-            for id in odd {
-                let launches = Cell::new(0);
-                let opens = Cell::new(0);
-
-                let result = open_session(
-                    &harness.mode,
-                    id,
-                    model,
-                    || {
-                        launches.set(launches.get() + 1);
-                        Ok(launch())
-                    },
-                    |_| {
-                        opens.set(opens.get() + 1);
-                        Ok(started("acp-1"))
-                    },
-                );
-
-                assert_eq!(result.unwrap_err(), "bad_request", "{id:?} {model:?}");
-                assert_eq!(launches.get(), 0, "{id:?}");
-                assert_eq!(opens.get(), 0, "{id:?}");
-            }
+        ] {
+            let refused = refusal(&store, "new", id);
+            assert_eq!(refused.as_deref(), Some("bad_request"), "{id:?}");
         }
     }
 
     #[test]
-    fn ids_with_underscores_dots_and_colons_open_normally_for_a_plain_session() {
-        let harness = Harness::new();
-        let at_limit = "a".repeat(128);
-        for id in ["ses_abc.def:1", "ses_01JABC", "a.b", at_limit.as_str()] {
-            let opens = Cell::new(0);
+    fn a_saved_once_private_session_is_refused_without_any_record() {
+        let dir = DataDir::new();
+        let store = store_with_old_session(&dir);
 
-            let result = open_session(
-                &harness.mode,
-                id,
-                None,
-                || Ok(launch()),
-                |_| {
-                    opens.set(opens.get() + 1);
-                    Ok(started(id))
-                },
+        let reopened = refusal(&store, "old", "acp-other");
+        let imported = refusal(&store, "new", "ACP-old");
+
+        assert_eq!(reopened.as_deref(), Some("private_session"));
+        assert_eq!(imported.as_deref(), Some("private_session"));
+        assert!(refuse_private_session(&store, "old").is_err());
+        assert!(refuse_private_session(&store, "new").is_ok());
+    }
+
+    #[test]
+    fn a_missing_or_malformed_record_names_no_session() {
+        assert!(recorded_ids(&DataDir::new().0).is_empty());
+        for raw in ["", "not json", "[]", "5", r#"{"privateSessions":"acp-1"}"#] {
+            assert!(
+                recorded_ids(&DataDir::recording(raw).0).is_empty(),
+                "{raw:?}"
             );
-
-            assert_eq!(result.expect("opened").acp_session_id, id);
-            assert_eq!(opens.get(), 1, "{id:?}");
         }
-        assert!(harness.state().private_sessions.is_empty());
+        let mixed = DataDir::recording(r#"{"privateSessions":[5,null,"ACP-1"],"topup":{}}"#);
+        assert_eq!(recorded_ids(&mixed.0), HashSet::from(["acp-1".to_string()]));
     }
 
     #[test]
-    fn a_recorded_private_id_with_underscores_and_dots_is_refused_in_any_letter_case() {
-        let harness = Harness::new();
-        harness
-            .mode
-            .note_private_session("ses_abc.def:1")
-            .expect("noted");
-        for id in ["ses_abc.def:1", "SES_ABC.DEF:1", "Ses_Abc.Def:1"] {
-            let launches = Cell::new(0);
+    fn the_record_is_only_read() {
+        let raw = r#"{"privateSessions":["acp-1"],"deviceSeen":true}"#;
+        let dir = DataDir::recording(raw);
+        let store = dir.store();
 
-            let result = open_session(
-                &harness.mode,
-                id,
-                None,
-                || {
-                    launches.set(launches.get() + 1);
-                    Ok(launch())
-                },
-                |_| Ok(started(id)),
-            );
+        let _ = refusal(&store, "new", "acp-1");
+        without_private(listed(&["acp-1"]), &store).expect("listed");
 
-            assert_eq!(result.unwrap_err(), "private_session", "{id:?}");
-            assert_eq!(launches.get(), 0, "{id:?}");
-        }
+        assert_eq!(std::fs::read_to_string(dir.record()).expect("read"), raw);
     }
 
     #[test]
-    fn a_private_open_of_a_recorded_id_in_another_letter_case_is_allowed() {
-        let harness = Harness::new();
-        harness.mode.note_private_session("acp-1").expect("noted");
-        let opens = Cell::new(0);
+    fn a_listing_leaves_out_the_private_sessions_and_keeps_the_rest() {
+        let dir = DataDir::recording(r#"{"privateSessions":["acp-1"]}"#);
+        let store = store_with_old_session(&dir);
 
-        let result = open_session(
-            &harness.mode,
-            "ACP-1",
-            MODEL,
-            || Ok(launch()),
-            |_| {
-                opens.set(opens.get() + 1);
-                Ok(started("ACP-1"))
-            },
-        );
+        let shown =
+            without_private(listed(&["a", "ACP-1", "acp-old", "b"]), &store).expect("listed");
 
-        assert!(result.is_ok());
-        assert_eq!(opens.get(), 1);
-    }
-
-    #[test]
-    fn the_listing_filter_removes_a_recorded_id_in_another_letter_case() {
-        let harness = Harness::new();
-        harness.mode.note_private_session("acp-1").expect("noted");
-
-        let shown = without_private(listed(&["ACP-1", "b"]), &harness.mode);
-
-        assert_eq!(shown.sessions.len(), 1);
-        assert_eq!(shown.sessions[0].acp_session_id, "b");
+        assert_eq!(shown, listed(&["a", "b"]));
     }
 }

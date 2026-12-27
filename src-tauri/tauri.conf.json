@@ -44,9 +44,6 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": "all",
-    "resources": [
-      "resources/zorvo-private-mcp.mjs"
-    ],
     "macOS": {
       "signingIdentity": "-",
       "hardenedRuntime": true,

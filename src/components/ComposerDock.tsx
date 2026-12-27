@@ -1,5 +1,5 @@
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type SetStateAction } from "react";
-import { ArrowUp, KeyRound, ListPlus, Paperclip, Repeat, ShieldAlert, Square } from "lucide-react";
+import { ArrowUp, ListPlus, Paperclip, Repeat, ShieldAlert, Square } from "lucide-react";
 import { CompareModelStatus } from "./composer/CompareModelStatus";
 import type { CompareModelControl } from "../lib/compare-models";
 import { AgentTile } from "./ui/AgentTile";
@@ -14,10 +14,6 @@ import { SessionAgentPicker, type SessionAgentPickerProps } from "./composer/Ses
 import { JOINED_MODEL_CHIP } from "./composer/chip-style";
 import type { FolderControl } from "./composer/FolderPicker";
 import { DraftChips } from "./composer/DraftChips";
-import { PrivateChip } from "./private/PrivateChip";
-import { PrivateModelMenu } from "./private/PrivateModelMenu";
-import { PrivateSessionLimitMenu } from "./private/PrivateSessionLimitMenu";
-import type { PrivateDraft } from "../hooks/usePrivateDraft";
 import { appendAttachments, formatAttachmentPath, withAttachments } from "../lib/attachments";
 import { joinWorkspacePath } from "../lib/files";
 import { MentionMenu, agentListId, fileListId, isPickableAgent, type MentionAgent } from "./composer/MentionMenu";
@@ -61,8 +57,6 @@ type OpenDropdown =
   | `option:${string}`
   // A compare draft's model chip, by agent.
   | `model:${string}`
-  // The private models, while the draft's Private chip is on.
-  | "private-model"
   | null;
 
 /** The one choice a compare chip shows before its agent's models are known. */
@@ -197,14 +191,6 @@ export interface ComposerDockProps {
   switchNote?: { text: string; keepLabel: string; onKeep: () => void };
   /** The icon Send button's accessible name, when it does something other than send to this session's agent. */
   sendName?: string;
-  /**
-   * Before a new session starts: the Private chip after the branch's and, while it is on, the private model menu
-   * joined to Qwen Code's chip, the session limit chip, and the credits left under the card. The parent drops the
-   * agent's own model chip meanwhile.
-   */
-  privateDraft?: Pick<PrivateDraft, "isOn" | "chip" | "modelMenu" | "creditsLine" | "paymentLine" | "paymentKey" | "sessionLimit">;
-  /** "34 of 200 credits this session", left of Send while a capped private session runs. */
-  privateSessionLine?: string;
   /** In a compare draft: one model picker per ticked agent, joined to its chip. */
   compareModels?: CompareModelControl[];
   /** A compare chip whose agent's models are unknown was opened (or its Try again pressed): ask that agent. */
@@ -268,8 +254,6 @@ export function ComposerDock({
   agentPicker,
   switchNote,
   sendName,
-  privateDraft,
-  privateSessionLine,
   compareModels,
   onOpenCompareModel,
   mentions,
@@ -656,23 +640,8 @@ export function ComposerDock({
     );
   };
 
-  /** The model picker joined to a picked agent's chip: the private models, a compare agent's, or the draft agent's own. */
+  /** The model picker joined to a picked agent's chip: a compare agent's, or the draft agent's own. */
   const modelOf = (agentId: string): ReactNode => {
-    if (privateDraft?.modelMenu) {
-      return (
-        <PrivateModelMenu
-          {...privateDraft.modelMenu}
-          chipClassName={JOINED_MODEL_CHIP}
-          onSelect={(modelId) => {
-            privateDraft.modelMenu?.onSelect(modelId);
-            setOpenDropdown(null);
-          }}
-          isOpen={openDropdown === "private-model"}
-          onToggle={() => toggle("private-model")}
-          onClose={() => closeDropdown("private-model")}
-        />
-      );
-    }
     if (compareModels) {
       const entry = compareModels.find((candidate) => candidate.profileId === agentId);
       return entry ? compareModelPicker(entry) : undefined;
@@ -819,10 +788,7 @@ export function ComposerDock({
                   isOpen={(name) => openDropdown === name}
                   onToggle={toggle}
                   onClose={closeDropdown}
-                >
-                  {privateDraft?.chip && <PrivateChip {...privateDraft.chip} />}
-                  {privateDraft?.sessionLimit && <PrivateSessionLimitMenu {...privateDraft.sessionLimit} />}
-                </DraftChips>
+                />
                 <span aria-hidden="true" className="mx-1 h-3.5 w-px shrink-0 bg-border" />
               </>
             )}
@@ -888,9 +854,6 @@ export function ComposerDock({
 
           <div className="ml-auto flex shrink-0 items-center justify-end gap-1.5">
             {contextUsage && <ContextMeter {...contextUsage} onOpen={onOpenContext} />}
-            {privateSessionLine && (
-              <span className="text-caption text-fg-subtle">{privateSessionLine}</span>
-            )}
 
             {(() => {
               // One action slot: Stop while a turn runs and the box is empty; Queue once the user types or attaches.
@@ -947,28 +910,12 @@ export function ComposerDock({
             })()}
           </div>
         </div>
-        {privateDraft?.paymentLine && (
-          <div className="mt-2 flex items-center gap-2 border-t border-border pt-2 text-caption text-fg-subtle">
-            <KeyRound size={12} strokeWidth={1.75} aria-hidden="true" />
-            {privateDraft.paymentLine}
-            {privateDraft.paymentKey && <span className="font-mono">{privateDraft.paymentKey}</span>}
-          </div>
-        )}
       </div>
       {/* A compare run's note sits under the card, as drawn; why Send is blocked is a sentence inside it. */}
       {shownNote && noteInRow ? (
         <p id={noteId} data-note-below="" className="mt-2 w-full px-1 text-caption text-fg-subtle">
           {shownNote}
         </p>
-      ) : privateDraft?.isOn ? (
-        // Under a private draft's card: where the prompts go, and the credits left.
-        <div data-private-line="" className="mt-2 flex w-full items-start gap-4 px-1 text-caption text-fg-subtle">
-          <span className="min-w-0 flex-1">
-            Qwen Code sends your prompts straight to NEAR AI. Each answer comes with a signature from the secure hardware,
-            so you can check where it ran.
-          </span>
-          {privateDraft.creditsLine && <span className="shrink-0">{privateDraft.creditsLine}</span>}
-        </div>
       ) : (
         helper && <p data-draft-helper="" className="mt-2 w-full px-1 text-caption text-fg-subtle">{helper}</p>
       )}

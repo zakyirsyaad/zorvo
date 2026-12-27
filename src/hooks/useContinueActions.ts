@@ -1,5 +1,4 @@
 import { NO_CHOICES, withPreferred, type AgentOptions } from "../lib/acp-draft";
-import type { ContinueChoice } from "../components/private/ContinueOutsideTeeDialog";
 import type { ForkOptions } from "./useSessionFork";
 import type { AgentProfile, Session } from "../types";
 
@@ -10,21 +9,14 @@ export interface ContinueActionsDeps {
   forkSession: (messageId: string, options?: ForkOptions) => Promise<boolean>;
   /** The composer's pick of another agent (`useAgentSwitch().pick`). */
   pick: (sessionId: string, agentId: string) => void;
-  /** Asks before a private session's conversation leaves the TEE; calls back only on Continue. */
-  confirmOutsideTee: (agent: ContinueChoice, onConfirm: () => void) => void;
   onNotice: (message: string) => void;
 }
 
 /**
  * The two ways to continue with another agent: Fork from here under a reply (`forkFromMessage`, no agent id for
- * the session's own) and the composer's agent menu (`pickSwitchAgent`). A private session asks first for another agent.
+ * the session's own) and the composer's agent menu (`pickSwitchAgent`).
  */
-export function useContinueActions({ activeSession, agents, agentOptions, forkSession, pick, confirmOutsideTee, onNotice }: ContinueActionsDeps) {
-  const askIfPrivate = (agent: AgentProfile, run: () => void) => {
-    if (activeSession?.privateMode && agent.id !== activeSession.profileId) confirmOutsideTee({ id: agent.id, name: agent.name }, run);
-    else run();
-  };
-
+export function useContinueActions({ activeSession, agents, agentOptions, forkSession, pick, onNotice }: ContinueActionsDeps) {
   const forkFromMessage = (messageId: string, agentId?: string) => {
     if (agentId === undefined) {
       void forkSession(messageId);
@@ -36,15 +28,12 @@ export function useContinueActions({ activeSession, agents, agentOptions, forkSe
       onNotice("That agent is no longer available, so the conversation did not continue there.");
       return;
     }
-    askIfPrivate(agent, () => void forkSession(messageId, { agent, choices: withPreferred(NO_CHOICES, agentOptions?.[agent.id]) }));
+    void forkSession(messageId, { agent, choices: withPreferred(NO_CHOICES, agentOptions?.[agent.id]) });
   };
 
   const pickSwitchAgent = (agentId: string) => {
     if (!activeSession) return;
-    const sessionId = activeSession.id;
-    const agent = agents.find((candidate) => candidate.id === agentId);
-    if (!agent) return;
-    askIfPrivate(agent, () => pick(sessionId, agentId));
+    if (agents.some((candidate) => candidate.id === agentId)) pick(activeSession.id, agentId);
   };
 
   return { forkFromMessage, pickSwitchAgent };

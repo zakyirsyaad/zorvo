@@ -61,8 +61,6 @@ function makeDeps(overrides: Partial<SessionStartWiringDeps> = {}): SessionStart
     activeWorkspace: workspaceA,
     agentsInUse: [claude],
     newSessionAgent: claude,
-    privateDraftMode: undefined,
-    paymentSource: 'credits',
     isWorktreeActive: false,
     baseBranch: 'main',
     startChoices: NO_CHOICES,
@@ -116,7 +114,7 @@ describe('useSessionStartWiring', () => {
     expect(deps.giveBackMessage).toHaveBeenCalledWith(expect.any(String), 'hello world', ['/a.ts']);
   });
 
-  it('handleNewSession validates workspace/agent, forwards ownKey privateMode, and recovers from worktree failures', async () => {
+  it('handleNewSession validates workspace/agent, starts the agent, and recovers from worktree failures', async () => {
     const noWs = makeDeps({ activeWorkspace: undefined });
     const hook1 = renderHook(() => useSessionStartWiring(noWs));
     await act(async () => {
@@ -144,19 +142,15 @@ describe('useSessionStartWiring', () => {
     expect(wtFail.setActiveSessionId).toHaveBeenCalledWith('');
     expect(wtFail.composerRef.current?.restore).toHaveBeenCalledWith('keep me', ['/f.ts']);
 
-    // Private draft preserves ownKey when paymentSource === 'ownKey'.
-    const priv = makeDeps({
-      privateDraftMode: { modelId: 'priv-1', sessionCap: 500 },
-      paymentSource: 'ownKey',
-    });
-    const hook4 = renderHook(() => useSessionStartWiring(priv));
+    const started = makeDeps();
+    const hook4 = renderHook(() => useSessionStartWiring(started));
     await act(async () => {
-      await hook4.result.current.handleNewSession({ text: 'private prompt' });
+      await hook4.result.current.handleNewSession({ text: 'go' });
     });
-    expect(priv.rememberFolder).toHaveBeenCalledWith(workspaceA);
-    expect(priv.startAcp).toHaveBeenCalledWith(
-      expect.objectContaining({ privateMode: { modelId: 'priv-1', sessionCap: 500, ownKey: true } }),
-      { text: 'private prompt' },
+    expect(started.rememberFolder).toHaveBeenCalledWith(workspaceA);
+    expect(started.startAcp).toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: 'claude-acp', cwd: '/w/app-a' }),
+      { text: 'go' },
       NO_CHOICES,
     );
   });

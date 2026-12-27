@@ -22,7 +22,7 @@ function setup(stop: () => Promise<boolean>) {
     onRewound,
   } as unknown as SessionRewindDeps;
   const hook = renderHook(() => useSessionRewind(deps));
-  return { onRewound, ...hook };
+  return { onRewound, deps, ...hook };
 }
 
 describe("useSessionRewind's onRewound", () => {
@@ -44,5 +44,13 @@ describe("useSessionRewind's onRewound", () => {
     const { result, onRewound } = setup(() => Promise.resolve(true));
     result.current.rewind(session, "nope");
     expect(onRewound).not.toHaveBeenCalled();
+  });
+
+  it("rewinds no old private session, and says why", () => {
+    const { result, onRewound, deps } = setup(() => Promise.resolve(true));
+    result.current.rewind({ ...session, status: "terminated", wasPrivate: true }, "m1");
+    expect(onRewound).not.toHaveBeenCalled();
+    expect(deps.updateMessages).not.toHaveBeenCalled();
+    expect(deps.onNotice).toHaveBeenCalledExactlyOnceWith("Private mode was removed, so this session can only be read.");
   });
 });

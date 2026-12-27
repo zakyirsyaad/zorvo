@@ -765,7 +765,7 @@ describe("the composer while another agent is picked", () => {
     render(
       <ComposerDock
         onSendMessage={() => {}}
-        agentPicker={{ targets, pickedId: "claude-acp", isPrivate: false, onPick: vi.fn() }}
+        agentPicker={{ targets, pickedId: "claude-acp", onPick: vi.fn() }}
         switchNote={{ text: "Your message starts a new Claude Code session that continues this one.", keepLabel: "Keep Qwen Code", onKeep }}
       />,
     );
@@ -780,7 +780,7 @@ describe("the composer while another agent is picked", () => {
       <ComposerDock
         onSendMessage={() => {}}
         sessionAgent={{ profileId: "qwen-code", name: "Qwen Code" }}
-        agentPicker={{ targets, pickedId: "claude-acp", isPrivate: false, onPick: vi.fn() }}
+        agentPicker={{ targets, pickedId: "claude-acp", onPick: vi.fn() }}
       />,
     );
 
@@ -801,7 +801,7 @@ describe("the composer while another agent is picked", () => {
   });
 
   it("keeps the switch note's live region mounted before there is a note", () => {
-    const picker = { targets, pickedId: "qwen-code", isPrivate: false, onPick: vi.fn() };
+    const picker = { targets, pickedId: "qwen-code", onPick: vi.fn() };
     const { rerender } = render(<ComposerDock onSendMessage={() => {}} agentPicker={picker} />);
     const region = document.querySelector("[data-switch-status]");
     expect(region).not.toBeNull();

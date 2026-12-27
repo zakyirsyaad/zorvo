@@ -44,23 +44,17 @@ const allReady = (): SignInState => 'ready';
 
 describe('switchTargets', () => {
   it('lists the source first, then the other agents in use in their order', () => {
-    const rows = switchTargets([codex, qwen, claude], 'qwen-code', allReady, false);
+    const rows = switchTargets([codex, qwen, claude], 'qwen-code', allReady);
 
     expect(rows.map((row) => row.id)).toEqual(['qwen-code', 'codex-acp', 'claude-acp']);
     expect(rows[0]).toMatchObject({ isSource: true, word: 'This session', isDisabled: false });
     expect(rows[1]).toMatchObject({ isSource: false, name: 'Codex' });
   });
 
-  it('a private source reads Private', () => {
-    const rows = switchTargets([qwen, claude], 'qwen-code', allReady, true);
-
-    expect(rows[0].word).toBe('Private');
-  });
-
   it('status words come from the sign-in state', () => {
     const states: Record<string, SignInState> = { 'codex-acp': 'ready', 'claude-acp': 'needed', 'gemini': 'unchecked' };
     const gemini = agent('gemini', 'Antigravity');
-    const rows = switchTargets([qwen, codex, claude, gemini], 'qwen-code', (id) => states[id] ?? 'ready', false);
+    const rows = switchTargets([qwen, codex, claude, gemini], 'qwen-code', (id) => states[id] ?? 'ready');
 
     expect(rows.slice(1).map((row) => row.word)).toEqual(['Ready', 'Needs sign-in', 'Not checked yet']);
     expect(rows.slice(1).map((row) => row.status)).toEqual(['ready', 'needed', 'unchecked']);
@@ -69,7 +63,7 @@ describe('switchTargets', () => {
 
   it('an agent that cannot run is listed disabled as Not installed', () => {
     const kimi = agent('kimi', 'Kimi CLI', 'not_installed');
-    const rows = switchTargets([qwen, kimi], 'qwen-code', allReady, false);
+    const rows = switchTargets([qwen, kimi], 'qwen-code', allReady);
 
     expect(rows[1]).toMatchObject({ status: 'not-installed', word: 'Not installed', isDisabled: true });
   });
@@ -88,6 +82,10 @@ describe('switchHiddenFor', () => {
     const link = { sessionId: 's-0', task: 'do it', startedAt: 1 };
     expect(switchHiddenFor(session({ delegatedFrom: link }), 3, false)).toBe(true);
     expect(switchHiddenFor(session({ delegatedFrom: { ...link, endedAt: 2 } }), 3, false)).toBe(false);
+  });
+
+  it('hides it for an old private session', () => {
+    expect(switchHiddenFor(session({ wasPrivate: true }), 3, false)).toBe(true);
   });
 
   it('hides it in a popout', () => {

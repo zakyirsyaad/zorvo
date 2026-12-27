@@ -33,26 +33,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 base64 = "0.23"
 url = "2"
-regex = "1"
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 sha2 = "0.11.1"
 plist = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-# The OS random source for the recovery code and proxy tokens; the version already in Cargo.lock.
+# The OS random source for tokens and temporary names; the version already in Cargo.lock.
 getrandom = "=0.4.3"
-# The private-session loopback proxy: a hyper server in the backend and a streaming reqwest client
-# upstream. Pin the versions already in Cargo.lock. reqwest gets no TLS provider of its own; the
-# proxy builds its rustls config with ring (the provider ureq already uses), so aws-lc stays out.
-hyper = { version = "=1.13.0", features = ["server", "http1"] }
-hyper-util = { version = "=0.1.21", features = ["tokio"] }
-http-body-util = "=0.1.5"
-reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider", "stream"] }
-rustls = { version = "=0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-platform-verifier = "=0.7.1"
-futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
-# Verifying NEAR AI's per-answer ECDSA signature (secp256k1, EIP-191).
-k256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
-sha3 = "0.12"
 flate2 = "1"
 tar = { version = "0.4", default-features = false }
 bzip2 = { version = "0.5", default-features = false, features = ["libbz2-rs-sys"] }
@@ -81,8 +67,6 @@ objc2 = "0.6"
 block2 = "=0.6.2"
 objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKContentWorld", "WKFrameInfo", "WKHTTPCookieStore", "WKNavigation", "WKNavigationDelegate", "WKOpenPanelParameters", "WKPDFConfiguration", "WKPreferences", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKSnapshotConfiguration", "WKUIDelegate", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "block2", "objc2-core-graphics", "NSApplication", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSImageRep", "NSImage", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSResponder", "NSSavePanel", "NSWindow"] }
-# Keychain for the Zorvo Private device secret; the version the updater already compiles.
-security-framework = "=3.7.0"
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL", "NSUserDefaults", "NSValue"] }
 # Joins exported artboards into one PDF (`artifacts/render.rs::join_pdfs`), same objc2 family.
 objc2-pdf-kit = { version = "=0.3.2", default-features = false, features = ["std", "PDFDocument", "PDFPage"] }

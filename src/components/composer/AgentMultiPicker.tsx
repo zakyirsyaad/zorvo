@@ -26,8 +26,6 @@ export interface AgentMultiPickerProps {
   align?: "start" | "end";
   /** Optional className override for the trigger button. */
   triggerClassName?: string;
-  /** Disabled reason when the picker cannot be opened (e.g. Private mode locks the agent). */
-  disabledReason?: string;
 }
 
 const LIMIT_REASON = `You can compare up to ${MAX_COMPARE_AGENTS} agents.`;
@@ -79,7 +77,6 @@ export function AgentMultiPicker({
   triggerContent,
   align = "end",
   triggerClassName,
-  disabledReason,
 }: AgentMultiPickerProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const isFull = selected.length >= MAX_COMPARE_AGENTS;
@@ -98,7 +95,7 @@ export function AgentMultiPicker({
 
   return (
     <Popover
-      isOpen={isOpen && !disabledReason}
+      isOpen={isOpen}
       onClose={onClose}
       label="Choose agents"
       role="dialog"
@@ -110,10 +107,9 @@ export function AgentMultiPicker({
         <button
           type="button"
           aria-label="All agents"
-          title={disabledReason ?? "All agents"}
+          title="All agents"
           aria-haspopup="dialog"
-          aria-expanded={isOpen && !disabledReason}
-          disabled={Boolean(disabledReason)}
+          aria-expanded={isOpen}
           onClick={onToggle}
           className={
             triggerClassName ??

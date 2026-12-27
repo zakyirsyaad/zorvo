@@ -1,28 +1,4 @@
-/**
- * The private composer's local secret check. Pure: it reads text and returns only what the dialog
- * may show, never the whole secret, and never logs or stores a match.
- */
-
-export interface SecretMatch {
-  /** A plain name for the dialog row, e.g. "AWS access key". */
-  kind: string;
-  /** The attached file's path from the session folder, or `null` for the message itself. */
-  file: string | null;
-  /** 1-based line in the message or file. */
-  line: number;
-  /** The canvas preview: first 4 + bullets + last 4, or first 2 + bullets + last 2 under 16 characters. */
-  preview: string;
-}
-
-const BULLETS = "••••••••";
-
-/** The canvas mask: 4 + bullets + 4, and 2 + bullets + 2 for a match under 16 characters. */
-export function maskSecret(value: string): string {
-  if (value.length < 16) {
-    return value.length < 4 ? BULLETS : `${value.slice(0, 2)}${BULLETS}${value.slice(-2)}`;
-  }
-  return `${value.slice(0, 4)}${BULLETS}${value.slice(-4)}`;
-}
+/** Finds secret-looking values in text. Pure: it returns where each one is and what kind it is, and never logs or stores a match. */
 
 /** Shannon entropy per character, used to keep ordinary assignments out of the .env check. */
 export function entropyBitsPerChar(value: string): number {
@@ -35,12 +11,6 @@ export function entropyBitsPerChar(value: string): number {
     entropy -= share * Math.log2(share);
   }
   return entropy;
-}
-
-function lineOf(text: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index; i += 1) if (text.charCodeAt(i) === 10) line += 1;
-  return line;
 }
 
 function envKind(name: string): string {
@@ -80,39 +50,37 @@ export interface SecretSpan {
   start: number;
   end: number;
   kind: string;
-  preview: string;
 }
 
 /** Byte/code-unit spans of every secret-looking value in `text`, sorted by start offset. */
 export function findSecretSpans(text: string): SecretSpan[] {
   const candidates: SecretSpan[] = [];
-  const add = (start: number, length: number, kind: string, preview: string) => {
-    candidates.push({ start, end: start + length, kind, preview });
+  const add = (start: number, length: number, kind: string) => {
+    candidates.push({ start, end: start + length, kind });
   };
 
   for (const match of text.matchAll(/-----BEGIN ((?:PGP |[A-Z0-9]+ )?PRIVATE KEY(?: BLOCK)?)-----/g)) {
     const value = match[0];
-    const label = match[1];
-    add(match.index ?? 0, value.length, "Private key", `BEGIN ${label}`);
+    add(match.index ?? 0, value.length, "Private key");
   }
   for (const match of text.matchAll(/\b(AKIA[0-9A-Z]{16})\b/g)) {
     const value = match[1];
-    add(match.index ?? 0, value.length, "AWS access key", maskSecret(value));
+    add(match.index ?? 0, value.length, "AWS access key");
   }
   for (const match of text.matchAll(/\b((?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,}))\b/g)) {
     const value = match[1];
-    add(match.index ?? 0, value.length, "GitHub token", maskSecret(value));
+    add(match.index ?? 0, value.length, "GitHub token");
   }
   for (const match of text.matchAll(/\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,})\b/g)) {
     const value = match[1];
     if (!value.startsWith("sk-ant-") && !value.startsWith("sk-proj-") && !looksLikeSecret(value)) {
       continue;
     }
-    add(match.index ?? 0, value.length, "API key", maskSecret(value));
+    add(match.index ?? 0, value.length, "API key");
   }
   for (const match of text.matchAll(/\b(xox[abpr]-[A-Za-z0-9-]{10,})\b/g)) {
     const value = match[1];
-    add(match.index ?? 0, value.length, "Slack token", maskSecret(value));
+    add(match.index ?? 0, value.length, "Slack token");
   }
 
   const specific = [...candidates].sort((left, right) => left.start - right.start);
@@ -124,18 +92,8 @@ export function findSecretSpans(text: string): SecretSpan[] {
     const start = (match.index ?? 0) + match[0].lastIndexOf(value);
     const end = start + value.length;
     const overlaps = specific.some((found) => start < found.end && found.start < end);
-    if (!overlaps) add(start, value.length, envKind(match[1]), maskSecret(value));
+    if (!overlaps) add(start, value.length, envKind(match[1]));
   }
 
   return candidates.sort((left, right) => left.start - right.start);
-}
-
-/** Every secret-looking value in `text`, with the attached file's path or `null` for the message. */
-export function scanSecretText(text: string, file: string | null = null): SecretMatch[] {
-  return findSecretSpans(text).map(({ start, kind, preview }) => ({
-    kind,
-    file,
-    line: lineOf(text, start),
-    preview,
-  }));
 }

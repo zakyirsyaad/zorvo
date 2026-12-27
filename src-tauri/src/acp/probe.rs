@@ -347,7 +347,6 @@ impl ProbeConnection {
             &self.init,
             method,
             with_launch_meta(params, launch),
-            launch,
             |_| {},
         )?;
         // Read-only discovery has no session to push more commands or to discard.

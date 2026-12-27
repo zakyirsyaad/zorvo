@@ -48,7 +48,7 @@ notarized by Apple. The [changelog](CHANGELOG.md) has the rest.
 > submitted state is the tag
 > [`hackathon-submission`](https://github.com/zakyirsyaad/zorvo/tree/hackathon-submission). The author's
 > one other submission, [Foundling](https://github.com/zakyirsyaad/foundling), shares no code, contract
-> or service with Zorvo Private.
+> or service with Zorvo. The submitted Private mode was removed after v0.29.3.
 
 ## Contents
 
@@ -138,29 +138,6 @@ notarized by Apple. The [changelog](CHANGELOG.md) has the rest.
 - **Follow subagents and commands.** A subagent or a shell command an agent
   started opens as a tab beside the chat. With Claude Code and Qwen Code you
   see a subagent's steps as they arrive.
-
-A private session does not hand work to another agent, since that would send
-its conversation outside the TEE.
-
-### Private mode
-
-Private mode is off until you turn it on, and works with Qwen Code.
-
-- **Models inside secure hardware.** Turn on the **Private** chip of a Qwen
-  Code draft and the session runs only on NEAR AI Cloud models that run in a
-  TEE. A private session never continues on another provider.
-- **Checked answers.** Each private reply carries a badge saying whether NEAR
-  AI signed every model call behind it, with a link to NEAR AI's Verification
-  Center for the hardware proof, which Zorvo does not check itself.
-- **Prepaid credits, no account.** Top up in **Settings → Private mode** with
-  USDC through PingPay, in your browser. The balance belongs to this Mac, and
-  a recovery code moves it to another one. You can also use your own NEAR AI
-  key instead.
-- **Limits you set.** A draft can cap what its session may spend, and a
-  low balance is shown before it runs out.
-- **Run by the maintainer.** The credits server is a small service the
-  maintainer runs; it never sees a prompt or an answer. Buy small amounts: it
-  is new, and it can be out of service.
 
 ### Stay in control
 
@@ -401,8 +378,7 @@ update again.
 
 Updating from 0.14.0 or earlier to 0.14.1 or later changes how Zorvo is signed,
 so macOS treats it as a new app once. It may ask again for access to your
-folders, and Private mode may ask once to use its items in your Keychain:
-choose **Always Allow**. After that, updates keep your permissions.
+folders. After that, updates keep your permissions.
 
 Copies older than 0.6.0 cannot update themselves. Update those once by hand:
 download the newest DMG and replace Zorvo in Applications. The same works if an
@@ -451,24 +427,7 @@ before it edits files or runs commands. Pick another mode in the composer.
 
 - **Your keys stay with the agents.** Zorvo never asks for or stores API keys
   or tokens. Agents sign in with their own tools, and pull request data comes
-  from your own `gh` login. The one exception is Private mode, which you turn
-  on yourself: Zorvo then keeps this Mac's credits secret, the NEAR AI key
-  its private Qwen Code sessions use, and a capped session's own key in your
-  macOS Keychain. If you paste your own NEAR AI key in Settings, Zorvo keeps
-  that in the Keychain too, after NEAR AI has checked it. A key never enters
-  the agent: each private launch gets a one-time token for a loopback proxy in
-  Zorvo's backend, which adds the key and forwards the agent's model requests
-  to NEAR AI.
-- **Private sessions get a small local MCP server.** It ships in Zorvo's app
-  bundle and answers the agent's `credits_balance` and `private_models` calls
-  by reading Zorvo's loopback proxy with that session's one-time token. It
-  never sees the NEAR AI key or this Mac's credits secret, and it contacts no
-  host of its own.
-- **A local secret check before private messages.** When you send in a private
-  session, Zorvo looks for keys and passwords in the message and its attached
-  files on this Mac. Nothing goes out until you choose Send anyway or Edit
-  message, and a match is never stored. Settings → Private mode turns the
-  check off.
+  from your own `gh` login.
 - **GitHub stays in your `gh`.** Zorvo asks your `gh` whether you are signed in
   to github.com and reads only your login and name, to show them in the sidebar
   and in Settings. It stores neither, never reads or keeps a token, and
@@ -537,16 +496,6 @@ before it edits files or runs commands. Pick another mode in the composer.
     missing or older than 22;
   - `uv`'s releases on GitHub, when you install an agent that runs with `uvx`
     and you have no `uvx`;
-  - the Zorvo Credits server (`zorvo-credits-server.zkyxentertain.workers.dev`),
-    only for Private mode: once you open Settings →
-    Private mode or turn on a draft's Private chip, and then at start to read
-    your balance and to follow a top-up still waiting from before. It sees this
-    Mac's credits, never your prompts or code;
-  - NEAR AI Cloud (`cloud-api.near.ai`), only while a private session runs: the
-    loopback proxy forwards the agent's model requests there with the key.
-    Prompts go straight to NEAR AI; the Credits server never sees them. At a
-    turn's end Zorvo also asks NEAR AI what that turn's calls cost, with the
-    session's key; when billing cannot answer, it estimates from token counts;
   - this repository's releases on GitHub, to ask whether a newer Zorvo exists
     (`github.com/zakyirsyaad/zorvo`, shortly after Zorvo starts, then
     about once a day) and, when you click **Update & restart**, to download it

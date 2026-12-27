@@ -1,5 +1,5 @@
 /** The inspector's tabs, in the order they show. */
-export type InspectorTab = "changes" | "activity" | "files" | "artifacts" | "browser" | "context" | "tasks" | "terminal" | "private";
+export type InspectorTab = "changes" | "activity" | "files" | "artifacts" | "browser" | "context" | "tasks" | "terminal";
 
 export const INSPECTOR_WIDTH = { min: 320, max: 720, initial: 380, wide: 560, step: 16 } as const;
 
@@ -74,14 +74,12 @@ export function minInspectorWidth(tab: InspectorTab, isViewingFile = false): num
 /**
  * The tabs that apply: Changes in a repository, Activity with a session, Files and Terminal with a folder,
  * Artifacts for every session, Context while the agent has reported its window's use,
- * Tasks while the session has a task tab open (all three between Files and Terminal), and Private only
- * while a private session is on screen.
+ * Tasks while the session has a task tab open (all three between Files and Terminal).
  */
 export function offeredTabs(on: {
   hasFolder: boolean;
   isRepository: boolean;
   hasSession: boolean;
-  isPrivate?: boolean;
   /** A task tab is open for the session on screen: only then is there a Tasks tab. */
   hasTaskTabs?: boolean;
   /** The agent reported how full its window is: only then is there a Context tab. */
@@ -97,7 +95,6 @@ export function offeredTabs(on: {
   if (on.hasSession && on.hasUsage) tabs.push("context");
   if (on.hasSession && on.hasTaskTabs) tabs.push("tasks");
   if (on.hasFolder) tabs.push("terminal");
-  if (on.hasSession && on.isPrivate) tabs.push("private");
   return tabs;
 }
 

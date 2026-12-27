@@ -115,7 +115,6 @@ impl AcpManager {
                     "mcpServers": super::mcp_servers_for(
                         version,
                         supports_stdio,
-                        &launch.mcp_servers,
                         &mcp_servers,
                     ),
                 });
@@ -127,7 +126,6 @@ impl AcpManager {
                     init,
                     method.acp_method(),
                     with_launch_meta(params, launch),
-                    launch,
                     self.route_on_answer(key, app_session_id, Some(acp_session_id), version),
                 )?;
                 let reopened_with = if version == AcpVersion::V2 && replay {

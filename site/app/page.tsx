@@ -12,7 +12,6 @@ import { Hero } from "../components/sections/Hero";
 import { LongSessions } from "../components/sections/LongSessions";
 import { Output } from "../components/sections/Output";
 import { Privacy } from "../components/sections/Privacy";
-import { PrivateMode } from "../components/sections/PrivateMode";
 import { Review } from "../components/sections/Review";
 import { Sessions } from "../components/sections/Sessions";
 import { SiteFooter } from "../components/sections/SiteFooter";
@@ -57,8 +56,6 @@ export default function Home() {
         <Features />
         {/* Renders nothing until lib/voices.ts holds real quotes. */}
         <Voices />
-        {/* The optional paid extra comes after everything Zorvo does for free, right before privacy. */}
-        <PrivateMode />
         <Privacy />
         <Faq />
         <Download />

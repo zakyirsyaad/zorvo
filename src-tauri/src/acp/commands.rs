@@ -11,7 +11,7 @@ use tauri::State;
 
 use super::manager::{AcpEvent, AcpLaunch, AcpManager, ReopenPurpose, StartedSession};
 use super::pool::{TOOLS_SCOPE_AGENT_TOOLS, TOOLS_SCOPE_MCP, TOOLS_SCOPE_NONE};
-use super::private_sessions::{fork_private, note_if_private, open_session, without_private};
+use super::private_sessions::{ensure_not_private, refuse_private_session, without_private};
 use super::probe::{ProbedAgent, SignInProbe};
 use super::protocol::AcpVersion;
 use super::qwen_log::{self, QwenApiError};
@@ -24,9 +24,6 @@ use crate::agent_tools::{path::path_for, AgentTools, ToolsPath};
 use crate::env_resolver::cached_user_env;
 use crate::files::ensure_known_workspace;
 use crate::installer::commands::versions_in_use;
-use crate::private_mode::launch::{ensure_qwen, offered_model, private_launch};
-use crate::private_mode::service::PrivateMode;
-use crate::private_mode::{PrivateError, PRIVATE_CREDITS_PREFIX};
 use crate::profiles::{agent_profile_from, with_system_tools, AgentProfile};
 use crate::pty_session::PtySessionManager;
 use crate::registry::{
@@ -359,8 +356,6 @@ fn launch_from(
         program,
         args: profile.acp_args,
         env: env.into_iter().collect(),
-        private: false,
-        mcp_servers: Vec::new(),
         workflows: None,
         protocol: AcpVersion::V2,
         protocol_cache_key,
@@ -446,88 +441,6 @@ fn with_workflows(mut launch: AcpLaunch, profile_id: &str, is_on: bool) -> AcpLa
     launch
 }
 
-/// What a private launch reports when there is no key to run on: the same
-/// error text the agent process gives when credits run out.
-fn credits_empty_error() -> String {
-    format!("{PRIVATE_CREDITS_PREFIX}{}", json!({ "reason": "empty" }))
-}
-
-/// What an own-key launch reports when the key is no longer in the Keychain.
-fn own_key_missing_error() -> String {
-    format!("{PRIVATE_CREDITS_PREFIX}{}", json!({ "reason": "key" }))
-}
-
-/// The launch of a session: `base()` (today's [`launch_in_workspace`]) for
-/// `None`, byte for byte. For `Some(model)` it is `base()` first (the workspace
-/// and install checks), then a private Qwen Code launch on NEAR AI. Once a
-/// private model is named, every failure is an error: this never falls back to a
-/// plain launch, which would run the session on the user's own account.
-fn session_launch(
-    session_id: &str,
-    base: impl FnOnce() -> Result<AcpLaunch, String>,
-    private: &PrivateMode,
-    profile_id: &str,
-    private_model_id: Option<&str>,
-    own_key: bool,
-    session_cap: Option<u64>,
-) -> Result<AcpLaunch, String> {
-    let launch = base()?;
-    let Some(model_id) = private_model_id else {
-        return Ok(launch);
-    };
-    // Before anything is read or asked: another agent never sees a token.
-    ensure_qwen(profile_id)?;
-    let models = private.models_for_launch(own_key)?;
-    if !offered_model(model_id, &models) {
-        return Err(PrivateError::UnknownModel.into());
-    }
-    // A cap makes its own NEAR AI key; the key never reaches the agent, only the proxy.
-    if !own_key {
-        if let Some(credits) = session_cap {
-            private.ensure_session_cap(session_id, credits)?;
-        }
-    }
-    let issued = private
-        .issue_proxy_token(session_id, model_id, own_key)
-        .map_err(|error| match error {
-            PrivateError::NoKey | PrivateError::NoDevice if own_key => own_key_missing_error(),
-            PrivateError::NoKey | PrivateError::NoDevice => credits_empty_error(),
-            other => other.into(),
-        })?;
-    let mcp_script = private.mcp_script();
-    Ok(private_launch(
-        launch,
-        profile_id,
-        model_id,
-        &models,
-        &issued,
-        mcp_script.as_deref(),
-    )?)
-}
-
-/// [`launch_in_workspace`] for a session that may be private.
-#[allow(clippy::too_many_arguments)]
-fn launch_for_session(
-    store: &AppStore,
-    private: &PrivateMode,
-    session_id: &str,
-    cwd: &str,
-    profile_id: &str,
-    private_model_id: Option<&str>,
-    own_key: bool,
-    session_cap: Option<u64>,
-) -> Result<AcpLaunch, String> {
-    session_launch(
-        session_id,
-        || launch_in_workspace(store, cwd, profile_id),
-        private,
-        profile_id,
-        private_model_id,
-        own_key,
-        session_cap,
-    )
-}
-
 /// The ACP launch of `profile_id` in `cwd`, and the same program without the registry entry's own
 /// arguments (`setup_args`), which runs the agent's interactive setup. Both come from the registry
 /// alone; `cwd` must be one of the user's workspaces.
@@ -545,13 +458,9 @@ fn setup_launches_in_workspace(
     Ok((launch_of(profile)?, launch_of(setup)?))
 }
 
-/// Pool scope for a non-private, non-worker, non-command-path session; `None` disables pooling/sharing.
-fn pool_scope_for(
-    is_private: bool,
-    worker_tools: bool,
-    session_tools: &SessionTools,
-) -> Option<u8> {
-    if is_private || worker_tools || session_tools.path == Some(ToolsPath::Command) {
+/// Pool scope for a non-worker, non-command-path session; `None` disables pooling/sharing.
+fn pool_scope_for(worker_tools: bool, session_tools: &SessionTools) -> Option<u8> {
+    if worker_tools || session_tools.path == Some(ToolsPath::Command) {
         return None;
     }
     Some(if session_tools.agent_tools {
@@ -586,48 +495,31 @@ pub fn acp_prewarm_agent(
     manager.prewarm(&cwd, &launch, scope)
 }
 
-/// Starts app session `session_id`. A `private_model_id` makes it a Zorvo
-/// Private session on that model (Qwen Code only); the key never leaves the
-/// backend.
+/// Starts app session `session_id`.
 // A command's arguments are the names the webview sends, so they stay separate.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command(async)]
 pub fn acp_start_session(
     manager: State<'_, AcpManager>,
     store: State<'_, AppStore>,
-    private: State<'_, PrivateMode>,
     tools: State<'_, Arc<AgentTools>>,
     session_id: String,
     cwd: String,
     profile_id: String,
     agent_tools: bool,
     worker_tools: Option<bool>,
-    private_model_id: Option<String>,
-    private_own_key: Option<bool>,
-    private_session_cap: Option<u64>,
 ) -> Result<StartedSession, String> {
-    let launch = launch_for_session(
-        &store,
-        &private,
-        &session_id,
-        &cwd,
-        &profile_id,
-        private_model_id.as_deref(),
-        private_own_key.unwrap_or(false),
-        private_session_cap,
-    )?;
-    // A private session gets no agent tools: its launch already carries the credits server.
-    let wants_tools = agent_tools && private_model_id.is_none();
+    let launch = launch_in_workspace(&store, &cwd, &profile_id)?;
     let is_worker = worker_tools.unwrap_or(false);
     let session_tools = tools_for_session(
         &tools,
         &store,
         &session_id,
         &profile_id,
-        wants_tools,
+        agent_tools,
         is_worker,
     )?;
-    let pool_scope = pool_scope_for(private_model_id.is_some(), is_worker, &session_tools);
+    let pool_scope = pool_scope_for(is_worker, &session_tools);
     let launch = with_tools_env(launch, &session_tools.env);
     let opened = manager.start_with_pool(
         &session_id,
@@ -636,16 +528,12 @@ pub fn acp_start_session(
         session_tools.servers,
         pool_scope,
     );
-    note_if_private(
-        &private,
-        private_model_id.is_some(),
-        with_tools_path(
-            &tools,
-            &session_id,
-            session_tools.path,
-            session_tools.agent_tools,
-            opened,
-        ),
+    with_tools_path(
+        &tools,
+        &session_id,
+        session_tools.path,
+        session_tools.agent_tools,
+        opened,
     )
 }
 
@@ -721,15 +609,13 @@ pub fn acp_logout(
 
 /// Reopens the agent's earlier session `acp_session_id` as app session
 /// `session_id`, with `session/resume` or `session/load`, whichever the agent
-/// offers. A private session is reopened with its `private_model_id` again; a
-/// plain reopen of an id recorded as private is refused (`private_session`).
+/// offers. An old Zorvo Private session is refused (`private_session`).
 // A command's arguments are the names the webview sends, so they stay separate.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command(async)]
 pub fn acp_reopen_session(
     manager: State<'_, AcpManager>,
     store: State<'_, AppStore>,
-    private: State<'_, PrivateMode>,
     tools: State<'_, Arc<AgentTools>>,
     session_id: String,
     cwd: String,
@@ -737,50 +623,29 @@ pub fn acp_reopen_session(
     acp_session_id: String,
     agent_tools: bool,
     worker_tools: Option<bool>,
-    private_model_id: Option<String>,
-    private_own_key: Option<bool>,
-    private_session_cap: Option<u64>,
 ) -> Result<StartedSession, String> {
-    let wants_tools = agent_tools && private_model_id.is_none();
+    ensure_not_private(&store, &session_id, &acp_session_id)?;
     let is_worker = worker_tools.unwrap_or(false);
     let session_tools = tools_for_session(
         &tools,
         &store,
         &session_id,
         &profile_id,
-        wants_tools,
+        agent_tools,
         is_worker,
     )?;
-    let pool_scope = pool_scope_for(private_model_id.is_some(), is_worker, &session_tools);
-    let opened = open_session(
-        &private,
-        &acp_session_id,
-        private_model_id.as_deref(),
-        || {
-            launch_for_session(
-                &store,
-                &private,
-                &session_id,
-                &cwd,
-                &profile_id,
-                private_model_id.as_deref(),
-                private_own_key.unwrap_or(false),
-                private_session_cap,
-            )
-            .map(|launch| with_tools_env(launch, &session_tools.env))
-        },
-        |launch| {
-            manager.reopen_with_pool(
-                &session_id,
-                &cwd,
-                launch,
-                &acp_session_id,
-                ReopenPurpose::Continue,
-                session_tools.servers.clone(),
-                pool_scope,
-            )
-        },
-    );
+    let pool_scope = pool_scope_for(is_worker, &session_tools);
+    let opened = launch_in_workspace(&store, &cwd, &profile_id).and_then(|launch| {
+        manager.reopen_with_pool(
+            &session_id,
+            &cwd,
+            &with_tools_env(launch, &session_tools.env),
+            &acp_session_id,
+            ReopenPurpose::Continue,
+            session_tools.servers,
+            pool_scope,
+        )
+    });
     with_tools_path(
         &tools,
         &session_id,
@@ -792,14 +657,13 @@ pub fn acp_reopen_session(
 
 /// Imports the agent's earlier session `acp_session_id` as app session
 /// `session_id`, with `session/load` when the agent offers it, so the history
-/// Zorvo does not have is replayed into the chat. An import is never private,
-/// so an id recorded as private is refused (`private_session`).
+/// Zorvo does not have is replayed into the chat. An old Zorvo Private session
+/// is refused (`private_session`).
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)] // a Tauri command's parameters are what the webview sends
 pub fn acp_import_session(
     manager: State<'_, AcpManager>,
     store: State<'_, AppStore>,
-    private: State<'_, PrivateMode>,
     tools: State<'_, Arc<AgentTools>>,
     session_id: String,
     cwd: String,
@@ -807,29 +671,21 @@ pub fn acp_import_session(
     acp_session_id: String,
     agent_tools: bool,
 ) -> Result<StartedSession, String> {
+    ensure_not_private(&store, &session_id, &acp_session_id)?;
     let session_tools =
         tools_for_session(&tools, &store, &session_id, &profile_id, agent_tools, false)?;
-    let pool_scope = pool_scope_for(false, false, &session_tools);
-    let opened = open_session(
-        &private,
-        &acp_session_id,
-        None,
-        || {
-            launch_in_workspace(&store, &cwd, &profile_id)
-                .map(|launch| with_tools_env(launch, &session_tools.env))
-        },
-        |launch| {
-            manager.reopen_with_pool(
-                &session_id,
-                &cwd,
-                launch,
-                &acp_session_id,
-                ReopenPurpose::Import,
-                session_tools.servers.clone(),
-                pool_scope,
-            )
-        },
-    );
+    let pool_scope = pool_scope_for(false, &session_tools);
+    let opened = launch_in_workspace(&store, &cwd, &profile_id).and_then(|launch| {
+        manager.reopen_with_pool(
+            &session_id,
+            &cwd,
+            &with_tools_env(launch, &session_tools.env),
+            &acp_session_id,
+            ReopenPurpose::Import,
+            session_tools.servers,
+            pool_scope,
+        )
+    });
     with_tools_path(
         &tools,
         &session_id,
@@ -840,21 +696,21 @@ pub fn acp_import_session(
 }
 
 /// Lists the agent's sessions in `cwd`, for the draft to offer them, without
-/// the ones that ran privately (they are never imported).
+/// the old Zorvo Private ones (they are never imported).
 #[tauri::command(async)]
 pub fn acp_list_sessions(
     manager: State<'_, AcpManager>,
     store: State<'_, AppStore>,
-    private: State<'_, PrivateMode>,
     profile_id: String,
     cwd: String,
 ) -> Result<ListedSessions, String> {
     let listed = manager.list_sessions(&cwd, &launch_in_workspace(&store, &cwd, &profile_id)?)?;
-    Ok(without_private(listed, &private))
+    without_private(listed, &store)
 }
 
 /// Forks `source_session_id` into `session_id` in `cwd`, which must be one of
-/// the user's workspaces (the source's folder or worktree is).
+/// the user's workspaces (the source's folder or worktree is). A fork of an
+/// old Zorvo Private session is refused.
 fn fork_in_workspace(
     manager: &AcpManager,
     store: &AppStore,
@@ -865,6 +721,7 @@ fn fork_in_workspace(
     agent_tools: bool,
 ) -> Result<StartedSession, String> {
     ensure_known_workspace(cwd, |path| store.is_known_workspace(path))?;
+    refuse_private_session(store, source_session_id)?;
     // A fork lives in its source's process, so it cannot be given an
     // environment: it gets the MCP entry, which a command-path agent ignores.
     let session_tools = servers_for_session(tools, store, session_id, agent_tools)?;
@@ -895,39 +752,26 @@ fn with_tools_path(
     })
 }
 
-/// A fork of a private session lives in its source's process, so it is private
-/// too and is recorded as such.
+/// Forks a running session into a new one hosted by the same agent process.
 #[tauri::command(async)]
-#[allow(clippy::too_many_arguments)] // a Tauri command's parameters are what the webview sends
 pub fn acp_fork_session(
     manager: State<'_, AcpManager>,
     store: State<'_, AppStore>,
-    private: State<'_, PrivateMode>,
     tools: State<'_, Arc<AgentTools>>,
     source_session_id: String,
     session_id: String,
     cwd: String,
     agent_tools: bool,
 ) -> Result<StartedSession, String> {
-    let source_is_private = manager.is_private_session(&source_session_id);
-    let open = || {
-        fork_in_workspace(
-            &manager,
-            &store,
-            &tools,
-            &source_session_id,
-            &session_id,
-            &cwd,
-            // A private source's fork gets no agent tools, as a private session does.
-            agent_tools && !source_is_private,
-        )
-    };
-    let result = if source_is_private {
-        fork_private(&private, &source_session_id, &session_id, open)
-    } else {
-        open()
-    };
-    note_if_private(&private, source_is_private, result)
+    fork_in_workspace(
+        &manager,
+        &store,
+        &tools,
+        &source_session_id,
+        &session_id,
+        &cwd,
+        agent_tools,
+    )
 }
 
 /// Runs the sign-in command of `profile_id`'s terminal method `method_id` in a
@@ -1234,11 +1078,9 @@ pub fn acp_qwen_last_api_error(
 #[tauri::command(async)]
 pub fn acp_stop_session(
     manager: State<'_, AcpManager>,
-    private: State<'_, PrivateMode>,
     tools: State<'_, Arc<AgentTools>>,
     session_id: String,
 ) {
-    private.release_proxy_token(&session_id);
     manager.stop(&session_id);
     tools.forget(&session_id);
 }

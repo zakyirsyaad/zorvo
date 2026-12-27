@@ -3,6 +3,7 @@ import type { ComposerHandle } from '../components/ComposerDock';
 import { NO_CHOICES, type AcpChoices, type AgentOptions } from '../lib/acp-draft';
 import { SWITCH_TEXT } from '../lib/agent-switch';
 import { delegationChoicesFor as delegationChoicesForOptions } from '../lib/delegation-start';
+import { OLD_PRIVATE_SESSION_NOTE } from '../lib/old-private-session';
 import type { QueuedMessage } from '../lib/queued-messages';
 import { isAutoName } from '../lib/session-helpers';
 import { namingFor, titlePlaceOf } from '../lib/session-start';
@@ -12,7 +13,6 @@ import type { AgentSwitch } from './useAgentSwitch';
 import type { useDelegation } from './useDelegation';
 import { useQueuedMessages } from './useQueuedMessages';
 import type { ReviewWiring } from './useReviewWiring';
-import type { SecretGuardContext, SecretMessage } from './useSecretGuard';
 
 export interface MessageDeliveryWiringDeps {
   sessions: readonly Session[];
@@ -20,21 +20,15 @@ export interface MessageDeliveryWiringDeps {
   activeSessionId: string;
   isActiveRunning: boolean;
   isResumable: boolean;
-  activeWorkspacePath: string | undefined;
   agents: readonly AgentProfile[];
-  activeAgent: AgentProfile | undefined;
-  newSessionAgent: AgentProfile | undefined;
   agentOptions: Readonly<Record<string, AgentOptions>> | undefined;
   transcripts: Readonly<Record<string, ChatMessage[]>>;
   startChoices: AcpChoices;
   setAcpChoices: (choices: AcpChoices) => void;
   isCompare: boolean;
-  isPrivateLaunch: boolean;
-  isSecretGuardEnabled: boolean;
   delegationMention: { agentId: string; task: string } | null;
   delegation: Pick<ReturnType<typeof useDelegation>, 'start' | 'sendBlockedReason'>;
-  review: Pick<ReviewWiring, 'slot' | 'rearm' | 'sendFrom'>;
-  secretGuardCheck: (message: SecretMessage, onAllow: () => void, context: SecretGuardContext) => void;
+  review: Pick<ReviewWiring, 'slot' | 'sendFrom'>;
   dropCompareSignIn: (sessionId: string) => void;
   sendAcp: (sessionId: string, text: string, attachments?: readonly string[]) => Promise<boolean>;
   resumeAcp: (session: Session, acpSessionId: string, message: FirstMessage, choices: AcpChoices) => Promise<boolean>;
@@ -62,7 +56,7 @@ export interface MessageDeliveryWiringDeps {
 
 /**
  * Coordinates direct sends, session resumption, queued message delivery, and
- * composer send routing (delegation mentions, queueing, secret scanning, and review slots).
+ * composer send routing (delegation mentions, queueing, and review slots).
  */
 export function useMessageDeliveryWiring(deps: MessageDeliveryWiringDeps) {
   const {
@@ -71,21 +65,15 @@ export function useMessageDeliveryWiring(deps: MessageDeliveryWiringDeps) {
     activeSessionId,
     isActiveRunning,
     isResumable,
-    activeWorkspacePath,
     agents,
-    activeAgent,
-    newSessionAgent,
     agentOptions,
     transcripts,
     startChoices,
     setAcpChoices,
     isCompare,
-    isPrivateLaunch,
-    isSecretGuardEnabled,
     delegationMention,
     delegation,
     review,
-    secretGuardCheck,
     dropCompareSignIn,
     sendAcp,
     resumeAcp,
@@ -149,6 +137,11 @@ export function useMessageDeliveryWiring(deps: MessageDeliveryWiringDeps) {
     message: FirstMessage,
     options?: { keepUnsent?: boolean },
   ): Promise<boolean | null> => {
+    if (session.wasPrivate) {
+      onNotice(OLD_PRIVATE_SESSION_NOTE);
+      if (!options?.keepUnsent) giveBackMessage(session.id, message.text, message.attachments);
+      return Promise.resolve(false);
+    }
     dropCompareSignIn(session.id);
     if (!session.acpSessionId) {
       // A rewound session: `restart` gives the message back itself.
@@ -183,7 +176,7 @@ export function useMessageDeliveryWiring(deps: MessageDeliveryWiringDeps) {
   /** The composer's own rule for continuing an ended session: its agent is ready. */
   const canResumeSession = (sessionId: string) => {
     const session = sessionById(sessionId);
-    return session !== undefined && session.status !== 'running' && agents.find((a) => a.id === session.profileId)?.detected === true;
+    return session !== undefined && !session.wasPrivate && session.status !== 'running' && agents.find((a) => a.id === session.profileId)?.detected === true;
   };
 
   const queue = useQueuedMessages({
@@ -231,6 +224,12 @@ export function useMessageDeliveryWiring(deps: MessageDeliveryWiringDeps) {
   /** Sends to the active session, continues it when it can be resumed, or starts a new one (or a run). */
   const handleSendMessage = (text: string, attachments?: string[]) => {
     const message = { text, attachments };
+    // Not resumable, so it would fall through below and start a new session with the message.
+    if (activeSession?.wasPrivate) {
+      onNotice(OLD_PRIVATE_SESSION_NOTE);
+      giveBackMessage(activeSession.id, text, attachments);
+      return;
+    }
     // Another agent is picked: the message starts its session with this conversation, and an @Agent at its start
     // is part of what that agent reads. Nothing goes out while this session's agent is in its turn or waits.
     if (activeSession !== undefined && agentSwitch.pendingOf(activeSession.id) !== undefined) {
@@ -264,24 +263,9 @@ export function useMessageDeliveryWiring(deps: MessageDeliveryWiringDeps) {
         });
       return;
     }
-    // While a turn runs, a message waits in the session's queue. The secret guard scans it now, with the user
-    // at the keyboard; the queue later sends it through `sendTo`, which scans nothing again.
+    // While a turn runs, a message waits in the session's queue.
     if (activeSession !== undefined && isQueueingNow(activeSession.id)) {
-      const sessionId = activeSession.id;
-      secretGuardCheck(
-        message,
-        () => {
-          // The turn may have ended during the scan: no turn end is left to send it.
-          if (!isTurnUnderWay(sessionId)) void sendFromComposer(sessionId, message);
-          else if (!queue.add(sessionId, text, attachments ?? [])) giveBackMessage(sessionId, text, attachments);
-        },
-        {
-          isEnabled: isPrivateLaunch && isSecretGuardEnabled,
-          root: activeSession.cwd ?? activeWorkspacePath,
-          agentName: activeAgent?.name ?? 'The agent',
-          sessionId,
-        },
-      );
+      if (!queue.add(activeSession.id, text, attachments ?? [])) giveBackMessage(activeSession.id, text, attachments);
       return;
     }
     // The pair's report hand-over blocks both sides; nothing goes out, and held review comments stay held.
@@ -289,28 +273,14 @@ export function useMessageDeliveryWiring(deps: MessageDeliveryWiringDeps) {
       giveBackMessage(activeSession.id, text, attachments);
       return;
     }
-    // The composer empties on Send, which clears the slot; keep it so the comments still go with this
-    // message after a secret review, whether the user picks Send anyway or edits and sends again.
-    const reviewSlot = review.slot;
-    const deliver = () => {
-      if (reviewSlot) review.rearm(reviewSlot);
-      if (activeSession && isActiveRunning) {
-        review.sendFrom(activeSession.id, text);
-        void sendFromComposer(activeSession.id, message);
-      } else if (activeSession && isResumable) {
-        review.sendFrom(activeSession.id, text);
-        void resumeSession(activeSession, message);
-      } else if (isCompare) handleNewRun(message);
-      else void handleNewSession(message);
-    };
-    // A private message pauses here when it may hold a secret; nothing goes out until the user picks.
-    secretGuardCheck(message, deliver, {
-      isEnabled: isPrivateLaunch && isSecretGuardEnabled,
-      root: activeSession?.cwd ?? activeWorkspacePath,
-      agentName: activeAgent?.name ?? newSessionAgent?.name ?? 'The agent',
-      sessionId: activeSession?.id,
-      ...(reviewSlot ? { reviewSlot } : {}),
-    });
+    if (activeSession && isActiveRunning) {
+      review.sendFrom(activeSession.id, text);
+      void sendFromComposer(activeSession.id, message);
+    } else if (activeSession && isResumable) {
+      review.sendFrom(activeSession.id, text);
+      void resumeSession(activeSession, message);
+    } else if (isCompare) handleNewRun(message);
+    else void handleNewSession(message);
   };
 
   return {

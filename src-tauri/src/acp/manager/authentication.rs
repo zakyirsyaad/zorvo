@@ -129,7 +129,7 @@ impl AcpManager {
         id: &str,
     ) -> Result<AcpVersion, String> {
         validate_cwd(cwd)?;
-        if launch.private || !valid_attempt_id(id) {
+        if !valid_attempt_id(id) {
             return Err("Invalid sign-in attempt.".into());
         }
         {
@@ -295,7 +295,7 @@ impl AcpManager {
     }
 
     pub(super) fn take_login(&self, cwd: &str, launch: &AcpLaunch) -> Option<PooledConnection> {
-        if launch.private || self.routes.lock().ok()?.authenticated.is_empty() {
+        if self.routes.lock().ok()?.authenticated.is_empty() {
             return None;
         }
         let key = PoolKey::from_launch(cwd, launch, LOGIN_SCOPE);
@@ -354,9 +354,6 @@ impl AcpManager {
         cwd: &str,
         launch: &AcpLaunch,
     ) -> Option<(Arc<AcpConnection>, Value)> {
-        if launch.private {
-            return None;
-        }
         let key = PoolKey::from_launch(cwd, launch, LOGIN_SCOPE);
         self.routes
             .lock()
@@ -408,9 +405,6 @@ impl AcpManager {
     /// with persistent sign-in can also advertise logout on a fresh connection.
     pub fn logout(&self, cwd: &str, launch: &AcpLaunch) -> Result<Value, String> {
         validate_cwd(cwd)?;
-        if launch.private {
-            return Err("This agent cannot sign out.".into());
-        }
         let key = PoolKey::from_launch(cwd, launch, LOGIN_SCOPE);
         let agents: Vec<_> = self
             .routes

@@ -7,7 +7,6 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use super::elicitation_routes;
-use super::private_errors::private_credits_error;
 use super::routing::answer;
 use super::sign_in::{is_auth_required, offers_sign_in};
 use super::{
@@ -17,17 +16,15 @@ use crate::acp::connection::{error_message, AcpConnection, ConnectionEvent, Even
 use crate::acp::protocol::AcpVersion;
 use crate::acp::terminal_auth::{terminal_method, TerminalMethodError};
 
-/// Opens a session for `launch`; an "authentication required" answer becomes
-/// an error carrying [`AUTH_REQUIRED_PREFIX`] and the agent's auth methods,
-/// and a Zorvo Private launch's credit or key refusal a `PRIVATE_CREDITS:` one
-/// (see [`agent_error`]). A successful answer also goes to `on_answer`, on the
+/// Opens a session; an "authentication required" answer becomes an error
+/// carrying [`AUTH_REQUIRED_PREFIX`] and the agent's auth methods (see
+/// [`agent_error`]). A successful answer also goes to `on_answer`, on the
 /// reader thread.
 pub(in crate::acp) fn open_request(
     connection: &AcpConnection,
     init: &Value,
     method: &str,
     params: Value,
-    launch: &AcpLaunch,
     on_answer: impl FnOnce(&Value) + Send + 'static,
 ) -> Result<Value, OpenError> {
     match connection
@@ -35,28 +32,13 @@ pub(in crate::acp) fn open_request(
         .map_err(OpenError::Transport)?
     {
         Ok(result) => Ok(result),
-        Err(error) => Err(OpenError::Agent(agent_error(
-            method,
-            init,
-            &error,
-            launch.private,
-        ))),
+        Err(error) => Err(OpenError::Agent(agent_error(method, init, &error))),
     }
 }
 
-/// The error a request the agent refused reads as: for a `private` launch
-/// whose credits are used up or whose key was refused, `PRIVATE_CREDITS:`
-/// (never a sign-in, since NEAR AI has none to offer); else the sign-in error
-/// the UI parses when it is about signing in; else `<method> failed: <its message>`.
-pub(in crate::acp) fn agent_error(
-    method: &str,
-    init: &Value,
-    error: &Value,
-    private: bool,
-) -> String {
-    if let Some(credits) = private.then(|| private_credits_error(error)).flatten() {
-        return credits;
-    }
+/// The error a request the agent refused reads as: the sign-in error the UI
+/// parses when it is about signing in, else `<method> failed: <its message>`.
+pub(in crate::acp) fn agent_error(method: &str, init: &Value, error: &Value) -> String {
     // The client can safely start a fresh session for this code, independent
     // of how the agent spells or localizes the message.
     if method == "session/resume"

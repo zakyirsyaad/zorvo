@@ -19,8 +19,6 @@ export interface AgentChipRowProps {
   onClose?: () => void;
   onChange: (agentId: string) => void;
   onPick: (agentId: string) => void;
-  /** Present while Private mode locks the row to one agent. */
-  lockedTo?: { agentId: string; reason: string };
 }
 
 /**
@@ -38,15 +36,10 @@ export function AgentChipRow({
   onClose,
   onChange,
   onPick,
-  lockedTo,
 }: AgentChipRowProps) {
   const [compareMode, setCompareMode] = useState(false);
-  const lockedReason = lockedTo?.reason;
-  const isComparing = !lockedTo && canTick && (selected.length > 1 || compareMode);
-  const activeOption =
-    (lockedTo ? options.find((o) => o.value === lockedTo.agentId) : undefined) ??
-    options.find((o) => o.value === selected[0]) ??
-    options[0];
+  const isComparing = canTick && (selected.length > 1 || compareMode);
+  const activeOption = options.find((o) => o.value === selected[0]) ?? options[0];
 
   const pickAndClose = (id: string) => {
     onPick(id);
@@ -160,7 +153,6 @@ export function AgentChipRow({
           onPick={pickAndClose}
           canTick={canTick}
           align="start"
-          disabledReason={lockedReason}
           triggerClassName="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border border-border bg-chip px-2 text-ui-sm font-medium text-fg transition-colors hover:bg-surface-hover focus-ring disabled:cursor-not-allowed disabled:opacity-60"
           triggerContent={
             activeOption ? (
@@ -168,7 +160,7 @@ export function AgentChipRow({
                 <AgentTile profileId={activeOption.value} name="" size={16} />
                 {triggerDot && <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${triggerDot}`} />}
                 <span className="truncate">{activeOption.name}</span>
-                {!lockedReason && <ChevronDown size={12} aria-hidden="true" className="shrink-0 text-fg-muted" />}
+                <ChevronDown size={12} aria-hidden="true" className="shrink-0 text-fg-muted" />
               </>
             ) : (
               <>
@@ -185,7 +177,7 @@ export function AgentChipRow({
         )}
       </div>
 
-      {canTick && !lockedReason && options.length > 1 && (
+      {canTick && options.length > 1 && (
         <Button variant="ghost" size="sm" onClick={enterCompare} className="text-fg-muted hover:text-fg">
           <Columns2 size={13} aria-hidden="true" />
           <span>Compare</span>

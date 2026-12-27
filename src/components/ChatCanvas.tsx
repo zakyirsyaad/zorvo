@@ -1,4 +1,3 @@
-import type { ModelPrice } from "../lib/private-credits";
 import type { RewindOptions } from "../hooks/useSessionRewind";
 import type { NextStepView } from "./chat/NextStepBox";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -76,12 +75,6 @@ export interface ChatCanvasProps {
   artifactIds?: ReadonlySet<string>;
   /** Shows an artifact card's version in the Artifacts tab; absent in a popout. */
   onOpenArtifact?: (card: ArtifactCard) => void;
-  /** Opens NEAR AI's Verification Center from a private reply's badge. */
-  onOpenUrl?: (url: string) => void;
-  /** The private model id, for a reply's verification popover. */
-  privateModelId?: string;
-  /** That model's listed price, for a reply's credits. */
-  privateModel?: ModelPrice | null;
   /** True while the agent works on its turn: shown under the last message. */
   isWorking?: boolean;
   /** True while the agent process is still starting: shows "Starting <Agent>…" and suppresses quiet silence notices. */
@@ -152,9 +145,6 @@ export function ChatCanvas({
   onReopenElicitationUrl,
   artifactIds,
   onOpenArtifact,
-  onOpenUrl,
-  privateModelId,
-  privateModel,
   isWorking = false,
   isStarting = false,
   backgroundTaskCount = 0,
@@ -245,9 +235,7 @@ export function ChatCanvas({
   const onAnswerElicitationRef = useLatest(onAnswerElicitation);
   const onReopenElicitationUrlRef = useLatest(onReopenElicitationUrl);
   const onOpenArtifactRef = useLatest(onOpenArtifact);
-  const onOpenUrlRef = useLatest(onOpenUrl);
   const handleOpenArtifact = useCallback((card: ArtifactCard) => onOpenArtifactRef.current?.(card), [onOpenArtifactRef]);
-  const handleOpenUrl = useCallback((url: string) => onOpenUrlRef.current?.(url), [onOpenUrlRef]);
 
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -368,9 +356,6 @@ export function ChatCanvas({
               onReopenElicitationUrl={onReopenElicitationUrl ? handleReopenElicitationUrl : undefined}
               artifactIds={artifactIds}
               onOpenArtifact={onOpenArtifact ? handleOpenArtifact : undefined}
-              onOpenUrl={onOpenUrl ? handleOpenUrl : undefined}
-              privateModelId={privateModelId}
-              privateModel={privateModel}
               showSubagentSteps={showSubagentSteps}
               appears={arrived.has(msg.id)}
               cardAppears={!arrived.has(msg.id) && arrived.has(cardKeyOf(msg) ?? "")}

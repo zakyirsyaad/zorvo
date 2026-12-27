@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { AcpEngine, FirstMessage } from './session-engine/useAcpEngine';
 import { buildForkHandoff, buildForkPrompt, buildRewindContext, FORK_FIRST_MESSAGE } from '../lib/fork-handoff';
 import { createId } from '../lib/ids';
+import { OLD_PRIVATE_SESSION_NOTE } from '../lib/old-private-session';
 import { copyForkVisuals } from '../lib/visual-fork';
 import type { SessionSpec, StartSessionOptions } from '../lib/session-start';
 import type { AcpChoices } from '../lib/acp-draft';
@@ -19,17 +20,10 @@ export interface SessionForkDeps {
 }
 
 export interface ForkOptions {
-  /**
-   * Another agent to continue with, in an ordinary session: never private, even from a private session, and
-   * always through a handoff file, since a native fork stays in the source's own agent process.
-   */
+  /** Another agent to continue with: always through a handoff file, since a native fork stays in the source's own agent process. */
   agent?: AgentProfile;
   /** What that agent starts with; without it, the draft's picks, which belong to another agent. */
   choices?: AcpChoices;
-  /** A fresh private process with no credit cap (the cap card's New session). */
-  uncappedPrivate?: boolean;
-  /** A fresh private process paid by Zorvo credits, even from an own-key session. */
-  creditsPrivate?: boolean;
   /** What the user typed for the new agent: shown as its first message in place of the standard continue line. */
   firstMessage?: { text: string; attachments?: readonly string[] };
 }
@@ -45,6 +39,10 @@ export function useSessionFork(deps: SessionForkDeps): (messageId: string, optio
   const { source, agents, transcripts, acp, recordSession, startSession, onNotice } = deps;
 
   return async (messageId: string, options?: ForkOptions) => {
+    if (source?.wasPrivate) {
+      onNotice(OLD_PRIVATE_SESSION_NOTE);
+      return false;
+    }
     const sourceAgent = agents.find((a) => a.id === source?.profileId);
     const isOtherAgent = options?.agent !== undefined;
     const agent = options?.agent ?? sourceAgent;
@@ -70,34 +68,11 @@ export function useSessionFork(deps: SessionForkDeps): (messageId: string, optio
       // A fork works in the same checkout as its source.
       worktree: source.worktree,
       initialMessages: messages.slice(0, index + 1),
-      // A fork of a private session stays private on its model: a native fork shares the source's private
-      // process, and a handoff fork starts a fresh one, which must be private too. Another agent the user
-      // picked to continue with, once told the conversation leaves the TEE, runs an ordinary session.
-      ...(source.privateMode && !isOtherAgent
-        ? {
-            privateMode: {
-              modelId: source.privateMode.modelId,
-              ...(source.privateMode.ownKey && !options?.creditsPrivate ? { ownKey: true } : {}),
-              ...(!options?.uncappedPrivate && !options?.creditsPrivate && source.privateMode.sessionCap !== undefined
-                ? { sessionCap: source.privateMode.sessionCap }
-                : {}),
-            },
-          }
-        : {}),
     };
     // The fork starts with its source's messages, and visuals are kept per session.
     const visualPaths = spec.id !== undefined ? await copyForkVisuals(source.id, spec.id, spec.initialMessages ?? []) : {};
-    // A native fork needs the source agent alive; after it exited, fall back to a handoff. A new
-    // uncapped or credits-paid session must be a fresh process: a native fork would keep the
-    // source's capped token, or its own-key token when the source paid with the user's key.
-    if (
-      !isOtherAgent &&
-      !options?.uncappedPrivate &&
-      !options?.creditsPrivate &&
-      source.status === 'running' &&
-      isLatest &&
-      acp.canFork(source.id)
-    ) {
+    // A native fork needs the source agent alive; after it exited, fall back to a handoff.
+    if (!isOtherAgent && source.status === 'running' && isLatest && acp.canFork(source.id)) {
       void acp.fork(source.id, recordSession(spec));
       return true;
     }

@@ -20,9 +20,7 @@ testing conventions and project rules apply to every agent. See the
 ## Keep the app boundaries intact
 
 - Let agents handle sign-in and use the user's `gh` for GitHub. Do not add
-  API key or token prompts or storage. The existing opt-in Private mode
-  stores its secrets through Rust in macOS Keychain. Keep them out of logs,
-  transcripts and state files.
+  API key or token prompts or storage.
 - Keep the main webview offline. Use Tauri IPC for backend operations and
   preserve the separate content security policies for artifact webviews.
 - Before reading or running anything in a workspace supplied by the UI,
@@ -56,13 +54,11 @@ failing test. For prose-only edits, verify references and run `git diff --check`
 | Desktop UI (`src/`) | Run `pnpm lint` and the affected Vitest files, e.g. `pnpm vitest run src/test/persistence.test.ts`. Use `pnpm test` for the full root suite. |
 | Tauri commands or events | Run `pnpm vitest run src/test/tauri-contract.test.ts` to check both sides of the IPC contract. The frontend tests mock Tauri in `src/test/setup.ts`. |
 | Backend (`src-tauri/`) | Run `pnpm build` first so Tauri can embed `dist/`. Then run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` from `src-tauri/`. Keep Node on PATH for the fake ACP agent. |
-| Credits Worker (`server/`) | Run `pnpm --filter zorvo-credits-server typecheck` and `pnpm --filter zorvo-credits-server test`. |
-| Private MCP script | Run `node --test src-tauri/resources/zorvo-private-mcp.test.mjs`. |
 | Marketing site (`site/`) | Run `SITE_URL=http://localhost:3100 pnpm --filter zorvo-site build` for a local production build. |
 
 Register new Rust integration test modules in `src-tauri/tests/it/main.rs`.
 Tests that change process-wide state need a separate file in `src-tauri/tests/`.
-The root Vitest suite excludes `server/`, `src-tauri/` and `experiments/`.
+The root Vitest suite excludes `src-tauri/` and `experiments/`.
 See [CI](.github/workflows/ci.yml) for the standalone Node tests.
 
 ## Share the checkout safely

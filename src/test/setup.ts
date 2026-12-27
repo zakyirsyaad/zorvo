@@ -4,7 +4,6 @@ import { afterEach, beforeAll } from "vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { fakeProfiles } from "./fixtures/agents";
 import { fakeCatalog } from "./fixtures/catalog";
-import { handlePrivateCommand, resetFakePrivate } from "./fixtures/private-backend";
 
 // App tests wait for real state; under the pre-push hook's load a query can take
 // longer than Testing Library's 1 s default. A passing test still ends as soon
@@ -21,8 +20,6 @@ export interface FakeTauriStore {
     settings: {
       defaultAgentId: string | null;
       onboardingCompleted: boolean;
-      secretGuard?: boolean;
-      paymentSource?: 'credits' | 'ownKey';
       /** The agents in use; absent means the defaults. */
       enabledAgents?: string[];
     };
@@ -179,7 +176,6 @@ function setDesktopWidth() {
 if (typeof window !== "undefined") {
   (window as unknown as { __FAKE_TAURI_STORE__: FakeTauriStore }).__FAKE_TAURI_STORE__ = emptyFakeStore();
   setDesktopWidth();
-  resetFakePrivate();
   beforeAll(async () => {
     // Only preloads lazy components registered by modules that this test file actually imported.
     await (await import("../lib/lazy")).preloadRegisteredLazy();
@@ -194,7 +190,6 @@ if (typeof window !== "undefined") {
     (window as unknown as { __FAKE_TAURI_STORE__: FakeTauriStore }).__FAKE_TAURI_STORE__ = emptyFakeStore();
     delete (window as unknown as { __FAKE_ACP_LIST__?: unknown }).__FAKE_ACP_LIST__;
     window.sessionStorage.clear();
-    resetFakePrivate();
   });
 }
 
@@ -214,10 +209,6 @@ export function fakeTauriInvoke(cmd: string, args?: unknown): Promise<unknown> {
   const storeResult = handleStoreCommand(cmd, args as StoreArgs | undefined);
   if (storeResult) {
     return storeResult;
-  }
-  const privateResult = handlePrivateCommand(cmd, args);
-  if (privateResult) {
-    return privateResult;
   }
   if (cmd === "design_systems_list") {
     return Promise.resolve({ systems: [], defaultProblem: null });

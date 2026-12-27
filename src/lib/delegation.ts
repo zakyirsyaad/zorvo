@@ -4,6 +4,7 @@
  * Pure: every function takes what it needs and returns a value, so the hook and
  * the components read the link the same way.
  */
+import { OLD_PRIVATE_SESSION_NOTE } from './old-private-session';
 import type { ChatMessage, DelegationLink, Session } from '../types';
 import { activityOf } from './activity';
 import { firstChars, isArchived } from './session-helpers';
@@ -98,9 +99,8 @@ export function sourceBlockedReason(input: {
     return "A delegated session can't delegate.";
   }
   if (!input.hasMessages) return '';
-  // A delegate is an ordinary session of another agent, started on a handoff of this conversation:
-  // from a private session that would send it to that agent's provider with no question asked.
-  if (source.privateMode) return "A private session can't delegate: the task would leave the TEE.";
+  // A delegate starts on a handoff of this conversation, which would go to that agent's provider.
+  if (source.wasPrivate) return OLD_PRIVATE_SESSION_NOTE;
   if (!input.isSourceBusyAllowed && input.isBusy(source.id)) {
     return `Wait for ${input.agentNameOf(source.profileId)} to finish.`;
   }

@@ -46,12 +46,6 @@
 //   FAKE_ACP_WRITE_FILES -> a JSON object of relative paths and contents, written into the
 //                         session's folder when a "permission" prompt is answered "allow",
 //                         and by "crash" just before it exits
-//   FAKE_ACP_PRIVATE_ERROR=<401|402> -> every session/prompt is refused as Qwen Code reports NEAR AI's
-//                         HTTP status: -32603 "Internal error" with data.details "402 api_key_limit_exceeded"
-//                         (credits used up) or "401 Invalid or expired API key"
-//   FAKE_ACP_PRIVATE_REFUSE=<methods> -> with FAKE_ACP_PRIVATE_ERROR, also refuses each method in
-//                         the comma-separated list (session/new, session/load, session/resume,
-//                         session/fork) the same way
 //   FAKE_ACP_PARAMS_LOG -> appends {method, mcpServers} (one JSON line) for every session/new,
 //                         session/load, session/resume and session/fork it receives
 //   FAKE_ACP_MCP_CALL + FAKE_ACP_MCP_LOG -> a prompt "mcp" makes the agent act as an MCP client:
@@ -223,15 +217,6 @@ const elicitations = {
 function elicit(promptId, sessionId, requests, doneOnAccept = null, isV2 = false) {
   pendingElicit = { promptId, sessionId, doneOnAccept, isV2, waiting: new Set(requests.map((_, i) => `elic-${i + 1}`)) };
   requests.forEach((params, i) => send({ id: `elic-${i + 1}`, method: "elicitation/create", params }));
-}
-
-// NEAR AI's refusal as Qwen Code reports it, for FAKE_ACP_PRIVATE_ERROR's status; null without it.
-function privateRefusal() {
-  const details = {
-    402: "402 api_key_limit_exceeded",
-    401: "401 Invalid or expired API key",
-  }[process.env.FAKE_ACP_PRIVATE_ERROR];
-  return details ? { code: -32603, message: "Internal error", data: { details } } : null;
 }
 
 // FAKE_ACP_USAGE: each prompt reports 30,000 more tokens of a 200,000-token window, and 25 cents more cost.
@@ -470,11 +455,6 @@ function handlePrompt(id, params) {
       });
       update(params.sessionId, { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
     }, 0);
-    return;
-  }
-  const privateError = privateRefusal();
-  if (privateError) {
-    send({ id, error: privateError });
     return;
   }
   if (process.env.FAKE_ACP_USAGE) reportUsage(params.sessionId);
@@ -1340,11 +1320,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   // A reply to a request with nothing waiting on it (an after-open permission).
   if (message.method === undefined) return;
-  const refused = (process.env.FAKE_ACP_PRIVATE_REFUSE ?? "").split(",").includes(message.method);
-  if (refused && privateRefusal()) {
-    send({ id: message.id, error: privateRefusal() });
-    return;
-  }
   const handler = handlers[message.method];
   // FAKE_ACP_HOLD_OPEN=<file>: a session/new or session/fork waits while the file exists, and is
   // then refused when the file held any text.

@@ -1,3 +1,4 @@
+import { isOldPrivateError, OLD_PRIVATE_SESSION_NOTE } from '../lib/old-private-session';
 import type { AcpEngine } from './session-engine/useAcpEngine';
 import type { AgentAuth } from './useAgentAuth';
 import { useLatest } from './useLatest';
@@ -78,7 +79,7 @@ export function useSessionImport({
         // the import did not open, so nothing was consumed.
         if (activeSessionIdRef.current === session.id) openNewSession(cwd, agent.id, { keepChoices: true });
         const methods = parseAuthRequired(error);
-        if (!methods) onImportError(`Could not open the session: ${errorMessage(error)}`);
+        if (!methods) onImportError(isOldPrivateError(error) ? OLD_PRIVATE_SESSION_NOTE : `Could not open the session: ${errorMessage(error)}`);
         else if (!requestSignIn(agent.id, cwd, methods)) onImportError(SIGN_IN_RUNNING_NOTICE);
       })
       // The picks went with the import only once it opened: a failed one returns the draft as it was.

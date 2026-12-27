@@ -22,6 +22,7 @@ pub mod file_preview;
 pub mod files;
 pub mod fork_handoff;
 mod git_command;
+mod git_filters;
 pub mod git_info;
 pub mod github;
 pub mod installer;

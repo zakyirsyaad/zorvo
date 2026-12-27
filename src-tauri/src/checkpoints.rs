@@ -16,7 +16,7 @@ use tauri::State;
 
 use crate::changes::{is_inside, remove_worktree_file, run_git, toplevel_of};
 use crate::files::ensure_known_workspace;
-use crate::git_command::{change_git, literal, read_command};
+use crate::git_command::{change_git, literal, snapshot_command};
 use crate::git_info::git_binary;
 use crate::store::AppStore;
 
@@ -70,7 +70,7 @@ fn git_with_index(
     deadline: Instant,
 ) -> Result<String, String> {
     // The index is Zorvo's own, so writing it is no change the user's hooks should hear of.
-    let mut command = read_command(git, dir, args);
+    let mut command = snapshot_command(git, dir, args);
     command
         .env("GIT_INDEX_FILE", index)
         .stdin(Stdio::null())

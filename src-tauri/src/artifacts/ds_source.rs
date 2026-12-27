@@ -65,9 +65,9 @@ fn checked_source(source: &DsSource) -> Result<Option<(String, Vec<String>)>, ()
 }
 
 /// Whether the repository's own config, an included file or the worktree's config defines a
-/// `filter.<driver>`: a program of its choosing, which comparing the working tree would run. The
-/// user's global config (git-lfs, say) is theirs and trusted. Reading the config runs nothing; an
-/// answer git could not give counts as a filter.
+/// `filter.<driver>`: a program of its choosing, which Zorvo does not run, so its files would read
+/// as changed. The user's global config (git-lfs, say) is theirs and trusted. Reading the config
+/// runs nothing; an answer git could not give counts as a filter.
 fn defines_filter(git: &Path, top: &Path) -> bool {
     run_git_with(
         git,

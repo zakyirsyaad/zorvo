@@ -5,14 +5,17 @@
 //!
 //! A folder the user only opened is not trusted: its `.git` can come out of an archive, and Zorvo
 //! reads it on its own. So nothing starts the program `core.fsmonitor` names, and a read runs no
-//! hook, external diff or textconv either. What a read still runs is the clean filter of a changed
-//! file, since without it every file of a Git LFS or git-crypt repository would read as changed.
+//! hook, external diff or textconv either, nor a filter the repository defines (`git_filters`). In a
+//! repository that sets up its own, as git-crypt does, an edited or touched file is compared as it
+//! is on disk. A filter in the user's own git config, such as Git LFS's, still runs.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
 
 use crate::env_resolver;
+use crate::git_filters::block_for;
 
 /// Variables of the user's shell, or of a git that started the app, that would send a command to
 /// another repository or index, change how it reads paths, or change what it prints.
@@ -38,16 +41,24 @@ const DROPPED_ENV: [&str; 18] = [
 ];
 /// `GIT_TRACE`, `GIT_TRACE_SETUP`, `GIT_TRACE2` and the rest write into git's messages.
 const TRACE_PREFIX: &str = "GIT_TRACE";
+/// How many `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` pairs git reads from its environment.
+const CONFIG_COUNT: &str = "GIT_CONFIG_COUNT";
 
 fn is_dropped(name: &str) -> bool {
     DROPPED_ENV.contains(&name) || name.starts_with(TRACE_PREFIX)
 }
 
-/// A git command that only reads: it runs no program of the repository's own (see the module's
-/// note on clean filters), takes no optional lock, so an agent's own git never meets Zorvo's, and
-/// reads paths literally. The user's diff settings do not change what it prints.
+/// A git command that only reads: it runs no program of the repository's own, takes no
+/// optional lock, so an agent's own git never meets Zorvo's, and reads paths literally. The user's diff settings do not change what it prints.
 pub(crate) fn read_command(git: &Path, dir: &Path, args: &[&str]) -> Command {
     read_command_in(&login_env(), git, dir, args)
+}
+
+/// Like [`read_command`], but the repository's own filters run. For a checkpoint, which is taken
+/// and restored only where the user put an agent to work: the index already holds some files as the
+/// filter stores them, so one written back without it would be an encrypted or a pointer file.
+pub(crate) fn snapshot_command(git: &Path, dir: &Path, args: &[&str]) -> Command {
+    snapshot_command_in(&login_env(), git, dir, args)
 }
 
 /// Runs git in `dir` for a change the user asked for: their hooks run, as in a terminal. Paths go
@@ -90,6 +101,46 @@ fn login_env() -> HashMap<String, String> {
 }
 
 fn read_command_in(
+    user_env: &HashMap<String, String>,
+    git: &Path,
+    dir: &Path,
+    args: &[&str],
+) -> Command {
+    let block = block_for(&|dir: &Path| base_command(user_env, git, dir), dir, args);
+    let mut guarded = args.to_vec();
+    if block.skips_submodules && !guarded.is_empty() {
+        guarded.insert(1, "--ignore-submodules=dirty");
+    }
+    let mut command = snapshot_command_in(user_env, git, dir, &guarded);
+    add_config(&mut command, user_env, &block.overrides);
+    command
+}
+
+/// Adds `settings` after the ones the user's shell passes git the same way. A driver's name may
+/// hold `=`, which `-c` would read as the end of the key.
+fn add_config(
+    command: &mut Command,
+    user_env: &HashMap<String, String>,
+    settings: &[(OsString, OsString)],
+) {
+    if settings.is_empty() {
+        return;
+    }
+    let given = user_env
+        .get(CONFIG_COUNT)
+        .cloned()
+        .or_else(|| std::env::var(CONFIG_COUNT).ok())
+        .and_then(|count| count.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    for (index, (key, value)) in (given..).zip(settings) {
+        command
+            .env(format!("GIT_CONFIG_KEY_{index}"), key)
+            .env(format!("GIT_CONFIG_VALUE_{index}"), value);
+    }
+    command.env(CONFIG_COUNT, (given + settings.len()).to_string());
+}
+
+fn snapshot_command_in(
     user_env: &HashMap<String, String>,
     git: &Path,
     dir: &Path,
@@ -230,11 +281,14 @@ mod tests {
     }
 
     #[test]
-    fn a_read_finds_the_clean_filter_of_the_users_login_shell() {
-        let (_base, dir, env) = repo("filter-path");
+    fn a_read_finds_the_users_own_clean_filter_in_their_login_shell() {
+        let (base, dir, mut env) = repo("filter-path");
         fs::write(dir.join(".gitattributes"), "*.txt filter=large\n").expect("attributes");
-        setup(&dir, &["config", "filter.large.clean", LOGIN_TOOL]);
-        setup(&dir, &["config", "filter.large.required", "true"]);
+        use_global_config(
+            &base.0,
+            &mut env,
+            &format!("[filter \"large\"]\n\tclean = {LOGIN_TOOL}\n\trequired\n"),
+        );
         fs::write(dir.join("a.txt"), "two\n").expect("edit");
 
         let output = read_command_in(
@@ -251,6 +305,115 @@ mod tests {
             String::from_utf8_lossy(&output.stdout).trim(),
             "1\t1\ta.txt"
         );
+    }
+
+    fn use_global_config(base: &Path, env: &mut HashMap<String, String>, config: &str) {
+        let path = base.join("global-config");
+        fs::write(&path, config).expect("global config");
+        env.insert("GIT_CONFIG_GLOBAL".into(), path.display().to_string());
+    }
+
+    /// Makes `dir` name a filter for its text files that leaves the returned file when it runs.
+    fn own_filter(base: &Path, dir: &Path, driver: &str) -> PathBuf {
+        let marker = base.join("own-filter-ran");
+        let program = base.join("own-filter");
+        script(&program, &format!("touch '{}'\ncat", marker.display()));
+        fs::write(
+            dir.join(".git/info/attributes"),
+            format!("*.txt filter={driver}\n"),
+        )
+        .expect("attributes");
+        let key = format!("filter.{driver}");
+        let program = program.display().to_string();
+        setup(dir, &["config", &format!("{key}.clean"), &program]);
+        setup(dir, &["config", &format!("{key}.required"), "true"]);
+        marker
+    }
+
+    const READS: [&[&str]; 3] = [
+        &["status", "--porcelain"],
+        &["diff", "--name-only", "HEAD"],
+        &["hash-object", "a.txt"],
+    ];
+
+    #[test]
+    fn a_read_runs_no_filter_the_repository_defines() {
+        // A name with `=` in it must not end the setting's key early.
+        for driver in ["own", "a=b"] {
+            let (base, dir, env) = repo("own-filter");
+            let marker = own_filter(&base.0, &dir, driver);
+            fs::write(dir.join("a.txt"), "changed\n").expect("edit");
+
+            for args in READS {
+                let output = read_command_in(&env, &git_binary(), &dir, args)
+                    .output()
+                    .expect("run git");
+                assert!(output.status.success(), "{args:?}: {}", text(&output));
+                assert!(!output.stdout.is_empty(), "{args:?}");
+                assert!(!marker.exists(), "{args:?} ran the filter {driver}");
+            }
+
+            // A checkpoint keeps it, or a restored file would not be what the user had.
+            let output = snapshot_command_in(&env, &git_binary(), &dir, &["add", "-u"])
+                .output()
+                .expect("run git");
+            assert!(output.status.success(), "{}", text(&output));
+            assert!(marker.exists());
+        }
+    }
+
+    #[test]
+    fn a_read_runs_the_users_filter_when_the_repository_redefines_it() {
+        let (base, dir, mut env) = repo("redefined-filter");
+        let marker = own_filter(&base.0, &dir, "large");
+        let users = base.0.join("users-filter-ran");
+        let program = base.0.join("users-filter");
+        script(&program, &format!("touch '{}'\ncat", users.display()));
+        use_global_config(
+            &base.0,
+            &mut env,
+            &format!("[filter \"large\"]\n\tclean = {}\n", program.display()),
+        );
+        // What the shell passes git the same way still counts.
+        env.insert("GIT_CONFIG_COUNT".into(), "1".into());
+        env.insert("GIT_CONFIG_KEY_0".into(), "zorvo.test".into());
+        env.insert("GIT_CONFIG_VALUE_0".into(), "kept".into());
+        fs::write(dir.join("a.txt"), "changed\n").expect("edit");
+
+        let mut read = read_command_in(&env, &git_binary(), &dir, &["diff", "--name-only", "HEAD"]);
+        let output = read.output().expect("run git");
+
+        assert_eq!(text(&output).trim(), "a.txt");
+        assert!(users.exists());
+        assert!(!marker.exists());
+        let kept = read.get_envs().any(|(name, value)| {
+            name == "GIT_CONFIG_KEY_0" && value == Some("zorvo.test".as_ref())
+        });
+        assert!(kept);
+    }
+
+    #[test]
+    fn a_read_runs_no_filter_a_submodule_defines() {
+        let (_other, inner, _) = repo("submodule");
+        let (base, dir, env) = repo("around-submodule");
+        let submodule = dir.join("vendor");
+        fs::rename(&inner, &submodule).expect("move the submodule in");
+        setup(&dir, &["add", "vendor"]);
+        setup(&dir, &["commit", "-q", "-m", "submodule"]);
+        fs::write(submodule.join("a.txt"), "changed\n").expect("edit");
+        let status = |env: &HashMap<String, String>| {
+            let output = read_command_in(env, &git_binary(), &dir, &["status", "--porcelain"])
+                .output()
+                .expect("run git");
+            assert!(output.status.success(), "{}", text(&output));
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        };
+        assert_eq!(status(&env), "M vendor");
+
+        let marker = own_filter(&base.0, &submodule, "own");
+
+        assert_eq!(status(&env), "");
+        assert!(!marker.exists());
     }
 
     #[test]

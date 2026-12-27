@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePrivateVerification } from "../hooks/usePrivateVerification";
 import type { VerificationRecord } from "../lib/private-verification";
+import type { ChatMessage } from "../types";
 
 type TauriInternals = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
 
@@ -131,6 +132,68 @@ describe("usePrivateVerification", () => {
 
     expect(invoke).toHaveBeenCalledTimes(26);
     expect(view.updateMessages).not.toHaveBeenCalled();
+  });
+
+  // A turn of 1,000 to 1,500 whose last call the proxy has not closed yet when the turn ends.
+  const OPEN: VerificationRecord = { startedAt: 1_300, endedAt: 1_300, state: "checking", open: true };
+  const TURN: ChatMessage[] = [
+    { id: "u", role: "user", content: "Hi", timestamp: 1_000 },
+    { id: "a", role: "agent", content: "Hello", timestamp: 1_150, completedAt: 1_500 },
+  ];
+
+  function renderTurn() {
+    let messages = TURN;
+    const view = renderHook(() =>
+      usePrivateVerification({ updateMessages: (_id, change) => { messages = change(messages); } }),
+    );
+    return { view, verification: () => messages[1]?.verification };
+  }
+
+  async function endTurn(view: ReturnType<typeof renderTurn>["view"]) {
+    await act(async () => {
+      view.result.current.verifyTurn("s-1");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  it("does not read verified while a call of the reply is open, and takes that call's result", async () => {
+    const late: VerificationRecord = { startedAt: 1_300, endedAt: 6_000, state: "didnt_verify" };
+    mockAnswers([VERIFIED, OPEN], [VERIFIED, OPEN], [VERIFIED, late]);
+    const { view, verification } = renderTurn();
+
+    await endTurn(view);
+    expect(verification()?.state).toBe("checking");
+    await advance(2_000);
+    expect(verification()?.state).toBe("checking");
+
+    await advance(3_000);
+    expect(verification()).toMatchObject({ state: "didnt_verify", signed: 1, total: 2 });
+  });
+
+  it("waits for a later turn's only call although an earlier turn has its records", async () => {
+    const earlier: VerificationRecord = { ...VERIFIED, startedAt: 500, endedAt: 600 };
+    const invoke = mockAnswers([earlier, OPEN], [earlier, OPEN], [earlier, { ...VERIFIED, startedAt: 1_300 }]);
+    const { view, verification } = renderTurn();
+
+    await endTurn(view);
+    await advance(2_000);
+    await advance(3_000);
+    expect(verification()?.state).toBe("verified");
+
+    await advance(60_000);
+    expect(invoke).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads not signed, never verified, when a call stays open for two minutes", async () => {
+    const invoke = vi.spyOn(tauriInternals(), "invoke").mockResolvedValue([VERIFIED, OPEN]);
+    const { view, verification } = renderTurn();
+
+    await endTurn(view);
+    for (let step = 0; step < 40; step += 1) await advance(5_000);
+
+    expect(verification()).toMatchObject({ state: "not_signed", signed: 1, total: 2 });
+    expect(invoke).toHaveBeenCalledTimes(26);
   });
 
   it("stops after three checking answers", async () => {

@@ -71,4 +71,17 @@ describe("browser panel", () => {
     expect(screen.queryByRole("dialog", { name: "Site information" })).toBeNull();
     expect(document.querySelector("[data-browser-box]")).toBe(box);
   });
+  it("says why a page could not be opened, hides the native view and offers Reload", async () => {
+    const url = "http://localhost:3000/";
+    const state = { ...empty, tabs:[{id:"t1",url,title:"localhost",loading:false,canGoBack:false,canGoForward:false,loadError:"Could not connect to the server."}], activeTabId:"t1" };
+    const invoke = vi.spyOn(internals(), "invoke").mockResolvedValue(state);
+    render(<BrowserPanel sessionId="s1" onError={vi.fn()} onAddContext={vi.fn()} />);
+    expect(await screen.findByText("This page could not be opened.")).not.toBeNull();
+    const region = screen.getByRole("region", { name: "Browser page" });
+    expect(region.textContent).toContain(url);
+    expect(region.textContent).toContain("Could not connect to the server.");
+    expect(invoke.mock.calls.some(([command, args]) => command === "browser_bounds" && args?.visible === true)).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("browser_execute", { sessionId: "s1", args: { operation: "reload", tabId: "t1", engine: "webkit" } }, undefined));
+  });
 });

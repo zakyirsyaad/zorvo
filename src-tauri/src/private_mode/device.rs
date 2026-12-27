@@ -14,7 +14,7 @@ use super::PrivateError;
 
 /// Keychain account of the device secret (the recovery code).
 pub const DEVICE_SECRET: &str = "device-secret";
-/// Keychain account of a new code while a recovery is in flight.
+/// Keychain account of the new codes of recoveries the server has not confirmed (`unconfirmed.rs`).
 pub const DEVICE_SECRET_NEXT: &str = "device-secret-next";
 /// Keychain account of the NEAR AI key handed over by the Credits Worker.
 pub const NEARAI_KEY: &str = "nearai-key";

@@ -9,6 +9,8 @@ export interface BrowserTab {
   canGoForward: boolean;
   zoomFactor?: number;
   blockedPopup?: string | null;
+  /** Why `url` could not be opened, in the system's words; the tab then has no page to show. */
+  loadError?: string | null;
 }
 
 export interface BrowserVisit {
@@ -57,6 +59,7 @@ export function readBrowserState(value: unknown, sessionId: string): BrowserSess
   const valid = state.tabs.every(tab => tab && typeof tab.id === "string" && typeof tab.url === "string" &&
     typeof tab.title === "string" && typeof tab.loading === "boolean" &&
     typeof tab.canGoBack === "boolean" && typeof tab.canGoForward === "boolean" &&
+    (tab.loadError == null || typeof tab.loadError === "string") &&
     (tab.zoomFactor === undefined || (typeof tab.zoomFactor === "number" && Number.isFinite(tab.zoomFactor) && tab.zoomFactor > 0)));
   return valid ? state as BrowserSessionState : null;
 }

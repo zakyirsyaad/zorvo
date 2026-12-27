@@ -11,6 +11,7 @@ pub mod proxy;
 pub mod service;
 #[cfg(test)]
 pub(crate) mod testing;
+mod unconfirmed;
 pub mod verify;
 
 use serde::Serialize;

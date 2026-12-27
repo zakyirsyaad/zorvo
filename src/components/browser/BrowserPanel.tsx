@@ -31,18 +31,20 @@ export function BrowserPanel({ sessionId, onError, onAddContext, isExpanded = fa
   const history = useBrowserHistory(onError);
   const active = browser.state.tabs.find(tab => tab.id === browser.state.activeTabId);
   const blank = !active || active.url === "about:blank";
+  const loadError = active?.loadError ?? null;
+  const hasPage = !blank && loadError === null;
   const site = useBrowserSiteInfo(sessionId, active?.id, active?.url, overlay === "site", onError);
   const [preview, setPreview] = useState<{ key: string; source: string } | null>(null);
   const pageKey = JSON.stringify([sessionId, active?.id, active?.url]);
   const currentPage = useLatest(pageKey);
   useEffect(() => { setPreview(null); }, [pageKey]);
   useLayoutEffect(() => { setOverlay(null); }, [pageKey]);
-  const picker = useBrowserPicker({ sessionId, tab: panel === "page" && !blank ? active : undefined, onAddContext, onError });
+  const picker = useBrowserPicker({ sessionId, tab: panel === "page" && hasPage ? active : undefined, onAddContext, onError });
   const boxRef = useRef<HTMLDivElement>(null);
-  const covered = useBoxCovered(boxRef, panel === "page" && !blank);
-  useBrowserView(boxRef, sessionId, active?.id ?? null, panel === "page" && !blank && !covered && !overlay, onError, {
+  const covered = useBoxCovered(boxRef, panel === "page" && hasPage);
+  useBrowserView(boxRef, sessionId, active?.id ?? null, panel === "page" && hasPage && !covered && !overlay, onError, {
     key: `${pageKey}/${overlay}`,
-    covered: panel === "page" && !blank && Boolean(overlay),
+    covered: panel === "page" && hasPage && Boolean(overlay),
     onPreview: source => { if (currentPage.current === pageKey) setPreview(source ? { key: pageKey, source } : null); },
     onCaptureFailed: () => { if (currentPage.current === pageKey) setOverlay(null); },
   });
@@ -88,7 +90,7 @@ export function BrowserPanel({ sessionId, onError, onAddContext, isExpanded = fa
         site={site.site} siteBusy={site.busy} onClearSite={() => void site.clear()}
         overlay={overlay} onOverlay={setOverlay} onNavigate={navigate} onAction={run}
         onPanel={setPanel}
-        onSelectElement={panel === "page" && active && onAddContext ? picker.toggle : undefined} selectingElement={picker.active}
+        onSelectElement={panel === "page" && active && loadError === null && onAddContext ? picker.toggle : undefined} selectingElement={picker.active}
         />
       {panel !== "page" && <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1">
         <IconButton label="Back to page" size="sm" onClick={() => setPanel("page")}><ArrowLeft size={14} /></IconButton>
@@ -108,6 +110,10 @@ export function BrowserPanel({ sessionId, onError, onAddContext, isExpanded = fa
             {blank ? <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto px-5 py-5 text-center text-ui-sm text-fg-muted"><Globe size={24} /><p>Enter a web address to open a page.</p>
               {history.visits.length > 0 && <div aria-label="Recent pages" className="w-full max-w-sm space-y-1 text-left"><h3 className="px-2 py-1 text-caption text-fg-muted">Recent pages</h3>{history.visits.map(visit => <Button key={visit.url} variant="ghost" size="field" align="start" className="w-full text-left" onClick={() => navigate(visit.url)}><span className="min-w-0"><span className="block truncate text-fg-secondary">{visit.title || new URL(visit.url).host}</span><span className="block truncate text-caption text-fg-muted">{visit.url}</span></span></Button>)}</div>}
             </div> : null}
+            {active && loadError !== null && <div role="status" className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto px-5 py-5 text-center text-ui-sm text-fg-muted"><Globe size={24} aria-hidden="true" />
+              <div className="max-w-full space-y-1"><p className="text-fg-secondary">This page could not be opened.</p><p className="break-all">{active.url}</p><p className="break-words">{loadError}</p></div>
+              <Button variant="outline" onClick={() => run({ operation: "reload", tabId: active.id })}>Reload</Button>
+            </div>}
           </div>
         {panel !== "page" && <BrowserTools key={`${sessionId}/webkit/${panel}`} panel={panel} sessionId={sessionId} engine="webkit" tabId={active?.id} execute={browser.execute} />}
       </div>

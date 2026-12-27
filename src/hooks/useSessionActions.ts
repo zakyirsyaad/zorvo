@@ -68,9 +68,9 @@ export function useSessionActions(deps: SessionActionsDeps): SessionActions {
         : current,
     );
 
-  /** What the agent's `session/delete` and `session/set_title` need, when the session has one and is not private. */
+  /** What the agent's `session/delete` and `session/set_title` need, when the session has one and was not private. */
   const agentSessionCall = (session: Session | undefined) => {
-    if (!session?.acpSessionId || session.privateMode) return null;
+    if (!session?.acpSessionId || session.wasPrivate) return null;
     return {
       sessionId: session.id,
       profileId: session.profileId,
@@ -95,8 +95,6 @@ export function useSessionActions(deps: SessionActionsDeps): SessionActions {
         : Promise.resolve();
     const stopped =
       session?.status === 'running' ? deleting.then(() => stopAgent(session)) : stopAgent(session);
-    // Only a private session has proxy records, a limit or a key to forget.
-    if (session?.privateMode) void invoke('private_forget_session', { sessionId }).catch(() => {});
     deps.navigation.remove(sessionId);
     deps.updateState((prev) => removeSessionFrom(prev, sessionId));
     // Only once the session is durably gone: if the state write fails, the session
@@ -192,7 +190,6 @@ export function useSessionActions(deps: SessionActionsDeps): SessionActions {
           : Promise.resolve();
       const stopped =
         session.status === 'running' ? deleting.then(() => stopAgent(session)) : stopAgent(session);
-      if (session.privateMode) void invoke('private_forget_session', { sessionId: session.id }).catch(() => {});
       deps.navigation.remove(session.id);
       if (session.worktree?.path) {
         const entry = stoppedByWorktree.get(session.worktree.path);

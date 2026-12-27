@@ -1,8 +1,7 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { canonicalAgentId, loadTranscript } from "./lib/persistence";
-import { PRIVATE_AGENT_ID, PRIVATE_DRAFT_TEXT } from "./lib/private-draft";
+import { loadTranscript } from "./lib/persistence";
 import { savedThenLive } from "./lib/agent-tools";
 import { TopBar } from "./components/TopBar";
 import { Sidebar } from "./components/Sidebar";
@@ -17,10 +16,6 @@ import { EmptyFolderState, FileDropOverlay } from "./components/AppPlaceholders"
 import { Toast, ToastStack } from "./components/ui/Toast";
 import { FailedTurnBanner } from "./components/FailedTurnBanner";
 import { SignInLayer } from "./components/SignInLayer";
-import { RecoveryCodeLayer } from "./components/private/RecoveryCodeLayer";
-import { SecretGuardDialog } from "./components/private/SecretGuardDialog";
-import { PrivateCreditsOutLayer } from "./components/private/PrivateCreditsOut";
-import { PrivateLowBalanceRow } from "./components/private/PrivateLowBalanceRow";
 import { AgentInstallPanel } from "./components/AgentInstallPanel";
 import { installPanelAgentOf } from "./lib/install-panel";
 import { NewSessionAbove, NewSessionBelow } from "./components/workspace/NewSessionView";
@@ -31,8 +26,6 @@ import { useNotice } from "./hooks/useNotice";
 import { offeredTabs } from "./lib/inspector";
 import { useReviewComments } from "./hooks/useReviewComments";
 import { useReviewWiring } from "./hooks/useReviewWiring";
-import type { ReviewSlot } from "./hooks/useReviewMessage";
-import { useSecretGuard } from "./hooks/useSecretGuard";
 import { useTurnsEnded } from "./hooks/useTurnsEnded";
 import { usePullRequestsWiring } from "./hooks/usePullRequestsWiring";
 import { overviewOf, type OverviewTask } from "./lib/session-overview";
@@ -70,11 +63,6 @@ import { requestBrowserOpen } from "./lib/browser";
 import { useSessionTaskTabs } from "./hooks/useSessionTaskTabs";
 import type { TaskTab } from "./hooks/useTaskTabs";
 import { useTranscripts } from "./hooks/useTranscripts";
-import { PrivateTopupRequestCard } from "./components/private/PrivateTopupRequestCard";
-import { TopupProgress } from "./components/private/TopupProgress";
-import { isTopupActive } from "./lib/private-flow";
-import { usePrivateLowBalanceNotice } from "./hooks/usePrivateLowBalanceNotice";
-import { lowBalanceNote } from "./lib/private-credits";
 import { useAgentProfiles, useSuggestedFolders } from "./hooks/useDiscovery";
 import { useAutoInstall } from "./hooks/useAutoInstall";
 import { usedAgentIds } from "./lib/agent-catalog";
@@ -105,7 +93,6 @@ import { AgentsMenu } from "./components/sidebar/AgentsMenu";
 import { useNavigationHistory } from "./hooks/useNavigationHistory";
 import { useUserProfile } from "./hooks/useUserProfile";
 import { useGithubConnection } from "./hooks/useGithubConnection";
-import { usePrivateContinue, usePrivateRuntime, usePrivateWiring } from "./hooks/usePrivateWiring";
 import { useWorkspaceDetails } from "./hooks/useWorkspaceDetails";
 import { useBranchPicker } from "./hooks/useBranchPicker";
 import { usePopoutHost } from "./hooks/usePopoutHost";
@@ -117,7 +104,6 @@ import { useAppShortcuts } from "./hooks/useAppShortcuts";
 import { readFolderTerminal } from "./lib/terminal-read";
 import { useDraftSessionList } from "./hooks/useDraftSessionList";
 import { useSessionFork } from "./hooks/useSessionFork";
-import { useOutsideTeeConfirm } from "./hooks/useOutsideTeeConfirm";
 import { useAgentSwitch } from "./hooks/useAgentSwitch";
 import { useContinueActions } from "./hooks/useContinueActions";
 import { SWITCH_TEXT, continuedFromView, switchNote } from "./lib/agent-switch";
@@ -306,8 +292,10 @@ export default function App() {
     usedIds: usedAgentIds(state.settings, state.sessions),
     isReady: isLoaded && areAgentsLoaded && state.settings.onboardingCompleted,
   });
+  const isOldPrivate = activeSession?.wasPrivate === true;
   // A saved session of a removed agent stays readable; once it stops, its composer offers to add the agent again.
-  const activeAgentRemoved = removedAgentNameFor(activeSession, agents, state.settings);
+  // An old private session could not continue with it, so its composer says why instead.
+  const activeAgentRemoved = isOldPrivate ? null : removedAgentNameFor(activeSession, agents, state.settings);
   // Hidden, not unmounted: a look at either must not cost the message being written.
   const isComposerHidden = Boolean(activeRun) || activeAgentRemoved !== null;
   // The draft composer's places between its chips and its card, where the install and sign-in panels go, in that order.
@@ -355,46 +343,6 @@ export default function App() {
     onSingle: setPickedAgentId,
   });
   const newSessionAgent = agents.find((a) => a.id === (compare.agentIds[0] ?? primaryAgentId));
-  // The one agent that runs privately, when it is in use: turning Private on picks it alone.
-  const privateAgentId = pickableAgents.find((agent) => canonicalAgentId(agent.id) === PRIVATE_AGENT_ID)?.id;
-  const {
-    credits: privateCredits,
-    recoveryDialog,
-    draft: privateDraft,
-    isPrivateLaunch,
-    onCreditsOut,
-    refusesSend,
-  } = usePrivateWiring({
-    isTopupShown: settingsPage.section === "private",
-    setNotice,
-    offerNotice,
-    draftAgentIds: isNewSessionDraft && newSessionAgent ? (compare.isCompare ? compare.agentIds : [newSessionAgent.id]) : [],
-    draftAgentName: isNewSessionDraft ? newSessionAgent?.name : undefined,
-    paymentSource: state.settings.paymentSource ?? "credits",
-    activeSession,
-    canPickPrivateAgent: privateAgentId !== undefined,
-    onTurnOnPrivate: () => {
-      if (privateAgentId === undefined) return;
-      compare.reset();
-      setPickedAgentId(privateAgentId);
-    },
-  });
-  const {
-    topupRequests,
-    chatTopupSession,
-    setChatTopupSession,
-    isAnsweringTopup,
-    answerTopupRequest,
-    onPrivateTurnEnd,
-  } = usePrivateRuntime({
-    sessions: state.sessions,
-    activeSession,
-    credits: privateCredits,
-    updateState,
-    updateMessages,
-    saveSoon,
-    setNotice,
-  });
   // Several agents each run in their own worktree, so Worktree is on whatever it was set to.
   const isWorktreeActive = canUseWorktree && (isWorktreeOn || compare.isCompare);
   const branchPicker = useBranchPicker({
@@ -411,11 +359,12 @@ export default function App() {
   // An ended ACP session continues with its own agent: in the agent's own
   // session when it has one, else (rewound) in a fresh one handed the conversation.
   const isResumable =
-    Boolean(activeSession) && activeSession?.status !== "running" && activeAgent?.detected === true;
-  // A run's panel has no draft behind it: no install or sign-in panel, no probe.
-  const draftAgent = activeRun ? undefined : isResumable ? activeAgent : newSessionAgent;
+    Boolean(activeSession) && !isOldPrivate && activeSession?.status !== "running" && activeAgent?.detected === true;
+  // A run's panel and an old private session have no draft behind them: no install or sign-in panel, no probe.
+  const hasNoDraft = Boolean(activeRun) || isOldPrivate;
+  const draftAgent = hasNoDraft ? undefined : isResumable ? activeAgent : newSessionAgent;
   const isDraftAgentReady = draftAgent ? isAgentRunnable(draftAgent) : false;
-  const installPanelAgent = activeRun ? undefined : installPanelAgentOf(activeSession, activeAgent, newSessionAgent);
+  const installPanelAgent = hasNoDraft ? undefined : installPanelAgentOf(activeSession, activeAgent, newSessionAgent);
   const draftNeedsInstall = useDraftInstall(agents, installPanelAgent, draftAgent);
 
   useEffect(() => setAcpChoices(NO_CHOICES), [draftAgent?.id]);
@@ -490,11 +439,6 @@ export default function App() {
 
   /** Keeps a model or effort pick (as the agent settled it), so the agent's next session starts with it too. */
   const rememberPick = (profileId: string, configId: string, value: string, reported?: AcpConfigOption[]) => {
-    // A private session's or draft's options are its TEE model's: they never become the agent's for ordinary drafts.
-    if (!isPrivateLaunch) keepPick(profileId, configId, value, reported);
-  };
-  /** `rememberPick` without the private guard: for an agent picked to continue a private session in an ordinary one. */
-  const keepPick = (profileId: string, configId: string, value: string, reported?: AcpConfigOption[]) => {
     const preferredConfig = rememberedChoice(state.agentOptions?.[profileId], configId, value, reported);
     if (!preferredConfig) return;
     // The lists on offer follow too (an effort list depends on its model), so the next draft offers the same.
@@ -502,10 +446,7 @@ export default function App() {
   };
 
   /** Keeps a model pick among an agent's `models`, so the agent's next session starts with it too. */
-  const rememberModelPick = (profileId: string, preferredModelId: string) => {
-    if (!isPrivateLaunch) rememberAgentOptions(profileId, { preferredModelId });
-  };
-  const keepModelPick = (profileId: string, preferredModelId: string) => rememberAgentOptions(profileId, { preferredModelId });
+  const rememberModelPick = (profileId: string, preferredModelId: string) => rememberAgentOptions(profileId, { preferredModelId });
 
   const isComposerHiddenRef = useLatest(isComposerHidden);
   /** Whatever its status: a composer on its way to hiding would carry a message into the next session on screen. */
@@ -531,34 +472,6 @@ export default function App() {
     activeSessionId,
     sessionIds: sessions.map((s) => s.id),
     isHeldFor: isMessageHeldFor,
-  });
-  /** Puts a held message's review comments back after its text returns, so Send still marks them. */
-  const rearmReviewRef = useRef<((slot: ReviewSlot) => void) | null>(null);
-  /** Edit message: back into the composer of the session it was written for, never another one's. */
-  const editSecretMessage = useCallback(
-    (
-      sessionId: string | undefined,
-      message: { text: string; attachments?: readonly string[] },
-      reviewSlot?: ReviewSlot,
-    ) => {
-      if (sessionId === undefined) {
-        // A draft has no review comments: restore into the draft's composer only.
-        composerRef.current?.restore(message.text, message.attachments);
-        return;
-      }
-      giveBackMessage(sessionId, message.text, message.attachments ?? []);
-      if (reviewSlot?.sessionId === sessionId) rearmReviewRef.current?.(reviewSlot);
-      if (sessionId !== activeSessionId) {
-        setNotice("Your message is back in that session's composer in the main window.");
-      }
-    },
-    [activeSessionId, giveBackMessage, setNotice],
-  );
-  const secretGuard = useSecretGuard({
-    isEnabled: isPrivateLaunch && state.settings.secretGuard !== false,
-    root: activeSession?.cwd ?? activeWorkspacePath,
-    agentName: activeAgent?.name ?? newSessionAgent?.name ?? "The agent",
-    onEdit: editSecretMessage,
   });
   // Read when an agent answers, seconds after the closure that waits for it was made.
   const activeSessionIdRef = useLatest(activeSessionId);
@@ -597,7 +510,7 @@ export default function App() {
   // A draft asks its ACP agent what it offers, and whether it needs a sign-in, before the first message.
   const agentCheck = useDraftAgentCheck({
     // Several agents are not asked: nothing starts until Send, and the chips they feed are hidden.
-    agent: isActiveRunning || !isDraftAgentReady || compare.isCompare || isPrivateLaunch ? undefined : draftAgent,
+    agent: isActiveRunning || !isDraftAgentReady || compare.isCompare ? undefined : draftAgent,
     cwd: shownFolderPath ?? undefined,
     agentOptions: state.agentOptions,
     rememberProbed,
@@ -607,7 +520,6 @@ export default function App() {
   });
   // Its sign-in panel is open (and not yet done): a message would only be refused.
   const draftNeedsSignIn =
-    !isPrivateLaunch &&
     draftAgent !== undefined &&
     signIn.auth.authRequest?.profileId === draftAgent.id &&
     signIn.auth.authRequest.status !== "signed-in";
@@ -617,7 +529,6 @@ export default function App() {
     enabled:
       !activeSession &&
       !compare.isCompare &&
-      !isPrivateLaunch &&
       Boolean(draftAgent?.detected) &&
       isDraftAgentReady &&
       !draftNeedsSignIn,
@@ -658,11 +569,6 @@ export default function App() {
       error ? setFailedTurns((prev) => ({ ...prev, [sessionId]: error })) : clearFailedTurn(sessionId),
     // Read when a retry runs, long after the render that built the engine: the latest hook decides.
     promptBlockedReason: (sessionId) => delegationBlockedRef.current(sessionId),
-    // An own-key session's refusal is about the user's NEAR AI key, not about Zorvo's balance.
-    onPrivateCreditsOut: (sessionId, reason) =>
-      onCreditsOut(sessionId, reason, sessions.find((s) => s.id === sessionId)?.privateMode?.ownKey === true),
-    onPrivateTurnEnd,
-    giveBack: (sessionId, message) => giveBackMessage(sessionId, message.text, message.attachments),
   });
   // The one instance of Add, Update and Remove: Settings, saved sessions of a removed agent and popouts use it.
   const catalogActions = useAgentCatalogActions({
@@ -778,7 +684,6 @@ export default function App() {
     hasFolder: Boolean(filesFolder),
     isRepository,
     hasSession: Boolean(activeSession),
-    isPrivate: Boolean(activeSession?.privateMode),
     hasTaskTabs: taskTabs.tabs.length > 0,
     hasUsage: Boolean(activeInfo?.usage),
   });
@@ -1000,8 +905,6 @@ export default function App() {
     activeWorkspace,
     agentsInUse,
     newSessionAgent,
-    privateDraftMode: privateDraft.privateMode,
-    paymentSource: state.settings.paymentSource,
     isWorktreeActive,
     baseBranch: branchPicker.baseBranch,
     startChoices,
@@ -1047,7 +950,6 @@ export default function App() {
     startSession,
     onNotice: setNotice,
   });
-  const teeConfirm = useOutsideTeeConfirm();
   // The agents a conversation can continue with, the session's own first; none where no other agent is offered.
   const switchAgents = useSwitchTargets({
     session: activeSession,
@@ -1067,33 +969,7 @@ export default function App() {
     agentOptions: state.agentOptions,
     forkSession,
     pick: agentSwitch.pick,
-    confirmOutsideTee: teeConfirm.ask,
     onNotice: setNotice,
-  });
-
-  const {
-    creditsOutReason,
-    creditsOutNote,
-    continueAgents,
-    continueWithAgent,
-    isRaisingCap,
-    raiseCap,
-    startUncappedSession,
-    switchToCredits,
-  } = usePrivateContinue({
-    credits: privateCredits,
-    activeSession,
-    sessions,
-    agents,
-    agentsInUse,
-    transcripts,
-    agentOptions: state.agentOptions,
-    openNewSession,
-    forkSession,
-    patchSession,
-    startSession,
-    updateSettings: (patch) => updateSettings(patch),
-    setNotice,
   });
 
   const { delegation, endForArchived: endDelegationsForArchived } = useDelegationRuntime({
@@ -1167,19 +1043,6 @@ export default function App() {
   const updateSettings = (patch: Partial<Settings>) =>
     updateState((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
 
-  // The setting decides a new draft; a running session keeps the key it was launched with.
-  const activeIsOwnKey = activeSession?.privateMode
-    ? activeSession.privateMode.ownKey === true
-    : state.settings.paymentSource === "ownKey";
-  const ownKeySaved = privateCredits.status?.ownKey?.saved !== false;
-
-  usePrivateLowBalanceNotice({
-    credits: privateCredits.status?.balance?.credits ?? null,
-    notified: state.settings.privateLowBalanceNotified === true,
-    onNotified: (notified) => updateSettings({ privateLowBalanceNotified: notified }),
-    isOwnKey: activeIsOwnKey,
-  });
-
   const handleOnboardingComplete = ({ defaultAgentId, folder }: OnboardingResult) => {
     updateSettings({ onboardingCompleted: true, defaultAgentId });
     rememberFolder(folder);
@@ -1238,8 +1101,7 @@ export default function App() {
   const draftSessionList = useDraftSessionList({
     agent: isNewSessionDraft ? newSessionAgent : undefined, cwd: activeWorkspace?.path, sessions,
     activeSessionId,
-    // An imported session runs as an ordinary one: a private draft does not offer them.
-    isShown: Boolean(isNewSessionDraft && newSessionAgent && agentCheck.canListSessions(newSessionAgent.id) && !isWorktreeActive && !privateDraft.isOn),
+    isShown: Boolean(isNewSessionDraft && newSessionAgent && agentCheck.canListSessions(newSessionAgent.id) && !isWorktreeActive),
     listSessions: acp.listSessions, acp, choices: startChoices, onChoicesUsed: () => setAcpChoices(NO_CHOICES),
     recordSession, openSession: handleSelectSession, discardSession: sessionActions.discardSession, openNewSession, requestSignIn: signIn.auth.requestSignIn,
   });
@@ -1295,6 +1157,7 @@ export default function App() {
 
   const canStartSession = Boolean(activeWorkspacePath && newSessionAgent);
   const isComposerDisabled =
+    isOldPrivate ||
     isCreatingWorktree ||
     (!isActiveRunning && ((!isDraftAgentReady && !draftNeedsInstall) || (!isResumable && !canStartSession)));
   const review = useReviewWiring({
@@ -1311,7 +1174,6 @@ export default function App() {
     collapseArtifact: () => inspector.setArtifactExpanded(false),
     agentNameOf: (profileId) => agents.find((a) => a.id === profileId)?.name ?? profileId,
   });
-  rearmReviewRef.current = review.rearm;
   forgetReviewRef.current = review.forget;
 
   const {
@@ -1329,21 +1191,15 @@ export default function App() {
     activeSessionId,
     isActiveRunning,
     isResumable,
-    activeWorkspacePath,
     agents,
-    activeAgent,
-    newSessionAgent,
     agentOptions: state.agentOptions,
     transcripts,
     startChoices,
     setAcpChoices,
     isCompare: compare.isCompare,
-    isPrivateLaunch,
-    isSecretGuardEnabled: state.settings.secretGuard !== false,
     delegationMention: shownMention,
     delegation,
     review,
-    secretGuardCheck: secretGuard.check,
     dropCompareSignIn: compareRun.dropSignIn,
     sendAcp: acp.send,
     resumeAcp: acp.resume,
@@ -1437,33 +1293,16 @@ export default function App() {
       contextUsage: acp.info[sessionId]?.usage,
       failures: acp.failuresOf(sessionId),
       sendBlockedReason: delegation.sendBlockedReason(sessionId),
-      privateCreditsOut: privateCredits.creditsOut[sessionId],
-      privateTopupRequest: topupRequests.requests[sessionId] ?? null,
     }),
     agentCatalog: { agents, settings: state.settings, addAgent: catalogActions.addAgent },
     onAction: (sessionId, action) => {
       if (action.kind === "send") {
         // A refusal cannot be given back here: a popout has no give-back action.
         if (delegation.sendBlockedReason(sessionId) !== null) return;
-        const session = sessionById(sessionId);
-        secretGuard.check(
-          { text: action.text },
-          () => {
-            if (!refusesSend(sessionId)) void sendTo(sessionId, { text: action.text });
-          },
-          {
-            isEnabled: Boolean(session?.privateMode) && state.settings.secretGuard !== false,
-            root: session?.cwd,
-            agentName: agentNameOr(agents.find((agent) => agent.id === session?.profileId)),
-            sessionId,
-          },
-        );
+        void sendTo(sessionId, { text: action.text });
       } else if (action.kind === "stop") handleInterrupt(sessionId);
       else if (action.kind === "answer-elicitation") acp.answerElicitation(sessionId, action.key, action.answer);
       else if (action.kind === "reopen-elicitation-url") acp.reopenElicitationUrl(sessionId, action.key);
-      else if (action.kind === "open-url") openLink(action.url);
-      else if (action.kind === "approve-topup") void answerTopupRequest(sessionId, action.requestId, true);
-      else if (action.kind === "decline-topup") void answerTopupRequest(sessionId, action.requestId, false);
       else chooseOption(sessionId, action.cardId, action.optionId, action.answers);
     },
   });
@@ -1549,7 +1388,6 @@ export default function App() {
         acp,
         onPick: rememberPick,
         onPickModel: rememberModelPick,
-        isPrivate: privateDraft.isOn,
       },
       // The picked agent's chips: a pick edits the pending switch, never the running session.
       pendingSwitch && switchAgent && activeSession
@@ -1557,9 +1395,8 @@ export default function App() {
             agent: switchAgent,
             choices: pendingSwitch.choices,
             setChoices: (choices) => agentSwitch.setChoices(activeSession.id, choices),
-            // The new session is ordinary even from a private one, so its picks are remembered for that agent.
-            onPick: keepPick,
-            onPickModel: keepModelPick,
+            onPick: rememberPick,
+            onPickModel: rememberModelPick,
           }
         : undefined,
     ),
@@ -1574,36 +1411,19 @@ export default function App() {
   // The note promises one worktree each, so while the folder is not known to be a repository (still loading, or unreadable) Send waits too.
   const isSendWaiting = compare.isCompare
     ? !canUseWorktree
-    : // A switch to another agent leaves the TEE for an ordinary session: this session's credits do not hold it back.
-      draftNeedsInstall || draftNeedsSignIn || privateDraft.blocksSend || (creditsOutReason !== undefined && !switchAgent);
-  // A draft's message is still being checked for secrets: a second Send would start a second session.
-  // Only Send waits; disabling the box would take the focus away from what the user types next.
-  const isCheckingDraftSecrets = isNewSessionDraft && secretGuard.isCheckingDraft;
+    : draftNeedsInstall || draftNeedsSignIn;
   // The composer's own rule for a blocked Send; a queued row's Send now follows it, with the note the composer shows.
-  const isComposerSendBlocked = isSendWaiting || isCheckingDraftSecrets || review.blocksSend || delegationBlock !== undefined;
+  const isComposerSendBlocked = isSendWaiting || review.blocksSend || delegationBlock !== undefined;
   // Comments added for this session's agent never go to the one picked to continue with.
   const commentsLockSwitch = Boolean(switchAgent && activeSession && review.slot?.sessionId === activeSession.id);
   // The switch waits only for the composer's own Send: queued messages and the next-step box still go to this session.
   const isSendBlocked = isComposerSendBlocked || isQueueFull || switchWaits !== undefined || commentsLockSwitch;
-  const privateModelId = activeSession?.privateMode?.modelId ?? privateDraft.privateMode?.modelId;
-  const privateModel = privateCredits.models?.find((model) => model.id === privateModelId);
-  const privateSessionCap = activeSession?.privateMode?.sessionCap;
-  const privateSessionLine =
-    activeSession && privateSessionCap !== undefined && !activeIsOwnKey
-      ? `${Math.floor(activeSession.privateUsage?.credits ?? 0)} of ${privateSessionCap} credits this session`
-      : undefined;
-  const livePrivateCredits = privateCredits.status?.balance?.credits;
-  const activeTopupRequest = activeSession ? topupRequests.requests[activeSession.id] : undefined;
-  const privateLowNote =
-    isPrivateLaunch && !activeIsOwnKey && livePrivateCredits !== undefined
-      ? lowBalanceNote(livePrivateCredits, privateModel)
-      : undefined;
   const composerNoteText = composerNote({
+    isOldPrivate,
     reviewOwner: review.reviewOwner,
     compareCount: compare.agentIds.length,
     agentToInstall: draftNeedsInstall ? draftAgent?.name : undefined,
     agentToSignIn: draftNeedsSignIn ? draftAgent?.name : undefined,
-    privateNote: isPrivateLaunch && !switchAgent ? privateDraft.note ?? creditsOutNote : undefined,
     delegationBlock,
     queueFull: isQueueFull,
     switchWaits,
@@ -1640,7 +1460,6 @@ export default function App() {
     liveCommands: acp.info[activeSessionId]?.commands,
     draftAgent,
     agentOptions: state.agentOptions,
-    isPrivate: isPrivateLaunch,
   });
 
   // Shown in the sessions' column, or on the Settings page while that hides the column; never both.
@@ -1790,7 +1609,6 @@ export default function App() {
               hasTrafficLights={isSidebarHidden}
               sessionId={activeSession?.id ?? activeRun?.id}
               sessionName={activeSession?.name ?? activeRun?.name}
-              isPrivate={Boolean(activeSession?.privateMode)}
               // A run's sessions share one title, so only a session of its own is renamed or archived here.
               onRename={sessionOfItsOwn ? (name) => sessionActions.renameSession(sessionOfItsOwn.id, name) : undefined}
               // Archiving ends the agent, so, as in the sidebar's menu, it waits until the agent is not working.
@@ -1895,7 +1713,7 @@ export default function App() {
                       onJumped={() => setChatJump(null)}
                       agentName={activeAgent?.name}
                       agentProfileId={activeSession?.profileId}
-                      onForkBranch={forkFromMessage}
+                      onForkBranch={isOldPrivate ? undefined : forkFromMessage}
                       forkAgents={switchAgents}
                       continuedFromOf={(mark) => {
                         const view = continuedFromView(mark, sessions, agents, activeAgent?.name ?? "The agent");
@@ -1903,15 +1721,12 @@ export default function App() {
                         return { ...view, onOpenSource: sourceId ? () => handleSelectSession(sourceId) : undefined };
                       }}
                       onReply={(quote) => composerRef.current?.insertText(quote)}
-                      onOpenUrl={openLink}
-                      privateModelId={activeSession?.privateMode?.modelId}
-                      privateModel={activeSession?.privateMode ? privateModel : undefined}
                       replyBlockedReason={replyBlockedReason({
                         isComposerHidden,
                         isComposerDisabled,
                         isHeldElsewhere: review.isHeldFor(activeSessionId),
                       })}
-                      onRewind={(messageId, options) => { compareRun.dropSignIn(activeSessionId); void rewind(activeSession, messageId, options); }}
+                      onRewind={isOldPrivate ? undefined : (messageId, options) => { compareRun.dropSignIn(activeSessionId); void rewind(activeSession, messageId, options); }}
                       // The sidebar and the top bar say where a session runs; only an imported
                       // session's note sits above its first message.
                       header={
@@ -2040,69 +1855,18 @@ export default function App() {
                       <SignInLayer
                         signIn={signIn}
                         agents={agents}
-                        // A request for the agent stays, unseen, while a private draft or session is on screen.
-                        agentId={isPrivateLaunch ? undefined : (activeSession?.profileId ?? (activeRun ? undefined : newSessionAgent?.id))}
+                        agentId={isOldPrivate ? undefined : (activeSession?.profileId ?? (activeRun ? undefined : newSessionAgent?.id))}
                         showTerminal={settingsPage.section === null}
                         panelTarget={draftSignInSlot}
                         onCancelLogin={settingsSignIn.cancelSignIn}
                         onFinishLogin={settingsSignIn.finishSignIn}
                         onRetryLogin={settingsSignIn.retrySignIn}
                       />
-                      {activeTopupRequest && (
-                        <PrivateTopupRequestCard
-                          request={activeTopupRequest}
-                          model={privateModel}
-                          isBusy={isAnsweringTopup}
-                          canTopUp={!isTopupActive(privateCredits.flow)}
-                          onTopUp={() => void answerTopupRequest(activeTopupRequest.sessionId, activeTopupRequest.requestId, true)}
-                          onNotNow={() => void answerTopupRequest(activeTopupRequest.sessionId, activeTopupRequest.requestId, false)}
-                        />
-                      )}
-                      {!activeTopupRequest &&
-                        activeSession &&
-                        chatTopupSession === activeSession.id &&
-                        privateCredits.flow.kind !== "idle" && (
-                          <TopupProgress
-                            flow={privateCredits.flow}
-                            balanceCredits={livePrivateCredits ?? null}
-                            onOpenCheckout={privateCredits.openCheckout}
-                            onCancel={privateCredits.cancel}
-                            onDismiss={() => {
-                              privateCredits.dismiss();
-                              setChatTopupSession(null);
-                            }}
-                          />
-                        )}
-                      <PrivateCreditsOutLayer
-                        sessionId={activeSession?.id}
-                        reason={creditsOutReason}
-                        sessionCap={privateSessionCap}
-                        agents={continueAgents.map((agent) => ({ id: agent.id, name: agent.name }))}
-                        onOpenSettings={() => settingsPage.open("private")}
-                        onContinue={continueWithAgent}
-                        onNewSession={startUncappedSession}
-                        onRaise={() => void raiseCap()}
-                        isRaising={isRaisingCap}
-                        paymentSource={activeIsOwnKey ? "ownKey" : "credits"}
-                        ownKeySaved={ownKeySaved}
-                        onSwitchToCredits={switchToCredits}
-                        onOpenDashboard={() => openLink("https://cloud.near.ai/")}
-                      />
                       {installPanelAgent
                         ? draftInstallSlot
                           ? createPortal(<AgentInstallPanel agent={installPanelAgent} />, draftInstallSlot)
                           : <AgentInstallPanel agent={installPanelAgent} />
                         : null}
-                      {privateLowNote !== undefined &&
-                        livePrivateCredits !== undefined &&
-                        creditsOutNote === undefined &&
-                        privateDraft.note === undefined && (
-                          <PrivateLowBalanceRow
-                            credits={livePrivateCredits}
-                            model={privateModel}
-                            onTopUp={() => settingsPage.open("private")}
-                          />
-                        )}
                     </div>
                   </div>
                   {/* 24px at the sides and 20px under it, as the canvas draws the composer's dock. */}
@@ -2138,6 +1902,7 @@ export default function App() {
                       disabled={isComposerDisabled}
                       sendDisabled={isSendBlocked}
                       placeholder={switchAgent ? `Message ${switchAgent.name}` : composerPlaceholder({
+                        isOldPrivate,
                         isRunning: isActiveRunning,
                         isCreatingWorktree,
                         isResumable,
@@ -2161,11 +1926,7 @@ export default function App() {
                       commands={compare.isCompare || switchAgent ? [] : composerCommands}
                       sendLabel={
                         delegationSendLabel ??
-                        (privateDraft.isOn
-                          ? "Start private session"
-                          : compare.agentIds.length >= 2
-                            ? `Start ${compare.agentIds.length} sessions`
-                            : undefined)
+                        (compare.agentIds.length >= 2 ? `Start ${compare.agentIds.length} sessions` : undefined)
                       }
                       agentName={activeSession ? activeAgent?.name : newSessionAgent?.name}
                       sessionAgent={activeSession && activeAgent ? { profileId: activeAgent.id, name: activeAgent.name } : undefined}
@@ -2174,7 +1935,6 @@ export default function App() {
                           ? {
                               targets: switchAgents,
                               pickedId: pendingSwitch?.agentId ?? activeSession.profileId,
-                              isPrivate: Boolean(activeSession.privateMode),
                               // Comments written for this session's agent never go to another one.
                               disabledReason: review.slot?.sessionId === activeSession.id ? SWITCH_TEXT.reviewLock : undefined,
                               onPick: pickSwitchAgent,
@@ -2191,8 +1951,6 @@ export default function App() {
                           : undefined
                       }
                       sendName={switchAgent ? `Send to ${switchAgent.name} in a new session` : undefined}
-                      privateDraft={isNewSessionDraft ? privateDraft : undefined}
-                      privateSessionLine={privateSessionLine}
                       compareModels={
                         compare.isCompare
                           ? compareModelControls(
@@ -2226,7 +1984,7 @@ export default function App() {
                       // While the draft asks its agent what it offers, its chips show as skeletons in the row.
                       isLoadingControls={Boolean(!isActiveRunning && draftAgent && agentCheck.isProbing(draftAgent.id))}
                       aboveCardSlots={draftBlockerSlots}
-                      helper={canCompare && !privateDraft.isOn ? DRAFT_COMPARE_HELPER : undefined}
+                      helper={canCompare ? DRAFT_COMPARE_HELPER : undefined}
                       contextUsage={isActiveRunning ? acp.info[activeSessionId]?.usage : undefined}
                       onOpenContext={() => inspector.show("context")}
                       mentions={filesFolder ? { root: filesFolder.path, loadFiles: () => shell.loadWorkspaceFiles(filesFolder.path) } : undefined}
@@ -2264,10 +2022,6 @@ export default function App() {
                                 compare.reset();
                                 setPickedAgentId(agentId);
                               },
-                              lockedTo:
-                                privateDraft.isOn && privateAgentId !== undefined
-                                  ? { agentId: privateAgentId, reason: PRIVATE_DRAFT_TEXT.agentLocked }
-                                  : undefined,
                             }
                           : undefined
                       }
@@ -2382,7 +2136,6 @@ export default function App() {
                 openPullRequest={openPullRequest}
                 githubProblem={githubProblem}
                 onOpenGithubSettings={() => settingsPage.open("github")}
-                onOpenPrivateSettings={() => settingsPage.open("private")}
                 diffStats={diffStats}
                 review={review}
                 taskTabs={taskTabs}
@@ -2407,8 +2160,6 @@ export default function App() {
                 onExpandArtifact={expandArtifact}
                 canvasInsertText={canvasInsertText}
                 canvasInsertBlockedReason={canvasInsertBlockedReason}
-                privateCredits={privateCredits}
-                onOpenUrl={openLink}
                 terminals={terminals}
                 terminalDrawer={terminalDrawer}
                 onError={reportError}
@@ -2437,28 +2188,11 @@ export default function App() {
             notice={settingsPage.section !== null && noticeToast}
             github={github}
             agentSignIn={settingsSignIn}
-            privateCredits={privateCredits}
-            onShowRecoveryCode={recoveryDialog.show}
-            onRestoringChange={recoveryDialog.setIsRestoring}
             onOpenUrl={openLink}
             computerUse={computerUseSetting}
           />
         </Suspense>
       )}
-      <RecoveryCodeLayer
-        credits={privateCredits}
-        request={recoveryDialog.request}
-        suppressStatusPrompt={recoveryDialog.suppressStatusPrompt}
-        onClose={recoveryDialog.close}
-      />
-      {secretGuard.review && (
-        <SecretGuardDialog
-          review={secretGuard.review}
-          onSendAnyway={secretGuard.sendAnyway}
-          onEdit={secretGuard.edit}
-        />
-      )}
-      {teeConfirm.dialog}
       {delegateDialog.dialog !== null && (
         <DelegateDialog
           agents={delegateAgents}

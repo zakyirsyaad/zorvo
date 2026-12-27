@@ -12,7 +12,6 @@ import {
   type WorkerTurnEnd,
   type OpenedByLink,
   type DiffRow,
-  type MessageVerification,
   type PersistedState,
   type Session,
   type SessionWorktree,
@@ -40,7 +39,7 @@ export const STATE_VERSION = 2;
 export function emptyPersistedState(): PersistedState {
   return {
     version: STATE_VERSION,
-    settings: { appearance: 'system', defaultAgentId: null, onboardingCompleted: false, secretGuard: true, paymentSource: 'credits' },
+    settings: { appearance: 'system', defaultAgentId: null, onboardingCompleted: false },
     recentFolders: [],
     sessions: [],
   };
@@ -87,23 +86,6 @@ function isWorktree(value: unknown): value is SessionWorktree {
     typeof value.path === 'string' &&
     typeof value.branch === 'string'
   );
-}
-
-function isPrivateMode(value: unknown): value is { modelId: string; ownKey?: boolean; sessionCap?: number } {
-  return isObject(value) && typeof value.modelId === 'string' && value.modelId.length > 0;
-}
-
-/** A whole positive credit cap, or nothing; an old or malformed value drops only the cap. */
-function privateSessionCap(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
-}
-
-/** A saved usage total, with its estimated flag; malformed entries are dropped. */
-function toPrivateUsage(value: unknown): Session['privateUsage'] | undefined {
-  if (!isObject(value) || typeof value.credits !== 'number' || !Number.isFinite(value.credits) || value.credits < 0) {
-    return undefined;
-  }
-  return { credits: value.credits, estimated: value.estimated === true };
 }
 
 const SESSION_HANDLE = /^session-[1-9][0-9]{0,5}$/;
@@ -183,12 +165,11 @@ function withValidStartCommit(worktree: SessionWorktree): SessionWorktree {
 
 /** A session keeps everything else when one of its optional fields is malformed. */
 function withValidFields(session: Session): Session {
-  const { worktree, pinned, archivedAt, namedByUser, hasUnread, historyElsewhere, titleSource, compareRunId, reviewComments, artifactComments, privateMode, privateUsage, delegatedFrom, openedBy, agentWork, ...rest } = session;
+  const { worktree, pinned, archivedAt, namedByUser, hasUnread, historyElsewhere, titleSource, compareRunId, reviewComments, artifactComments, wasPrivate, delegatedFrom, openedBy, agentWork, privateMode, privateUsage: _privateUsage, ...rest } =
+    session as Session & { privateMode?: unknown; privateUsage?: unknown };
   const comments = validReviewComments(reviewComments);
   const pageComments = validArtifactComments(artifactComments);
-  const usage = toPrivateUsage(privateUsage);
   const work = validAgentWork(agentWork);
-  const sessionCap = isPrivateMode(privateMode) ? privateSessionCap(privateMode.sessionCap) : undefined;
   return {
     ...rest,
     ...(worktree == null ? { worktree } : isWorktree(worktree) ? { worktree: withValidStartCommit(worktree) } : {}),
@@ -203,16 +184,8 @@ function withValidFields(session: Session): Session {
     ...(isOpenedByLink(openedBy) ? { openedBy: withValidHandle(openedBy) } : {}),
     ...(comments.length > 0 ? { reviewComments: comments } : {}),
     ...(pageComments.length > 0 ? { artifactComments: pageComments } : {}),
-    ...(isPrivateMode(privateMode)
-      ? {
-          privateMode: {
-            modelId: privateMode.modelId,
-            ...(privateMode.ownKey === true ? { ownKey: true } : {}),
-            ...(sessionCap !== undefined ? { sessionCap } : {}),
-          },
-        }
-      : {}),
-    ...(usage ? { privateUsage: usage } : {}),
+    // Saved while Private mode existed: any value, even a malformed one, keeps the session from being continued.
+    ...(wasPrivate === true || privateMode != null ? { wasPrivate: true } : {}),
     ...(work ? { agentWork: work } : {}),
   };
 }
@@ -322,9 +295,6 @@ export function normalizePersistedState(raw: unknown): PersistedState {
       agentVersions: toAgentVersions(settings.agentVersions),
       notifiedUpdates: toNotifiedUpdates(settings.notifiedUpdates),
       signedInAgents: toAgentIdList(settings.signedInAgents) ?? [],
-      privateLowBalanceNotified: settings.privateLowBalanceNotified === true,
-      secretGuard: settings.secretGuard !== false,
-      paymentSource: settings.paymentSource === 'ownKey' ? 'ownKey' : 'credits',
       // On unless the user turned it off: a state written before the setting existed has it on.
       agentTools: settings.agentTools !== false,
       // Off unless the user turned it on: any other value reads as off.
@@ -430,37 +400,11 @@ function withValidEndTime(message: ChatMessage): ChatMessage {
   return rest;
 }
 
-const VERIFICATION_STATES = new Set(['verified', 'didnt_verify', 'not_signed', 'checking']);
-const VERIFICATION_KINDS = new Set(['provider_tee', 'gateway', 'unknown']);
-
-function isVerification(value: unknown): value is MessageVerification {
-  return (
-    isObject(value) &&
-    typeof value.state === 'string' &&
-    VERIFICATION_STATES.has(value.state) &&
-    typeof value.signed === 'number' &&
-    Number.isFinite(value.signed) &&
-    value.signed >= 0 &&
-    typeof value.total === 'number' &&
-    Number.isFinite(value.total) &&
-    value.total >= 0 &&
-    (value.kind === undefined || (typeof value.kind === 'string' && VERIFICATION_KINDS.has(value.kind))) &&
-    (value.signer === undefined || typeof value.signer === 'string')
-  );
-}
-
-/**
- * A verification that does not match the shape is dropped; the reply itself stays. One saved while
- * still `checking` reads as not signed: the proxy's records are gone after a restart, so nothing
- * would ever finish the check and the badge would spin for good.
- */
-function withValidVerification(message: ChatMessage): ChatMessage {
+/** A transcript saved while Private mode existed can hold its signature checks; nothing reads them now. */
+function withoutVerification(message: ChatMessage): ChatMessage {
   if (!('verification' in message)) return message;
-  const { verification, ...rest } = message;
-  if (!isVerification(verification)) return rest;
-  return verification.state === 'checking'
-    ? { ...rest, verification: { ...verification, state: 'not_signed' } }
-    : message;
+  const { verification: _verification, ...rest } = message as ChatMessage & { verification?: unknown };
+  return rest;
 }
 
 /** A report or task mark keeps a non-empty agent name and, when they are strings, the agent's id and a report's worker handle. */
@@ -814,7 +758,7 @@ export function normalizeTranscript(raw: unknown): ChatMessage[] {
     if (!isMessage(entry)) return [];
     const raw = withOnlyTools(entry);
     const message = withValidAcpFields(withValidSessionMessage(withValidTerminal(withValidNote(withValidCompaction(withValidNextStep(withValidArtifactCard(
-      withValidSubagentFields(withValidVerification(withValidDelegationReport(withReadableDiffs(withValidEndTime(raw))))),
+      withValidSubagentFields(withoutVerification(withValidDelegationReport(withReadableDiffs(withValidEndTime(raw))))),
     )))))));
     if (!('parts' in message)) return [message];
     const { parts, ...rest } = message;

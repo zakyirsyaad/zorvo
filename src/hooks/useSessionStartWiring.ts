@@ -6,7 +6,7 @@ import { runOf } from '../lib/compare-run';
 import { folderNameOf, nextSessionName, workspacePathOf } from '../lib/session-helpers';
 import { namingFor, newSessionRecord, type SessionSpec, type StartSessionOptions } from '../lib/session-start';
 import { attachmentsFor, createSessionWorktree } from '../lib/session-worktree';
-import type { AgentProfile, ChatMessage, PersistedState, Session, SessionWorktree, Settings, Workspace } from '../types';
+import type { AgentProfile, ChatMessage, PersistedState, Session, SessionWorktree, Workspace } from '../types';
 import type { FirstMessage } from './session-engine/useAcpEngine';
 import type { NoticeTone } from './useNotice';
 import type { OpenNewSessionOptions } from './useSessionImport';
@@ -17,8 +17,6 @@ export interface SessionStartWiringDeps {
   activeWorkspace: Workspace | undefined;
   agentsInUse: readonly AgentProfile[];
   newSessionAgent: AgentProfile | undefined;
-  privateDraftMode: Session['privateMode'] | undefined;
-  paymentSource: Settings['paymentSource'];
   isWorktreeActive: boolean;
   baseBranch: string | undefined;
   startChoices: AcpChoices;
@@ -52,8 +50,6 @@ export function useSessionStartWiring(deps: SessionStartWiringDeps) {
     activeWorkspace,
     agentsInUse,
     newSessionAgent,
-    privateDraftMode,
-    paymentSource,
     isWorktreeActive,
     baseBranch,
     startChoices,
@@ -136,10 +132,6 @@ export function useSessionStartWiring(deps: SessionStartWiringDeps) {
       return;
     }
     rememberFolder(activeWorkspace);
-    // Read now: the draft, and its Private chip with it, is gone once the session starts.
-    const sessionPrivateMode = privateDraftMode
-      ? { ...privateDraftMode, ...(paymentSource === 'ownKey' ? { ownKey: true } : {}) }
-      : undefined;
     const naming = first
       ? namingFor(first, { agentName: newSessionAgent.name, folderName: activeWorkspace.name })
       : { name: nextSessionName(sessions) };
@@ -175,7 +167,7 @@ export function useSessionStartWiring(deps: SessionStartWiringDeps) {
     }
     setPickedAgentId(null);
     resetCompare();
-    startSession({ agent: newSessionAgent, cwd, ...naming, worktree, privateMode: sessionPrivateMode }, message);
+    startSession({ agent: newSessionAgent, cwd, ...naming, worktree }, message);
     // The base was this session's: the next draft starts from the folder's own branch.
     if (worktree) resetBranchPicker();
   };

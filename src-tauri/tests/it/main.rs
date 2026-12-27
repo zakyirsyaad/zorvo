@@ -12,7 +12,6 @@ mod acp_jsonrpc_test;
 mod acp_live_test;
 mod acp_manager_test;
 mod acp_pool_test;
-mod acp_private_errors_test;
 mod acp_prompt_blocks_test;
 mod acp_session_list_test;
 mod acp_session_reopen_test;
@@ -46,8 +45,6 @@ mod installer_layout_test;
 mod installer_plan_test;
 mod installer_prerequisites_test;
 mod installer_runtimes_test;
-mod private_proxy_test;
-mod private_verify_test;
 mod profiles_test;
 mod pty_session_test;
 mod registry_catalog_test;
@@ -70,7 +67,6 @@ const OWN_BINARIES: &[&str] = &[
     "canvas_render.rs",
     "motion_render.rs",
     "installer_state_test.rs",
-    "private_proxy_test.rs",
     "spawn_test.rs",
 ];
 

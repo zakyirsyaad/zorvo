@@ -204,22 +204,6 @@ function start(root: HTMLElement) {
       .from("[data-cv-comment]", { y: 10, autoAlpha: 0, duration: 0.4 })
       .from("[data-cv-bar]", { y: 10, autoAlpha: 0, duration: 0.4 }, "+=0.2");
 
-    // Private: the session arrives, its answer is verified, the balance ticks down.
-    const prv = gsap.timeline({ scrollTrigger: scene(one("[data-prv]")), defaults: { ease: "power3.out" } });
-    prv
-      .from("[data-prv]", { y: 28, autoAlpha: 0, duration: 0.6 })
-      .from("[data-prv-chip]", { scale: 0.8, autoAlpha: 0, duration: 0.35, ease: "back.out(2)" }, "-=0.2")
-      .from(q("[data-prv-item]"), { y: 10, autoAlpha: 0, duration: 0.4, stagger: 0.18 })
-      .fromTo("[data-prv-check]", { strokeDasharray: 1, strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: 0.4, ease: "power2.out" }, "-=0.5")
-      .fromTo("[data-prv-badge]", { borderColor: "#27272a" }, { borderColor: "#34d399", duration: 0.25, yoyo: true, repeat: 1 }, "<");
-    q("[data-prv] [data-count]").forEach((el) => count(prv, el, 0.9, ">-0.2"));
-
-    // Private mode: the path of a private answer lights up step by step, and ends verified.
-    const flow = gsap.timeline({ scrollTrigger: scene(one("[data-flow]")), defaults: { ease: "power3.out" } });
-    flow
-      .from(q("[data-flow-step]"), { x: -12, autoAlpha: 0, duration: 0.35, stagger: 0.16 })
-      .fromTo("[data-flow-end]", { borderColor: "#27272a" }, { borderColor: "#34d399", duration: 0.3 });
-
     // Numbers, the terminal and the symbol.
     const stats = gsap.timeline({ scrollTrigger: scene(one("[data-stats]")) });
     q("[data-stats] [data-count]").forEach((el) => count(stats, el, 1.6, 0));

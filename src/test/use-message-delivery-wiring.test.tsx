@@ -52,17 +52,12 @@ function makeDeps(overrides: Partial<MessageDeliveryWiringDeps> = {}): MessageDe
     activeSessionId: 's-1',
     isActiveRunning: true,
     isResumable: false,
-    activeWorkspacePath: '/w/app',
     agents: [claude],
-    activeAgent: claude,
-    newSessionAgent: claude,
     agentOptions: undefined,
     transcripts: {},
     startChoices: NO_CHOICES,
     setAcpChoices: vi.fn(),
     isCompare: false,
-    isPrivateLaunch: false,
-    isSecretGuardEnabled: true,
     delegationMention: null,
     delegation: {
       start: vi.fn().mockResolvedValue(true),
@@ -70,10 +65,8 @@ function makeDeps(overrides: Partial<MessageDeliveryWiringDeps> = {}): MessageDe
     },
     review: {
       slot: null,
-      rearm: vi.fn(),
       sendFrom: vi.fn(),
     },
-    secretGuardCheck: (_msg, onAllow) => onAllow(),
     dropCompareSignIn: vi.fn(),
     sendAcp: vi.fn().mockResolvedValue(true),
     resumeAcp: vi.fn().mockResolvedValue(true),
@@ -172,11 +165,10 @@ describe('useMessageDeliveryWiring', () => {
     });
     expect(mentionFail.giveBackMessage).toHaveBeenCalledWith('s-1', '@claude check logs', ['/a.ts']);
 
-    // 2. Busy turn queues after secretGuardCheck, or sends directly if turn ended during scan.
-    let turnUnderWay = true;
+    // 2. Busy turn queues.
     const busyDeps = makeDeps({
       isAcpBusy: () => true,
-      isTurnUnderWay: () => turnUnderWay,
+      isTurnUnderWay: () => true,
     });
     const busyHook = renderHook(() => useMessageDeliveryWiring(busyDeps));
     expect(busyHook.result.current.isQueueingActive).toBe(true);
@@ -185,32 +177,16 @@ describe('useMessageDeliveryWiring', () => {
     });
     expect(busyHook.result.current.queue.queueOf('s-1')).toHaveLength(1);
 
-    const delayedDeps = makeDeps({
-      isAcpBusy: () => true,
-      isTurnUnderWay: () => turnUnderWay,
-      secretGuardCheck: (_msg, onAllow) => {
-        turnUnderWay = false;
-        onAllow();
-      },
-    });
-    const delayedHook = renderHook(() => useMessageDeliveryWiring(delayedDeps));
-    await act(async () => {
-      delayedHook.result.current.handleSendMessage('sent after scan');
-    });
-    expect(delayedDeps.sendAcp).toHaveBeenCalledWith('s-1', 'sent after scan', undefined);
-
-    // 3. Active send rearms reviewSlot and calls review.sendFrom; compare draft calls handleNewRun.
-    const rearm = vi.fn();
+    // 3. Active send calls review.sendFrom; compare draft calls handleNewRun.
     const sendFrom = vi.fn();
     const slot = { sessionId: 's-1', commentIds: ['c-1'] } as unknown as MessageDeliveryWiringDeps['review']['slot'];
     const reviewDeps = makeDeps({
-      review: { slot, rearm, sendFrom },
+      review: { slot, sendFrom },
     });
     const reviewHook = renderHook(() => useMessageDeliveryWiring(reviewDeps));
     await act(async () => {
       reviewHook.result.current.handleSendMessage('apply review');
     });
-    expect(rearm).toHaveBeenCalledWith(slot);
     expect(sendFrom).toHaveBeenCalledWith('s-1', 'apply review');
     expect(reviewDeps.sendAcp).toHaveBeenCalledWith('s-1', 'apply review', undefined);
 
@@ -291,7 +267,7 @@ describe('sending while another agent is picked', () => {
     const agentSwitch = pendingSwitch();
     const deps = makeDeps({
       agentSwitch,
-      review: { slot: { sessionId: 's-1', commentIds: ['c-1'], lastTarget: null } as never, rearm: vi.fn(), sendFrom: vi.fn() },
+      review: { slot: { sessionId: 's-1', commentIds: ['c-1'], lastTarget: null } as never, sendFrom: vi.fn() },
     });
     const { result } = renderHook(() => useMessageDeliveryWiring(deps));
 
@@ -302,5 +278,40 @@ describe('sending while another agent is picked', () => {
     expect(agentSwitch.send).not.toHaveBeenCalled();
     expect(deps.giveBackMessage).toHaveBeenCalledWith('s-1', 'Review these', undefined);
     expect(deps.onNotice).toHaveBeenCalledWith('Send or clear the review comments first.');
+  });
+});
+
+describe('an old private session', () => {
+  const oldPrivate = makeSession('s-1', { status: 'terminated', wasPrivate: true });
+
+  it('is never resumed or restarted, and its message comes back', async () => {
+    for (const acpSessionId of ['acp-s-1', null]) {
+      const session = { ...oldPrivate, acpSessionId };
+      const deps = makeDeps({ sessions: [session], activeSession: session, isActiveRunning: false, isResumable: true });
+      const { result } = renderHook(() => useMessageDeliveryWiring(deps));
+
+      await act(async () => {
+        expect(await result.current.resumeSession(session, { text: 'go on' })).toBe(false);
+      });
+
+      expect(deps.resumeAcp).not.toHaveBeenCalled();
+      expect(deps.restartSession).not.toHaveBeenCalled();
+      expect(deps.patchSession).not.toHaveBeenCalled();
+      expect(deps.giveBackMessage).toHaveBeenCalledWith('s-1', 'go on', undefined);
+      expect(deps.onNotice).toHaveBeenCalledWith('Private mode was removed, so this session can only be read.');
+    }
+  });
+
+  it('takes no message, and starts no new session with it', async () => {
+    const deps = makeDeps({ sessions: [oldPrivate], activeSession: oldPrivate, isActiveRunning: false });
+    const { result } = renderHook(() => useMessageDeliveryWiring(deps));
+
+    await act(async () => {
+      result.current.handleSendMessage('go on', ['/a.ts']);
+    });
+
+    expect(deps.handleNewSession).not.toHaveBeenCalled();
+    expect(deps.sendAcp).not.toHaveBeenCalled();
+    expect(deps.giveBackMessage).toHaveBeenCalledWith('s-1', 'go on', ['/a.ts']);
   });
 });

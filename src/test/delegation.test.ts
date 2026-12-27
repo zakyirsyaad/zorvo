@@ -161,12 +161,12 @@ describe("taskRoute", () => {
     expect(taskRoute({ ...base, hasMessages: false })).toEqual({ kind: "blocked", reason: "" });
   });
 
-  it("is blocked for a private session, whose conversation would leave the TEE", () => {
-    const privateSource = session({ id: "s-p", privateMode: { modelId: "Qwen/Qwen3.8-27B" } });
+  it("is blocked for an old private session, whose conversation goes to no other provider", () => {
+    const oldPrivate = session({ id: "s-p", wasPrivate: true });
 
-    expect(taskRoute({ ...base, source: privateSource, sessions: [privateSource] })).toEqual({
+    expect(taskRoute({ ...base, source: oldPrivate, sessions: [oldPrivate] })).toEqual({
       kind: "blocked",
-      reason: "A private session can't delegate: the task would leave the TEE.",
+      reason: "Private mode was removed, so this session can only be read.",
     });
   });
 });

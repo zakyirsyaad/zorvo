@@ -1,6 +1,6 @@
 //! Bounded idle & pre-warmed ACP connection pool keyed by launch fingerprint.
 //!
-//! Keeps recently used non-private, MCP-path agent connections warm for a short TTL
+//! Keeps recently used MCP-path agent connections warm for a short TTL
 //! so subsequent sessions in the same folder skip cold start and `initialize`.
 
 use std::path::{Path, PathBuf};
@@ -274,8 +274,6 @@ mod tests {
                 .into_iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
-            private: false,
-            mcp_servers: Vec::new(),
             workflows: None,
             protocol: AcpVersion::V1,
             protocol_cache_key: None,

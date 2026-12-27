@@ -116,15 +116,14 @@ describe("useAcpEngine and agentTools", () => {
     ]);
   });
 
-  it("passes no tools for a compare run session, a handoff session, an ended worker and a private one", async () => {
+  it("passes no tools for a compare run session, an opened session and an ended worker", async () => {
     const spy = vi.spyOn(tauriInternals(), "invoke");
     const compared: Session = { ...SESSION, id: "s-2", compareRunId: "run-1" };
     const opened: Session = { ...SESSION, id: "s-4", openedBy: { sessionId: "a", at: 1 } };
     const ended: Session = { ...SESSION, id: "s-5", delegatedFrom: { ...LINK, endedAt: 2 } };
-    const priv: Session = { ...SESSION, id: "s-6", privateMode: { modelId: "m" } };
     const { result } = renderHook(() =>
       useAcpEngine({
-        sessions: [compared, opened, ended, priv],
+        sessions: [compared, opened, ended],
         agents: fakeProfiles,
         updateMessages: () => {},
         patchSession: () => {},
@@ -135,11 +134,10 @@ describe("useAcpEngine and agentTools", () => {
     );
 
     await act(async () => {
-      for (const session of [compared, opened, ended, priv]) await result.current.start(session);
+      for (const session of [compared, opened, ended]) await result.current.start(session);
     });
 
     expect(openCalls(spy)).toEqual([
-      ["acp_start_session", false, false],
       ["acp_start_session", false, false],
       ["acp_start_session", false, false],
       ["acp_start_session", false, false],

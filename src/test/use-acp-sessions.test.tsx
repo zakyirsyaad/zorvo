@@ -549,7 +549,7 @@ describe("useAcpSessions", () => {
     expect(result.current.info["s-1"].reopenedWith).toBe("resume");
   });
 
-  it("starts and reopens a private session with its model, and an ordinary one with no privateModelId key at all", async () => {
+  it("starts and reopens with the session, its folder, its agent and its tools, and nothing else", async () => {
     const spy = stubInvoke({
       acp_start_session: () => Promise.resolve(STARTED),
       acp_reopen_session: () => Promise.resolve(STARTED),
@@ -557,50 +557,17 @@ describe("useAcpSessions", () => {
     const { result } = renderHook(() => useAcpSessions(handlers()));
 
     await act(async () => {
-      await result.current.start("s-1", "/w", "qwen-code", null, "Qwen/Qwen3.8-27B");
-      await result.current.reopen("s-2", "/w", "qwen-code", "acp-2", null, "Qwen/Qwen3.8-27B");
-      await result.current.start("s-3", "/w", "qwen-code", null);
-      await result.current.reopen("s-4", "/w", "qwen-code", "acp-4", null);
-      await result.current.start("s-5", "/w", "qwen-code", null, "Qwen/Qwen3.8-27B", true);
-      await result.current.reopen("s-6", "/w", "qwen-code", "acp-6", null, "Qwen/Qwen3.8-27B", true);
-      await result.current.start("s-7", "/w", "qwen-code", null, "Qwen/Qwen3.8-27B", false, 200);
-      await result.current.reopen("s-8", "/w", "qwen-code", "acp-8", null, "Qwen/Qwen3.8-27B", false, 200);
+      await result.current.start("s-1", "/w", "qwen-code", null);
+      await result.current.reopen("s-2", "/w", "qwen-code", "acp-2", null);
     });
 
-    const argsOf = (cmd: string) =>
-      spy.mock.calls.filter(([name]) => name === cmd).map(([, args]) => args as Record<string, unknown>);
-    expect(argsOf("acp_start_session")[0]).toEqual({
-      sessionId: "s-1",
-      cwd: "/w",
-      profileId: "qwen-code",
-      agentTools: false,
-      workerTools: false,
-      privateModelId: "Qwen/Qwen3.8-27B",
-    });
-    expect(argsOf("acp_reopen_session")[0]).toEqual({
-      sessionId: "s-2",
-      cwd: "/w",
-      profileId: "qwen-code",
-      acpSessionId: "acp-2",
-      agentTools: false,
-      workerTools: false,
-      privateModelId: "Qwen/Qwen3.8-27B",
-    });
-    expect(Object.keys(argsOf("acp_start_session")[1])).not.toContain("privateModelId");
-    expect(Object.keys(argsOf("acp_reopen_session")[1])).not.toContain("privateModelId");
-    expect(argsOf("acp_start_session")[2]).toMatchObject({
-      privateModelId: "Qwen/Qwen3.8-27B",
-      privateOwnKey: true,
-    });
-    expect(argsOf("acp_reopen_session")[2]).toMatchObject({
-      privateModelId: "Qwen/Qwen3.8-27B",
-      privateOwnKey: true,
-    });
-    expect(Object.keys(argsOf("acp_start_session")[1])).not.toContain("privateOwnKey");
-    expect(argsOf("acp_start_session")[3]).toMatchObject({ privateSessionCap: 200 });
-    expect(argsOf("acp_reopen_session")[3]).toMatchObject({ privateSessionCap: 200 });
-    expect(Object.keys(argsOf("acp_start_session")[0])).not.toContain("privateSessionCap");
-    expect(Object.keys(argsOf("acp_reopen_session")[0])).not.toContain("privateSessionCap");
+    const argsOf = (cmd: string) => spy.mock.calls.filter(([name]) => name === cmd).map(([, args]) => args);
+    expect(argsOf("acp_start_session")).toEqual([
+      { sessionId: "s-1", cwd: "/w", profileId: "qwen-code", agentTools: false, workerTools: false },
+    ]);
+    expect(argsOf("acp_reopen_session")).toEqual([
+      { sessionId: "s-2", cwd: "/w", profileId: "qwen-code", acpSessionId: "acp-2", agentTools: false, workerTools: false },
+    ]);
   });
 
   it("reopens, imports and lists through the backend commands", async () => {

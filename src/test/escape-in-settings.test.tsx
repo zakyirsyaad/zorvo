@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "react-dom";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
-import { PrivateDialog } from "../components/private/PrivateDialog";
 import { DelegateDialog } from "../components/delegation/DelegateDialog";
 import { TerminalSignInDialog } from "../components/TerminalSignInDialog";
 import { Popover, PopoverOption } from "../components/ui/Popover";
@@ -54,7 +53,6 @@ describe("Escape in something open over Settings", () => {
         </Popover>
       ),
     ],
-    ["a Private mode dialog", (close) => <PrivateDialog title="Use your own key" footer={null} onEscape={close}>Key</PrivateDialog>],
     [
       "the delegate dialog, back with a refused task",
       (close) => (

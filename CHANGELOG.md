@@ -16,6 +16,10 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 - **The Changes tab knows about merges.** It marks files with a conflict and says how to finish a merge, rebase or cherry-pick before you commit. Another git repository inside the folder is no longer ticked, and its row says why.
 - **Closing Zorvo's main window hides it, and your agents go on working.** Click the Dock icon or a notification to bring it back, or quit Zorvo to end it. Closing it while another Zorvo window was open used to leave no way back.
 
+### Removed
+
+- **Private mode and Zorvo Credits are gone.** Zorvo no longer runs sessions on NEAR AI Cloud, sells credits or keeps a NEAR AI key. Private sessions you already have can still be read, renamed, archived and deleted, but not continued. Zorvo leaves its old Keychain items where they are: to delete them, search for `xyz.zorvo.desktop.private` in Keychain Access.
+
 ### Fixed
 
 - **Opening a session that works in the background keeps its whole reply.** The chat showed the slightly older saved copy, and a permission request waiting there read as not answered, so you could not answer it. Zorvo could also write only the newest messages over a conversation it had just read from disk.
@@ -59,8 +63,6 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 - **A worker's result reaches the session that asked for it.** A worker stays open while an agent it started in the background still works, a result it records afterwards is passed on, and one that cannot start is reported.
 - **A video says how its render ended.** The line stays until the next render, a missing or silent audio file is named before the first frame, and the video you are watching no longer restarts when another format is rendered.
 - **A page the browser panel cannot open says so,** with the address, the reason and a Reload button, instead of loading forever.
-- **A private reply reads Verified only when every call has ended.** It stays at checking until then, and reads Not signed if a call never ends.
-- **Restoring private credits keeps them when the connection drops.** Zorvo keeps the new code until the server confirms the restore.
 - **The library that cleans the pictures and design notes agents make is updated** to a version without a known security flaw.
 
 ## [0.29.3] - 2026-12-23

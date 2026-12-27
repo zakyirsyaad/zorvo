@@ -87,9 +87,6 @@ export default function DelegatePage() {
           reopens it.
         </li>
         <li>
-          A private session does not delegate, since the handoff would send its conversation outside the TEE.
-        </li>
-        <li>
           The switch for all of this is in Settings, Agents. It applies to sessions you start or reopen afterwards.
         </li>
       </UL>

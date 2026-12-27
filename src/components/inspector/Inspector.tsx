@@ -15,14 +15,13 @@ const LABELS: Record<InspectorTab, string> = {
   context: "Context",
   tasks: "Tasks",
   terminal: "Terminal",
-  private: "Private",
 };
-const ORDER: readonly InspectorTab[] = ["changes", "activity", "files", "artifacts", "browser", "context", "tasks", "terminal", "private"];
+const ORDER: readonly InspectorTab[] = ["changes", "activity", "files", "artifacts", "browser", "context", "tasks", "terminal"];
 const ID_PREFIX = "inspector";
 
 export interface InspectorProps {
   tab: InspectorTab;
-  /** The tabs this session can show; the order is always Changes, Activity, Files, Artifacts, Context, Tasks, Terminal, Private. */
+  /** The tabs this session can show; the order is always Changes, Activity, Files, Artifacts, Context, Tasks, Terminal. */
   tabs: readonly InspectorTab[];
   /** The remembered width; the Terminal tab shows at least `INSPECTOR_WIDTH.wide`. */
   width: number;

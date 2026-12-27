@@ -25,7 +25,6 @@ export const LINKS = {
   agentsGuide: "/docs/agents",
   troubleshooting: "/docs/troubleshooting",
   privacyGuide: "/docs/privacy",
-  credits: "/docs/credits",
   discord: "https://discord.gg/wX6SPqQu33",
   x: "https://x.com/zorvolabs",
   changelog: `${REPOSITORY}/blob/main/CHANGELOG.md`,

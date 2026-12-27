@@ -62,8 +62,6 @@ export interface ReviewWiring {
   /** A canvas's Pick and Build: leaves an expanded canvas first, which hides the composer, then puts the text in. */
   insertCanvasText: (text: string) => void;
   sendFrom: (sessionId: string, text: string) => void;
-  /** Puts back the slot of a message a secret review held, so its comments still go with it. */
-  rearm: (slot: ReviewSlot) => void;
   onComposerText: (text: string) => void;
   onComposerRestored: (text: string) => void;
   onComposerGivenBack: (text: string) => void;
@@ -118,7 +116,7 @@ export function useReviewWiring({
       changeArtifact(sessionId, ids, (comment) => ({ ...comment, sentAt }));
     },
   });
-  const { slot, inMessage, sendFrom, rearm, onComposerText, onComposerRestored, onComposerGivenBack } = message;
+  const { slot, inMessage, sendFrom, onComposerText, onComposerRestored, onComposerGivenBack } = message;
   const isOwnSessionStuck = slot !== null && slot.sessionId === session?.id && !canContinue;
   const blocksSend = message.blocksSend || isOwnSessionStuck;
 
@@ -218,7 +216,6 @@ export function useReviewWiring({
     isHeldFor: message.isHeldFor,
     insertCanvasText,
     sendFrom,
-    rearm,
     onComposerText,
     onComposerRestored,
     // A message only ever comes back to the composer of the session on screen.

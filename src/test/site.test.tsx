@@ -9,7 +9,6 @@ import AgentsDocs from "../../site/app/docs/agents/page";
 import CompareDocs from "../../site/app/docs/compare/page";
 import InstallDocs from "../../site/app/docs/install/page";
 import PrivacyDocs from "../../site/app/docs/privacy/page";
-import CreditsDocs from "../../site/app/docs/credits/page";
 import QuickstartDocs from "../../site/app/docs/quickstart/page";
 import ReviewDocs from "../../site/app/docs/review/page";
 import SigningInDocs from "../../site/app/docs/signing-in/page";
@@ -109,7 +108,7 @@ describe("landing page", () => {
     return body.textContent ?? "";
   })();
 
-  it("has the seventeen sections in order, the paid extra after the free app, and no pricing", () => {
+  it("has the sixteen sections in order, and no pricing", () => {
     const names = [...document.querySelectorAll("main > section")].map(
       (section) => section.id || section.getAttribute("aria-label"),
     );
@@ -127,7 +126,6 @@ describe("landing page", () => {
       "control",
       "Long sessions",
       "features",
-      "private",
       "privacy",
       "faq",
       "download",
@@ -135,8 +133,7 @@ describe("landing page", () => {
     // A session called "Review the pricing copy" is in a picture; the page's own words name no price.
     expect(copy).not.toMatch(/pricing|per month/i);
     expect(text).not.toMatch(/\$\d/);
-    expect(copy).toContain("Zorvo stays free");
-    expect(copy).toContain("Credits pay for private sessions only.");
+    expect(copy).toContain("Zorvo is free and open source");
   });
 
   it("has one h1, and every section is labelled", () => {
@@ -213,35 +210,11 @@ describe("landing page", () => {
     expect(copy).not.toMatch(/Aider|Oh-My-Pi/);
   });
 
-  it("says Private mode is optional, with the NEAR AI mark at the approved sizes", () => {
-    expect(document.querySelector("#top a")?.textContent).toContain("Optional private mode on NEAR AI Cloud");
-    const logos = [...document.querySelectorAll('img[alt="NEAR AI"]')].map((image) => [
-      image.getAttribute("src"),
-      image.getAttribute("width"),
-      image.closest("section")?.id,
-    ]);
-    expect(logos).toEqual([
-      ["/near-ai-tile-white.svg", "32", "top"],
-      ["/near-ai-wordmark-white.svg", "128", "private"],
-    ]);
-    // One section explains private mode: the path of an answer and the credits terms live in it.
-    expect(document.querySelector("#private [data-flow]")).not.toBeNull();
-    expect(document.querySelector(`#private a[href="${LINKS.credits}"]`)?.textContent).toContain("credits terms");
-    // "No wallet" means none to connect; the checkout still takes USDC from any chain.
-    expect(document.querySelector("#private")?.textContent).toContain("no wallet to connect");
-    for (const file of ["near-ai-tile-white.svg", "near-ai-wordmark-white.svg"]) {
-      const svg = readFileSync(join(ROOT, "site", "public", file), "utf8");
-      expect(svg, file).toMatch(/^<svg /);
-      expect(svg, file).not.toMatch(/<script|on\w+=|<foreignObject|href=/i);
-    }
-    expect(document.querySelector("#privacy")?.textContent).toContain("Private mode is the one exception");
-  });
-
   it("shows the four main agents by their own logos, in the design's tile", () => {
     const tiles = [...document.querySelectorAll(".lp-logo")];
     // A tile with a mask holds a registry icon; the others hold one of the four colour logos.
     const agentTiles = tiles.filter((tile) => !tile.querySelector(".lp-mark"));
-    expect(agentTiles).toHaveLength(33);
+    expect(agentTiles).toHaveLength(31);
     for (const tile of agentTiles) {
       expect(tile.getAttribute("aria-hidden"), tile.outerHTML).toBe("true");
       expect(tile.textContent, "no letter stands for the agent any more").toBe("");
@@ -465,7 +438,6 @@ describe("landing page", () => {
     const nav = header.querySelector('nav[aria-label="Sections"]')!;
     expect([...nav.children].map((item) => `${item.tagName.toLowerCase()}:${item.querySelector("button")?.textContent ?? item.textContent}`)).toEqual([
       "div:Product",
-      "a:Private mode",
       "a:Privacy",
       "a:Docs",
     ]);
@@ -511,7 +483,7 @@ describe("landing page", () => {
     expect(opener.textContent).toBe("Menu");
     const sheet = header.querySelector("#site-menu")!;
     expect([...sheet.querySelectorAll("a")].map((link) => link.textContent)).toEqual([
-      "Sessions", "Compare", "Delegate", "Review", "Output", "Canvas", "Control", "All features", "Private mode", "Privacy", "Docs",
+      "Sessions", "Compare", "Delegate", "Review", "Output", "Canvas", "Control", "All features", "Privacy", "Docs",
       "Discord, opens in a new tab", "X, opens in a new tab", "GitHub, opens in a new tab",
     ]);
     // A browser without popovers hides the button with the menu it cannot open.
@@ -521,10 +493,9 @@ describe("landing page", () => {
     expect(script).toMatch(/function boot\(\) \{\s+wireMenus\(\);/);
   });
 
-  it("sends the footer's Privacy to its docs page, and links the credits terms", () => {
+  it("sends the footer's Privacy to its docs page", () => {
     const footerPrivacy = [...document.querySelectorAll("footer a")].find((link) => link.textContent === "Privacy");
     expect(footerPrivacy?.getAttribute("href")).toBe(LINKS.privacyGuide);
-    expect(document.querySelector(`footer a[href="${LINKS.credits}"]`)).not.toBeNull();
   });
 
   it("says the build is signed and notarized, and nowhere that it is not", () => {
@@ -794,9 +765,9 @@ describe("search engines", () => {
       if (entry.lastModified) expect(new Date(entry.lastModified).getTime(), entry.url).toBeLessThanOrEqual(Date.now());
     }
     const document = new DOMParser().parseFromString(renderToStaticMarkup(<Home />), "text/html");
-    // Only the mark in the first screen loads at once: an eager image is one the browser preloads.
+    // An eager image is one the browser preloads, and the page needs none.
     const eager = [...document.querySelectorAll("img")].filter((image) => image.getAttribute("loading") !== "lazy");
-    expect(eager.map((image) => image.getAttribute("src"))).toEqual(["/near-ai-tile-white.svg"]);
+    expect(eager.map((image) => image.getAttribute("src"))).toEqual([]);
     const { headers } = JSON.parse(readFileSync(join(ROOT, "site", "vercel.json"), "utf8"));
     const cacheOf = (source: string) =>
       headers.find((rule: { source: string }) => rule.source === source)?.headers.find((header: { key: string }) => header.key === "Cache-Control")?.value;
@@ -819,7 +790,6 @@ describe("docs pages", () => {
     "/docs/output": OutputDocs,
     "/docs/terminal": TerminalDocs,
     "/docs/privacy": PrivacyDocs,
-    "/docs/credits": CreditsDocs,
     "/docs/troubleshooting": TroubleshootingDocs,
   };
   const parse = (href: string) =>

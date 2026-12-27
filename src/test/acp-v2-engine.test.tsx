@@ -214,7 +214,6 @@ describe("ACP v2 engine flows", () => {
     ["The agent returned an invalid message ID. Check the conversation before retrying.", unconfirmed],
     ["The session has ended.", "The session has ended."],
     ['ACP_AUTH_REQUIRED:[{"id":"login","env":{"DETAIL":"private"}}]', "Sign in to send the rejected message again."],
-    ['PRIVATE_CREDITS:{"reason":"empty"}', "Your credits ran out. Top up to continue."],
   ] as const;
 
   it.each(rejectionCases)("keeps agent details out of a rejection notice during foreground work (case %#)", async (error, notice) => {

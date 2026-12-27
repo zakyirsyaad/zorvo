@@ -3,9 +3,8 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 use crate::installer::{plan::InstalledTools, runtimes::MIN_USER_NODE_MAJOR};
-use crate::private_mode::device::{SecretStore, NEARAI_KEY, OWN_KEY};
-use crate::private_mode::testing::Harness;
 use crate::registry::{resolve::SystemTools, Catalog, BUNDLED_HISTORY};
+use crate::store::{PersistedState, SessionRecord};
 
 #[test]
 fn update_events_carry_the_raw_update() {
@@ -385,6 +384,37 @@ fn a_session_is_forked_in_a_remembered_workspace() {
     );
 }
 
+#[test]
+fn a_fork_of_an_old_private_session_is_refused() {
+    let scratch = Scratch::new("fork-private");
+    let store = scratch.store();
+    store
+        .save_state(&PersistedState {
+            sessions: vec![SessionRecord {
+                id: "source".to_string(),
+                was_private: true,
+                ..SessionRecord::default()
+            }],
+            ..PersistedState::default()
+        })
+        .expect("save state");
+    store
+        .remember_workspace(&scratch.folder())
+        .expect("remember");
+
+    let refused = fork_in_workspace(
+        &quiet_manager(),
+        &store,
+        &AgentTools::disabled(),
+        "source",
+        "fork",
+        &scratch.folder(),
+        false,
+    );
+
+    assert_eq!(refused.err().as_deref(), Some("private_session"));
+}
+
 /// A ready registry agent run through Zorvo's Node, whose `bin` goes first on `PATH`.
 fn agent_on_zorvos_node() -> AgentProfile {
     let mut profile = AgentProfile::new(
@@ -575,8 +605,6 @@ fn plain_launch(env: &[(&str, &str)]) -> AcpLaunch {
             .iter()
             .map(|(key, value)| (key.to_string(), value.to_string()))
             .collect(),
-        private: false,
-        mcp_servers: Vec::new(),
         workflows: None,
         protocol: AcpVersion::V1,
         protocol_cache_key: None,
@@ -643,285 +671,6 @@ fn workflows_leave_other_agents_alone() {
     for is_on in [true, false] {
         assert_eq!(with_workflows(base.clone(), "codex-acp", is_on), base);
     }
-}
-
-/// The existing tests start a Zorvo-credit private session; own-key launches are tested explicitly.
-fn session_launch(
-    session_id: &str,
-    base: impl FnOnce() -> Result<AcpLaunch, String>,
-    private: &crate::private_mode::service::PrivateMode,
-    profile_id: &str,
-    private_model_id: Option<&str>,
-) -> Result<AcpLaunch, String> {
-    super::session_launch(
-        session_id,
-        base,
-        private,
-        profile_id,
-        private_model_id,
-        false,
-        None,
-    )
-}
-
-fn harness_with_key() -> Harness {
-    let harness = Harness::new();
-    harness
-        .store
-        .set(NEARAI_KEY, "sk-zorvo")
-        .expect("seed the key");
-    harness
-}
-
-#[test]
-fn a_plain_session_launch_is_the_plain_launch_and_never_touches_private_mode() {
-    let harness = Harness::new();
-    let base = plain_launch(&[("PATH", "/usr/bin")]);
-
-    let launch = session_launch("s1", || Ok(base.clone()), &harness.mode, "qwen-code", None)
-        .expect("launches");
-
-    assert_eq!(launch, base);
-    assert!(!launch.private);
-    assert!(launch.env.iter().all(|(key, _)| key != "OPENAI_API_KEY"));
-    assert!(harness.api.calls().is_empty());
-}
-
-#[test]
-fn a_plain_session_of_any_agent_is_untouched_by_a_stored_key() {
-    let harness = harness_with_key();
-    for id in ["qwen-code", "claude-acp", "codex-acp"] {
-        let base = plain_launch(&[("OPENAI_API_KEY", "user")]);
-
-        let launch =
-            session_launch("s1", || Ok(base.clone()), &harness.mode, id, None).expect("launches");
-
-        assert_eq!(launch, base, "{id}");
-    }
-}
-
-#[test]
-fn a_plain_session_launch_error_is_passed_on() {
-    let harness = Harness::new();
-
-    let err = session_launch(
-        "s1",
-        || Err("Qwen Code is not installed".to_string()),
-        &harness.mode,
-        "qwen-code",
-        None,
-    )
-    .unwrap_err();
-
-    assert_eq!(err, "Qwen Code is not installed");
-}
-
-#[test]
-fn a_private_session_runs_on_a_proxy_token_and_the_loopback_endpoint() {
-    let harness = harness_with_key();
-    let base = plain_launch(&[("OPENAI_API_KEY", "user"), ("OPENAI_BASE_URL", "http://x")]);
-
-    let launch = session_launch(
-        "s1",
-        || Ok(base.clone()),
-        &harness.mode,
-        "qwen-code",
-        Some("Qwen/Qwen3.8-27B"),
-    )
-    .expect("launches");
-
-    assert!(launch.private);
-    let env = |name: &str| {
-        launch
-            .env
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.as_str())
-    };
-    let token = env("OPENAI_API_KEY").expect("proxy token");
-    let base_url = env("OPENAI_BASE_URL").expect("proxy base URL");
-    assert_eq!(token.len(), 64, "{token}");
-    assert!(
-        token.bytes().all(|byte| byte.is_ascii_hexdigit()),
-        "{token}"
-    );
-    assert_ne!(token, "sk-zorvo");
-    assert!(base_url.starts_with("http://127.0.0.1:"), "{base_url}");
-    assert!(base_url.ends_with("/v1"), "{base_url}");
-    assert_eq!(env("OPENAI_MODEL"), Some("Qwen/Qwen3.8-27B"));
-    assert!(launch.args.iter().all(|arg| !arg.contains("sk-zorvo")));
-    assert_eq!(
-        &launch.args[2..],
-        [
-            "--telemetry-log-prompts=false",
-            "--auth-type",
-            "openai",
-            "--openai-base-url",
-            base_url,
-            "--model",
-            "Qwen/Qwen3.8-27B",
-        ]
-    );
-}
-
-#[test]
-fn a_private_session_with_the_users_own_key_skips_the_worker() {
-    let harness = Harness::new();
-    harness
-        .store
-        .set(OWN_KEY, "own-key-3f9a")
-        .expect("seed the own key");
-    harness.mode.models().expect("cache the catalog");
-    let calls_before = harness.api.calls().len();
-
-    let launch = super::session_launch(
-        "s1",
-        || Ok(plain_launch(&[])),
-        &harness.mode,
-        "qwen-code",
-        Some("Qwen/Qwen3.8-27B"),
-        true,
-        None,
-    )
-    .expect("launches");
-
-    assert!(launch.private);
-    assert_eq!(harness.api.calls().len(), calls_before);
-    assert_eq!(
-        harness.mode.launch_key("s1", true).as_deref(),
-        Ok("own-key-3f9a")
-    );
-    assert!(launch.args.iter().all(|arg| !arg.contains("own-key")));
-}
-
-#[test]
-fn a_private_session_without_a_key_asks_for_credits() {
-    let harness = Harness::new();
-
-    let err = session_launch(
-        "s1",
-        || Ok(plain_launch(&[])),
-        &harness.mode,
-        "qwen-code",
-        Some("Qwen/Qwen3.8-27B"),
-    )
-    .unwrap_err();
-
-    assert_eq!(err, "PRIVATE_CREDITS:{\"reason\":\"empty\"}");
-    assert!(err.starts_with(PRIVATE_CREDITS_PREFIX));
-}
-
-#[test]
-fn an_own_key_session_whose_key_was_removed_asks_for_the_key_not_credits() {
-    let harness = Harness::new();
-    harness.mode.models().expect("cache the catalog");
-
-    let err = super::session_launch(
-        "s1",
-        || Ok(plain_launch(&[])),
-        &harness.mode,
-        "qwen-code",
-        Some("Qwen/Qwen3.8-27B"),
-        true,
-        None,
-    )
-    .unwrap_err();
-
-    assert_eq!(err, "PRIVATE_CREDITS:{\"reason\":\"key\"}");
-}
-
-#[test]
-fn a_private_session_never_falls_back_to_a_plain_launch() {
-    let harness = harness_with_key();
-    harness.api.models.always(Err(PrivateError::Unreachable));
-
-    let err = session_launch(
-        "s1",
-        || Ok(plain_launch(&[])),
-        &harness.mode,
-        "qwen-code",
-        Some("Qwen/Qwen3.8-27B"),
-    )
-    .unwrap_err();
-
-    assert_eq!(err, "unreachable");
-}
-
-#[test]
-fn a_private_model_the_list_does_not_offer_is_refused() {
-    let harness = harness_with_key();
-
-    let err = session_launch(
-        "s1",
-        || Ok(plain_launch(&[])),
-        &harness.mode,
-        "qwen-code",
-        Some("Other/Model-1"),
-    )
-    .unwrap_err();
-
-    assert_eq!(err, "unknown_model");
-}
-
-#[test]
-fn a_private_session_of_another_agent_is_refused_before_the_key_is_read() {
-    let harness = harness_with_key();
-    for id in ["claude-acp", "codex-acp"] {
-        let err = session_launch(
-            "s1",
-            || Ok(plain_launch(&[])),
-            &harness.mode,
-            id,
-            Some("Qwen/Qwen3.8-27B"),
-        )
-        .unwrap_err();
-
-        assert_eq!(err, "not_qwen", "{id}");
-    }
-    assert!(harness.api.calls().is_empty());
-}
-
-#[test]
-fn a_private_session_in_an_agent_that_cannot_start_reports_that_first() {
-    let harness = harness_with_key();
-
-    let err = session_launch(
-        "s1",
-        || Err("Qwen Code is not installed".to_string()),
-        &harness.mode,
-        "qwen-code",
-        Some("Qwen/Qwen3.8-27B"),
-    )
-    .unwrap_err();
-
-    assert_eq!(err, "Qwen Code is not installed");
-    assert!(harness.api.calls().is_empty());
-}
-
-#[test]
-fn a_private_session_is_checked_against_the_workspaces_like_any_other() {
-    let scratch = Scratch::new("private-workspace");
-    let harness = harness_with_key();
-
-    for model in [None, Some("Qwen/Qwen3.8-27B")] {
-        let err = launch_for_session(
-            &scratch.store(),
-            &harness.mode,
-            "s1",
-            &scratch.folder(),
-            "qwen-code",
-            model,
-            false,
-            None,
-        )
-        .unwrap_err();
-
-        assert!(
-            err.contains("is not one of your workspaces"),
-            "{model:?}: {err}"
-        );
-    }
-    assert!(harness.api.calls().is_empty());
 }
 
 #[test]

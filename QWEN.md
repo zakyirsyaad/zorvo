@@ -16,18 +16,14 @@ elicitations and permission prompts instead of reimplementing them.
 
 - **Frontend:** React 19, TypeScript (strict), Tailwind 4, Vite 8, in `src/`.
 - **Backend:** Rust, Tauri 2, in `src-tauri/` (crate `zorvo`, lib `zorvo_lib`).
-- **Credits server:** Cloudflare Workers ledger (`zorvo-credits-server`) in
-  `server/`, backing opt-in Private mode.
 - **Package manager:** pnpm 12; Node version comes from `.nvmrc` (26), which CI
   and the release workflow also read. Node 22+ is the documented runtime floor.
 - **Platform:** macOS only (Apple Silicon and Intel); Windows/Linux are roadmap.
 - **License:** Apache 2.0. The license does not cover the Zorvo name or logo.
 
-For regular ACP agents Zorvo never asks for or stores API keys — agents sign in
+Zorvo never asks for or stores API keys. Agents sign in
 with their own tools, GitHub data comes from the user's own `gh`, and there is
-no telemetry. The one documented exception is opt-in **Private mode**, which
-stores NEAR AI / device credentials in macOS Keychain only (never exposed to the
-webview or the agent process).
+no telemetry.
 
 ## Repository layout
 
@@ -37,7 +33,7 @@ src/                    React frontend
   components/           UI by feature: activity, agents, artifacts, browser,
                         changes, chat, compare, composer, computer-use, context,
                         delegation, files, inspector, onboarding, overview,
-                        private, settings, sidebar, tasks, terminal, topbar,
+                        settings, sidebar, tasks, terminal, topbar,
                         ui (primitives), workspace
   hooks/                focused hooks, one concern each
     session-engine/     useAcpEngine.ts — the ACP session engine
@@ -58,8 +54,6 @@ src-tauri/              Rust backend
   src/browser_commands.rs, browser_upload.rs
   src/computer_use/     looking-only macOS app inspection via pinned cua-driver
   src/installer/        agent/runtime installs, npm bin resolution, pinned hashes
-  src/private_mode/     opt-in Private mode: Keychain, loopback NEAR AI proxy,
-                        Worker client, attestation verification, spend caps
   src/registry/         ACP registry, version history, catalog view, cli_launch,
                         icons
   src/spawn/            `disclaim-exec` trampoline for spawning child processes
@@ -69,13 +63,12 @@ src-tauri/              Rust backend
   src/workspace_terminal.rs, pty_session.rs, background_processes.rs
   src/files.rs, file_preview.rs, media.rs, pasted_images.rs, instruction_files.rs
   resources/            bundled registry history/icons, runtimes.json,
-                        cua-driver.json, zorvo-private-mcp.mjs
+                        cua-driver.json
   tests/it/             integration tests (one binary)
   tests/                standalone test binaries (installer_state_test,
-                        spawn_test, private_proxy_test, canvas_render,
+                        spawn_test, canvas_render,
                         motion_render) & fixtures/ (fake_acp_agent.mjs,
                         fake_cua_driver.mjs)
-server/                 Cloudflare Workers credits ledger (zorvo-credits-server)
 site/                   Next.js marketing site, static export to site/out
 scripts/                registry/runtimes/cua-driver updates, release signing, checks
 docs/                   development guide, browser dev guide, design system,
@@ -116,14 +109,6 @@ cargo test --test it acp_manager_test::               # one integration test fil
 cargo test --test it acp_manager_test::some_name      # one test
 ZORVO_RENDER_TEST=1 cargo test --test canvas_render   # live WebKit render test
 ZORVO_RENDER_TEST=1 cargo test --test motion_render   # live motion render test
-```
-
-Credits server & standalone Node tests (from the root):
-
-```bash
-pnpm --filter zorvo-credits-server typecheck
-pnpm --filter zorvo-credits-server test
-node --test src-tauri/resources/zorvo-private-mcp.test.mjs
 ```
 
 Site (from the root):
@@ -252,16 +237,11 @@ per-session, per-app grants and app tiers (`Never`/`ViewOnly`/`ClickOnly`/`Full`
 Acting (click/type) is not built. A floating `computer-use-pill` window
 (`index.html?pill=1`) stays visible during active reads.
 
-**Private mode.** `src-tauri/src/private_mode/` and `server/` implement opt-in
-private sessions on Qwen Code backed by NEAR AI. Credentials stay in macOS
-Keychain (`xyz.zorvo.desktop.private`, suffixed with data-dir hash in debug
-builds) and are injected by a loopback proxy (`127.0.0.1:0`) forwarding only
-`/v1/chat/completions` and `/v1/models` to `cloud-api.near.ai`, so the key never
-enters the agent process. Supports ECDSA signature/attestation verification
-(`verify.rs`), 100/200/500-credit session caps, local secret scanning
-(`useSecretGuard`), a bundled private MCP server (`resources/zorvo-private-mcp.mjs`:
-credit balance, models, and a top-up request the user must approve),
-and blocks plain reopen/import of private ACP sessions (`acp/private_sessions.rs`).
+**Old private sessions.** Private mode is gone. A session it saved loads with
+`wasPrivate` and can only be read, renamed, archived or deleted.
+`acp/private_sessions.rs` reads the recorded ACP session ids from
+`<data dir>/private/state.json` (never writes it), refuses to reopen or import
+one (`private_session`) and leaves them out of `acp_list_sessions`.
 
 **Spawning processes.** Every process Zorvo starts must go through
 `src-tauri/src/spawn/` (`spawn::command` or `spawn::pty_command`), which runs
@@ -336,9 +316,6 @@ sign-in checks without refetching the registry.
   (`acp/agent_tasks.rs`, `useAgentTasks`).
 - Exact context token breakdowns come from `qwen/status/session/context_usage`
   (`acp/context_usage.rs`, `useContextBreakdown`).
-- Opt-in Private mode runs on Qwen Code with `--telemetry-log-prompts=false
-  --auth-type openai --openai-base-url <loopback> --model <id>` and strips
-  `OPENAI_*` from the launch env.
 - Because Qwen Code loads MCP tool schemas on demand, `MCP_PATH_CONTEXT`
   reminds it to look up `show_visual` and `show_artifact` with its own tool
   discovery.
@@ -361,8 +338,7 @@ sign-in checks without refetching the registry.
 - **Changelog:** add a line under `Unreleased` in `CHANGELOG.md` when users would
   notice the change.
 - **Privacy & secrets.** Never add code that asks for, stores, logs or transmits
-  regular agent API keys or tokens, and keep Private mode credentials strictly
-  in macOS Keychain + loopback proxy (never in webview state or logs). The main
+  agent API keys or tokens. The main
   webview CSP allows only the local IPC bridge and local `zorvo-media://` video
   tokens — no external network requests.
 - **Design system v2 rules (enforced by tests):**
@@ -398,14 +374,14 @@ sign-in checks without refetching the registry.
   `src/test/setup.ts` fakes Tauri `invoke`, including an in-memory store seeded
   via `window.__FAKE_TAURI_STORE__` and canned ACP responses. Agent profile
   fixtures are in `src/test/fixtures/agents.ts`. Vitest is configured with a
-  60 s timeout and excludes `.claude/**`, `.qwen/**`, `server/**`,
+  60 s timeout and excludes `.claude/**`, `.qwen/**`,
   `src-tauri/**` and `experiments/**` (ESLint ignores `.claude`, `.qwen`,
-  `server`, `dist`, `src-tauri`, `site/.next`, `site/out`).
+  `dist`, `src-tauri`, `site/.next`, `site/out`).
 - **Rust:** `#[cfg(test)]` modules plus `src-tauri/tests/it/`, one binary. A new
   integration test file needs a `mod` line in `tests/it/main.rs`; a test checks
   that. Tests needing process-wide state or live rendering get their own file
   under `src-tauri/tests/`: `installer_state_test.rs`, `spawn_test.rs`,
-  `private_proxy_test.rs`, plus `harness = false` render tests
+  plus `harness = false` render tests
   `canvas_render.rs` and `motion_render.rs` (gated on `ZORVO_RENDER_TEST=1`).
 - **Fake fixtures:** Rust ACP tests spawn
   `src-tauri/tests/fixtures/fake_acp_agent.mjs` with Node, so Node must be on
@@ -416,12 +392,10 @@ sign-in checks without refetching the registry.
   `FAKE_ACP_CONTEXT_USAGE`, `FAKE_ACP_TASKS`, `FAKE_ACP_QUESTION_LOG`,
   `FAKE_ACP_ELICIT_LOG`, `FAKE_ACP_MCP_CALL` / `FAKE_ACP_MCP_LOG`,
   `FAKE_ACP_TOOLS_COMMAND`, `FAKE_ACP_ENV_LOG`, `FAKE_ACP_PARAMS_LOG`,
-  `FAKE_ACP_PRIVATE_ERROR`, `FAKE_ACP_PROMPT_ERROR_DETAILS`, and
+  `FAKE_ACP_PROMPT_ERROR_DETAILS`, and
   `FAKE_ACP_CHILD_PID_FILE`. Computer-use tests use `fake_cua_driver.mjs`.
-- **Standalone Node & Workers suites:** `server/` runs its own Vitest Workers
-  suite (`pnpm --filter zorvo-credits-server test`); bundled Node scripts run
-  with `node --test` (`src-tauri/resources/zorvo-private-mcp.test.mjs`,
-  `experiments/browser-wk/*.test.mjs`).
+- **Standalone Node tests:** `node --test` runs
+  `experiments/browser-wk/*.test.mjs`.
 - **Contract test:** `src/test/tauri-contract.test.ts` reads both sides' source
   and checks every `invoke('name', { keys })` against `generate_handler!` and
   every event against its emit/listen sites. When it fails after you add a
@@ -439,9 +413,6 @@ sign-in checks without refetching the registry.
 - **CI** (`.github/workflows/ci.yml`):
   - `frontend`: `pnpm lint`, `node --test` on `experiments/browser-wk/*.test.mjs`,
     `pnpm test`, `pnpm build`.
-  - `server`: `pnpm --filter zorvo-credits-server typecheck`,
-    `pnpm --filter zorvo-credits-server test`,
-    `node --test src-tauri/resources/zorvo-private-mcp.test.mjs`.
   - `site`: `pnpm --filter zorvo-site build` with a localhost `SITE_URL`.
 - **Rust CI** (`rust.yml`) runs `cargo fmt --check`, `clippy --all-targets -- -D warnings`
   and `cargo test` on a macOS runner, on every push to `main` and on pull

@@ -1,3 +1,0 @@
-# Local secrets for `wrangler dev` (see README.md) and local Worker state.
-.dev.vars
-.wrangler/

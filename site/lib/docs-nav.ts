@@ -109,14 +109,7 @@ export const DOCS_NAV: DocsGroup[] = [
         label: "Privacy and your data",
         summary: "Which hosts Zorvo contacts, what it never stores, and where your sessions live on disk.",
         title: "Privacy and your data · Zorvo docs",
-        description: "Zorvo sends no telemetry and never stores your API keys. Which hosts it contacts and when, what private mode adds, and where your sessions live on your Mac.",
-      },
-      {
-        href: "/docs/credits",
-        label: "Credits terms",
-        summary: "Who sells private mode credits, what they cost, and what happens to your payment and your balance.",
-        title: "Private mode credits: terms · Zorvo docs",
-        description: "Who sells Zorvo's private mode credits, what a credit costs, how you pay, what happens to a failed or late payment, and what happens to your balance.",
+        description: "Zorvo sends no telemetry and never stores your API keys. Which hosts it contacts, what an agent's page can load, and where your sessions live on your Mac.",
       },
       {
         href: "/docs/troubleshooting",

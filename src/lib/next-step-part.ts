@@ -16,9 +16,8 @@ export function withNextStep(messages: readonly ChatMessage[], step: NextStep, _
 }
 
 /**
- * Undoes what a refused message recorded: the agent never took `refused` (a sign-in or a private
- * credit refusal arrives after the prompt was written), so a box answer recorded at or after it is
- * cleared, and an answer-only step goes away with it.
+ * Undoes what a refused message recorded: the agent never took `refused` (a sign-in
+ * refusal arrives after the prompt was written), so a box answer recorded at or after it is cleared, and an answer-only step goes away with it.
  */
 export function withAnswerUndone(messages: readonly ChatMessage[], refused: ChatMessage): ChatMessage[] {
   return messages.map((message) => {

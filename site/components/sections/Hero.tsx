@@ -7,17 +7,6 @@ export function Hero() {
   return (
     <section className="p-[88px_0_112px]" id="top" data-hero="" aria-labelledby="hero-title">
       <div className="lp-wrap flex flex-col items-center gap-7 text-center">
-        <a className="focus-ring inline-flex items-center gap-2.5 min-h-11 text-[14px] leading-5 text-fg-secondary" data-hero-fade="" href="#private">
-          <span className="inline-flex items-center h-5.5 py-0 px-2 rounded-md bg-fg text-on-primary text-[12px] font-semibold">
-            New
-          </span>
-          <img className="block w-8 h-8" src="/near-ai-tile-white.svg" alt="NEAR AI" width="32" height="32" />
-          Optional private mode on NEAR AI Cloud
-          <svg className="lp-ico w-3.5 h-3.5 text-fg-subtle" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 12h14" />
-            <path d="M13 6l6 6-6 6" />
-          </svg>
-        </a>
         <h1 className="text-[clamp(34px,9.4vw,76px)] leading-[clamp(35px,9.65vw,78px)] font-medium tracking-[-0.04em] text-fg" id="hero-title">
           <span className="lp-ln">
             <span>Every coding agent.</span>

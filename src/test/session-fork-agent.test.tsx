@@ -23,7 +23,9 @@ const MESSAGES = [
   { id: "m-2", role: "agent", content: "stuck", timestamp: 2, isComplete: true },
 ] as unknown as ChatMessage[];
 
-function renderFork(overrides: { agents?: AgentProfile[] } = {}) {
+function renderFork(overrides: { agents?: AgentProfile[]; source?: Session; canFork?: boolean } = {}) {
+  const source = overrides.source ?? SOURCE;
+  const fork = vi.fn(() => Promise.resolve(true));
   const startSession = vi.fn();
   const onNotice = vi.fn();
   const recordSession = vi.fn((spec: SessionSpec) => newSessionRecord(spec));
@@ -33,16 +35,16 @@ function renderFork(overrides: { agents?: AgentProfile[] } = {}) {
   const claude = agents.find((agent) => agent.id === "claude-acp") as AgentProfile;
   const { result } = renderHook(() =>
     useSessionFork({
-      source: SOURCE,
+      source,
       agents,
       transcripts: { [SOURCE.id]: MESSAGES },
-      acp: { canFork: () => false, fork: vi.fn(() => Promise.resolve(true)) },
+      acp: { canFork: () => overrides.canFork === true, fork },
       recordSession,
       startSession,
       onNotice,
     }),
   );
-  return { result, startSession, onNotice, claude };
+  return { result, startSession, recordSession, fork, onNotice, claude };
 }
 
 const firstOf = (startSession: ReturnType<typeof vi.fn>) => startSession.mock.calls[0][1] as FirstMessage;
@@ -164,5 +166,48 @@ describe("forking to another agent", () => {
     });
 
     expect(firstOf(startSession).marks?.continuedFrom).toEqual({ sessionId: "s-1", agentId: "qwen-code", toAgentId: "claude-acp" });
+  });
+});
+
+describe("the agent's own fork", () => {
+  it("forks the live session natively from its latest message", async () => {
+    const { result, startSession, fork } = renderFork({ source: { ...SOURCE, status: "running" }, canFork: true });
+
+    await act(async () => {
+      expect(await result.current("m-2")).toBe(true);
+    });
+
+    expect(fork).toHaveBeenCalledTimes(1);
+    expect(startSession).not.toHaveBeenCalled();
+  });
+
+  it("is not used to continue with another agent", async () => {
+    const { result, startSession, fork, claude } = renderFork({ source: { ...SOURCE, status: "running" }, canFork: true });
+
+    await act(async () => {
+      await result.current("m-2", { agent: claude });
+    });
+
+    expect(fork).not.toHaveBeenCalled();
+    expect(startSession).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an old private session", () => {
+  it.each([[false], [true]])("forks nowhere, to its own agent or another (native fork: %s)", async (canFork) => {
+    const { result, startSession, recordSession, fork, onNotice, claude } = renderFork({
+      source: { ...SOURCE, status: canFork ? "running" : "terminated", wasPrivate: true },
+      canFork,
+    });
+
+    await act(async () => {
+      expect(await result.current("m-2")).toBe(false);
+      expect(await result.current("m-2", { agent: claude })).toBe(false);
+    });
+
+    expect(startSession).not.toHaveBeenCalled();
+    expect(recordSession).not.toHaveBeenCalled();
+    expect(fork).not.toHaveBeenCalled();
+    expect(onNotice).toHaveBeenCalledWith("Private mode was removed, so this session can only be read.");
   });
 });

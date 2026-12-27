@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 export const PREWARM_DEBOUNCE_MS = 500;
 
 export interface DraftPrewarmInput {
-  /** True only for a single-agent, non-private, ready new-session draft. */
+  /** True only for a single-agent, ready new-session draft. */
   enabled: boolean;
   profileId?: string;
   cwd?: string;

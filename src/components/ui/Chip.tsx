@@ -5,8 +5,6 @@ export interface ChipProps {
   variant?: "plain" | "outline";
   /** `bar`: the 28px chip the top bar's contextual actions (Plan, background tasks, diff) use; the default is 24px. */
   size?: "sm" | "bar";
-  /** 12px text on a 24px chip, for the verification badge; the size sets it otherwise. */
-  textSize?: "ui-sm";
   icon?: ReactNode;
   /** Makes the chip a button. */
   onClick?: () => void;
@@ -37,7 +35,6 @@ const ACTION =
 export function Chip({
   variant = "outline",
   size = "sm",
-  textSize,
   icon,
   onClick,
   label,
@@ -57,8 +54,7 @@ export function Chip({
       {children}
     </>
   );
-  const text = textSize === "ui-sm" ? "text-ui-sm" : TEXT_SIZES[size];
-  const classes = [BASE, HEIGHTS[size], text, VARIANTS[variant][size], onClick && ACTION, className]
+  const classes = [BASE, HEIGHTS[size], TEXT_SIZES[size], VARIANTS[variant][size], onClick && ACTION, className]
     .filter(Boolean)
     .join(" ");
   if (!onClick) {

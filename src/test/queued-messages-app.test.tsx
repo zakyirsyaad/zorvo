@@ -3,7 +3,6 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, act, fireEvent, within, waitFor, configure } from "@testing-library/react";
 import { fakeTauriInvoke, type FakeTauriStore } from "./setup";
 import { openInspectorTab } from "./inspector-helpers";
-import type { FakePrivate } from "./fixtures/private-backend";
 
 type Listener = (event: { payload: unknown }) => void;
 const listeners = new Map<string, Listener>();
@@ -36,12 +35,8 @@ vi.setConfig({ testTimeout: 60_000 });
 type TauriInternals = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
 type InvokeCall = [string, Record<string, unknown> | undefined, ...unknown[]];
 
-const AWS = ["AKIA", "IOSFODNN7EXAMPL", "E"].join("");
-const MODEL_ID = "Qwen/Qwen3.8-27B";
-
 const tauriInternals = () => (window as unknown as { __TAURI_INTERNALS__: TauriInternals }).__TAURI_INTERNALS__;
 const fakeStore = () => (window as unknown as { __FAKE_TAURI_STORE__: FakeTauriStore }).__FAKE_TAURI_STORE__;
-const fakePrivate = () => (window as unknown as { __FAKE_PRIVATE__: FakePrivate }).__FAKE_PRIVATE__;
 const callsTo = (spy: { mock: { calls: unknown[][] } }, cmd: string) =>
   (spy.mock.calls as unknown as InvokeCall[]).filter(([name]) => name === cmd).map(([, args]) => args ?? {});
 const prompt = () => screen.getByRole("textbox", { name: "Prompt" }) as HTMLTextAreaElement;
@@ -72,15 +67,10 @@ async function send(text: string) {
 }
 
 /** Starts a session the way the user does, then leaves its first turn running. */
-async function startRunning(spy: { mock: { calls: unknown[][] } }, isPrivate = false) {
+async function startRunning(spy: { mock: { calls: unknown[][] } }) {
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "New session" }));
   });
-  if (isPrivate) {
-    await act(async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "Private · TEE" }));
-    });
-  }
   await send("get started");
   await waitFor(() => expect(callsTo(spy, "acp_prompt")).toHaveLength(1));
   const sessionId = String(callsTo(spy, "acp_start_session")[0].sessionId);
@@ -149,32 +139,6 @@ describe("sending while an agent works", () => {
     });
     expect(prompt().value).toBe("typo hree");
     expect(screen.queryByRole("list", { name: "Queued messages" })).toBeNull();
-  });
-
-  it("a private session's secret check runs when the message is queued, and not again when it is sent", async () => {
-    fakePrivate().status = {
-      ...fakePrivate().status,
-      device: "ready",
-      keyReady: true,
-      balance: { credits: 1240, usedCredits: 0, keyReady: true, updatedAt: "2026-11-07T10:00:00Z" },
-      recoverySaved: true,
-      recoveryPrompted: true,
-    };
-    fakePrivate().models = [{ id: MODEL_ID, inputPerM: 0.04, outputPerM: 1.35 }];
-    const spy = await renderApp();
-    const id = await startRunning(spy, true);
-
-    await send(`my key is ${AWS}`);
-    const dialog = await screen.findByRole("dialog", { name: "This message may hold a secret" });
-    expect(screen.queryByRole("list", { name: "Queued messages" })).toBeNull();
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Send anyway" }));
-    });
-    await screen.findByRole("list", { name: "Queued messages" });
-
-    await turnEnd(id);
-    await waitFor(() => expect(callsTo(spy, "acp_prompt")).toHaveLength(2));
-    expect(screen.queryByRole("dialog", { name: "This message may hold a secret" })).toBeNull();
   });
 
   it("a rewind drops the queue and leaves only the rewound message in the composer, with one notice", async () => {

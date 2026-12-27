@@ -18,7 +18,6 @@ import type { ComposerHandle } from './ComposerDock';
 import { ContextPanel } from './context/ContextPanel';
 import { FilesPanel } from './FilesPanel';
 import { Inspector } from './inspector/Inspector';
-import type { PrivateInspector as PrivateInspectorType } from './private/PrivateInspector';
 import { TasksPanel } from './tasks/TasksPanel';
 import { Button } from './ui/Button';
 import { ErrorBoundary } from './ui/ErrorBoundary';
@@ -27,7 +26,6 @@ import type { TerminalDrawer as TerminalDrawerType } from './terminal/TerminalDr
 const ArtifactsPanel = lazyComponent(() => import('./artifacts/ArtifactsPanel').then((m) => m.ArtifactsPanel));
 const BrowserPanel = lazyComponent(() => import('./browser/BrowserPanel').then((m) => m.BrowserPanel));
 const ChangesPanel = lazyComponent(() => import('./changes/ChangesPanel').then((m) => m.ChangesPanel));
-const PrivateInspector = lazyComponent(() => import('./private/PrivateInspector').then((m) => m.PrivateInspector));
 const TerminalDrawer = lazyComponent(() => import('./terminal/TerminalDrawer').then((m) => m.TerminalDrawer));
 
 export interface AppInspectorPaneProps {
@@ -56,7 +54,6 @@ export interface AppInspectorPaneProps {
   openPullRequest: (url: string) => void;
   githubProblem: ComponentProps<typeof ChangesPanelType>['githubProblem'];
   onOpenGithubSettings: () => void;
-  onOpenPrivateSettings: () => void;
   diffStats: ComponentProps<typeof ChangesPanelType>['diffStats'];
   review: ReviewWiring;
   taskTabs: ComponentProps<typeof TasksPanel>['tabs'];
@@ -79,8 +76,6 @@ export interface AppInspectorPaneProps {
   onExpandArtifact: () => void;
   canvasInsertText: (text: string) => void;
   canvasInsertBlockedReason: string | undefined;
-  privateCredits: ComponentProps<typeof PrivateInspectorType>['credits'];
-  onOpenUrl: (url: string) => void;
   terminals: ComponentProps<typeof TerminalDrawerType>['terminals'];
   terminalDrawer: Pick<ReturnType<typeof useTerminalDrawer>, 'startingFor' | 'startShell'>;
   onError: (message: string) => void;
@@ -114,7 +109,6 @@ export function AppInspectorPane({
   openPullRequest,
   githubProblem,
   onOpenGithubSettings,
-  onOpenPrivateSettings,
   diffStats,
   review,
   taskTabs,
@@ -137,8 +131,6 @@ export function AppInspectorPane({
   onExpandArtifact,
   canvasInsertText,
   canvasInsertBlockedReason,
-  privateCredits,
-  onOpenUrl,
   terminals,
   terminalDrawer,
   onError,
@@ -304,15 +296,6 @@ export function AppInspectorPane({
             inspector.viewFile(relative);
             inspector.show('files');
           }}
-        />
-      )}
-      {inspectorTab === 'private' && activeSession?.privateMode && (
-        <PrivateInspector
-          session={activeSession}
-          credits={privateCredits}
-          messages={currentMessages}
-          onTopUp={onOpenPrivateSettings}
-          onOpenUrl={onOpenUrl}
         />
       )}
       {inspectorTab === 'browser' && activeSession && (

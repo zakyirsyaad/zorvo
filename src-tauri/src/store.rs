@@ -56,6 +56,7 @@ pub struct PersistedState {
     /// Folders the user opened recently, most significant to the UI first.
     pub recent_folders: Vec<RecentFolder>,
     /// Every session the UI has created, newest last.
+    #[serde(deserialize_with = "sessions_marking_private")]
     pub sessions: Vec<SessionRecord>,
     /// The modes and config options each ACP agent reported last, by profile
     /// id, so the composer can offer them before a session starts. Opaque to
@@ -85,12 +86,6 @@ pub struct Settings {
     pub onboarding_completed: bool,
     /// `system`, `light` or `dark`; anything else follows the system.
     pub appearance: String,
-    /// `credits` or `ownKey`: which key a private session spends.
-    pub payment_source: String,
-    /// Whether a private message is checked for secrets before sending; on unless turned off.
-    pub secret_guard: bool,
-    /// Whether the low-credit notice already fired below the threshold; armed again at 50.
-    pub private_low_balance_notified: bool,
     /// The agent ids the user uses, or `None` when the list was never set.
     pub enabled_agents: Option<Vec<String>>,
     /// Agent ids the user removed, which are never enabled again automatically.
@@ -133,9 +128,6 @@ impl Default for Settings {
             agent_tools: true,
             computer_use: false,
             workflows: false,
-            payment_source: String::new(),
-            secret_guard: true,
-            private_low_balance_notified: false,
         }
     }
 }
@@ -248,20 +240,10 @@ pub struct SessionRecord {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub artifact_comments: Vec<ArtifactCommentRecord>,
-    /// Set for a Zorvo Private session: the NEAR AI model it runs on. The key
-    /// is never saved; the backend makes the launch again from the model.
-    #[serde(
-        deserialize_with = "lenient_private_mode",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub private_mode: Option<PrivateModeRecord>,
-    /// The last usage total the UI saved, so it survives a restart after the
-    /// proxy's in-memory records are gone.
-    #[serde(
-        deserialize_with = "lenient_private_usage",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub private_usage: Option<PrivateUsageRecord>,
+    /// The session ran in Private mode, which Zorvo no longer has. It can only
+    /// be read: continuing it would send its conversation to an ordinary provider.
+    #[serde(deserialize_with = "lenient_bool", skip_serializing_if = "is_false")]
+    pub was_private: bool,
     /// The whole line Zorvo cut the session's name from, shown when the pointer rests on the
     /// name; kept only when the name shortened it.
     #[serde(
@@ -289,46 +271,8 @@ pub struct AgentWorkRecord {
     pub pull_request_urls: Vec<String>,
 }
 
-/// What a saved Zorvo Private session remembers about its privacy mode.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PrivateModeRecord {
-    /// The NEAR AI model id the session runs on.
-    pub model_id: String,
-    /// This session spends the user's own NEAR AI key rather than Zorvo credits.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub own_key: bool,
-    /// The spending limit the user gave this session, in credits. Without it
-    /// a restart would lose the limit and the session's own key with it.
-    #[serde(
-        default,
-        deserialize_with = "lenient_session_cap",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub session_cap: Option<u64>,
-}
-
-/// A saved limit, or none when it is not a whole positive number: the session
-/// stays private either way.
-fn lenient_session_cap<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<u64>, D::Error> {
-    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
-    Ok(value
-        .and_then(|value| value.as_u64())
-        .filter(|cap| *cap > 0))
-}
-
 fn is_false(value: &bool) -> bool {
     !*value
-}
-
-/// What a private session used, as the frontend last saved it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PrivateUsageRecord {
-    pub credits: f64,
-    pub estimated: bool,
 }
 
 /// One comment on an artifact page. The UI checks the anchor's fields and the
@@ -596,14 +540,24 @@ fn lenient_worktree<'de, D: Deserializer<'de>>(
     Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }
 
-/// A saved private-mode record, or none when it is malformed: a session that
-/// lost its record reads as an ordinary one, which is better than losing the
-/// whole state file.
-fn lenient_private_mode<'de, D: Deserializer<'de>>(
+/// The saved sessions, with `wasPrivate` set on each one an older version saved
+/// with a `privateMode` of any shape: a malformed one must not make the session
+/// an ordinary one again.
+fn sessions_marking_private<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<PrivateModeRecord>, D::Error> {
-    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
-    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
+) -> Result<Vec<SessionRecord>, D::Error> {
+    Vec::<serde_json::Value>::deserialize(deserializer)?
+        .into_iter()
+        .map(|mut session| {
+            if session
+                .get("privateMode")
+                .is_some_and(|mode| !mode.is_null())
+            {
+                session["wasPrivate"] = serde_json::Value::Bool(true);
+            }
+            serde_json::from_value(session).map_err(serde::de::Error::custom)
+        })
+        .collect()
 }
 
 /// A saved delegation link, or none when it is malformed, for the same reason
@@ -689,16 +643,6 @@ fn lenient_worker_last_turn<'de, D: Deserializer<'de>>(
                 .map(|reason| cut_chars(reason, MAX_WORKER_REASON_CHARS)),
         })
     }))
-}
-
-/// A saved usage total, or none when it is malformed or negative.
-fn lenient_private_usage<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<PrivateUsageRecord>, D::Error> {
-    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
-    Ok(value
-        .and_then(|value| serde_json::from_value::<PrivateUsageRecord>(value).ok())
-        .filter(|usage| usage.credits.is_finite() && usage.credits >= 0.0))
 }
 
 /// Who opened the session, or none when the value is not a whole link: a bad
@@ -1697,73 +1641,6 @@ mod tests {
     }
 
     #[test]
-    fn a_private_mode_record_round_trips_as_camel_case() {
-        let record: SessionRecord = serde_json::from_value(session_json(serde_json::json!({
-            "privateMode": { "modelId": "Qwen/Qwen3.8-27B" }
-        })))
-        .expect("deserialize");
-
-        assert_eq!(
-            record.private_mode,
-            Some(PrivateModeRecord {
-                model_id: "Qwen/Qwen3.8-27B".to_string(),
-                own_key: false,
-                session_cap: None,
-            })
-        );
-        let value = serde_json::to_value(&record).expect("serialize");
-        assert_eq!(value["privateMode"]["modelId"], "Qwen/Qwen3.8-27B");
-    }
-
-    #[test]
-    fn a_private_mode_record_can_say_the_users_own_key() {
-        let record: SessionRecord = serde_json::from_value(session_json(serde_json::json!({
-            "privateMode": { "modelId": "Qwen/Qwen3.8-27B", "ownKey": true }
-        })))
-        .expect("deserialize");
-
-        assert_eq!(
-            record.private_mode,
-            Some(PrivateModeRecord {
-                model_id: "Qwen/Qwen3.8-27B".to_string(),
-                own_key: true,
-                session_cap: None,
-            })
-        );
-        let value = serde_json::to_value(&record).expect("serialize");
-        assert_eq!(value["privateMode"]["ownKey"], true);
-    }
-
-    #[test]
-    fn a_private_mode_record_keeps_the_session_limit() {
-        let record: SessionRecord = serde_json::from_value(session_json(serde_json::json!({
-            "privateMode": { "modelId": "Qwen/Qwen3.8-27B", "sessionCap": 200 }
-        })))
-        .expect("deserialize");
-
-        assert_eq!(
-            record
-                .private_mode
-                .as_ref()
-                .and_then(|mode| mode.session_cap),
-            Some(200)
-        );
-        let value = serde_json::to_value(&record).expect("serialize");
-        assert_eq!(value["privateMode"]["sessionCap"], 200);
-    }
-
-    #[test]
-    fn a_malformed_session_limit_keeps_the_session_private() {
-        let record: SessionRecord = serde_json::from_value(session_json(serde_json::json!({
-            "privateMode": { "modelId": "Qwen/Qwen3.8-27B", "sessionCap": "lots" }
-        })))
-        .expect("deserialize");
-
-        let mode = record.private_mode.expect("still private");
-        assert_eq!(mode.session_cap, None);
-    }
-
-    #[test]
     fn a_title_source_round_trips_and_a_malformed_one_is_dropped() {
         let line = "Read the file \"/Users/mac/Library/Application Support/x/state.json\" please";
         let record: SessionRecord =
@@ -1781,49 +1658,47 @@ mod tests {
         assert!(saved.get("titleSource").is_none());
     }
 
-    #[test]
-    fn a_private_usage_record_round_trips_as_camel_case() {
-        let record: SessionRecord = serde_json::from_value(session_json(serde_json::json!({
-            "privateUsage": { "credits": 12.5, "estimated": true }
-        })))
-        .expect("deserialize");
-
-        assert_eq!(
-            record.private_usage,
-            Some(PrivateUsageRecord {
-                credits: 12.5,
-                estimated: true,
-            })
-        );
-        let value = serde_json::to_value(&record).expect("serialize");
-        assert_eq!(value["privateUsage"]["credits"], 12.5);
-        assert_eq!(value["privateUsage"]["estimated"], true);
+    /// The one session of a state file whose session holds `extra`.
+    fn loaded_session(extra: serde_json::Value) -> SessionRecord {
+        let state: PersistedState =
+            serde_json::from_value(serde_json::json!({ "sessions": [session_json(extra)] }))
+                .expect("deserialize");
+        state.sessions.into_iter().next().expect("one session")
     }
 
     #[test]
-    fn a_malformed_private_mode_loads_as_none_and_keeps_the_session() {
-        for bad in [
-            serde_json::json!("x"),
-            serde_json::json!(5),
-            serde_json::json!({}),
-            serde_json::json!({ "modelId": 3 }),
-            serde_json::Value::Null,
+    fn any_private_mode_value_marks_the_session_as_once_private() {
+        for old in [
+            serde_json::json!({ "privateMode": { "modelId": "Qwen/Qwen3.8-27B", "sessionCap": 200 } }),
+            serde_json::json!({ "privateMode": {} }),
+            serde_json::json!({ "privateMode": "x" }),
+            serde_json::json!({ "privateMode": false }),
+            serde_json::json!({ "wasPrivate": false, "privateMode": 5 }),
+            serde_json::json!({ "wasPrivate": true }),
         ] {
-            let record: SessionRecord =
-                serde_json::from_value(session_json(serde_json::json!({ "privateMode": bad })))
-                    .expect("a bad privateMode must not fail the record");
+            let record = loaded_session(old.clone());
 
-            assert_eq!(record.private_mode, None, "{bad}");
-            assert_eq!(record.id, "s-1");
+            assert!(record.was_private, "{old}");
             assert_eq!(record.name, "Fix login");
+            let saved = serde_json::to_value(&record).expect("serialize");
+            assert_eq!(saved["wasPrivate"], true);
+            assert!(saved.get("privateMode").is_none(), "{saved}");
         }
     }
 
     #[test]
-    fn a_session_without_private_mode_does_not_write_the_field() {
-        let value = serde_json::to_value(SessionRecord::default()).expect("serialize");
+    fn an_ordinary_session_is_not_once_private_and_does_not_write_the_field() {
+        for plain in [
+            serde_json::json!({}),
+            serde_json::json!({ "privateMode": null }),
+            serde_json::json!({ "wasPrivate": "yes" }),
+        ] {
+            let record = loaded_session(plain.clone());
 
-        assert!(value.get("privateMode").is_none(), "{value}");
+            assert!(!record.was_private, "{plain}");
+            let saved = serde_json::to_value(&record).expect("serialize");
+            assert!(saved.get("wasPrivate").is_none(), "{saved}");
+        }
     }
 
     #[test]

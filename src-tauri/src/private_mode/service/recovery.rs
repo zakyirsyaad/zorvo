@@ -13,6 +13,20 @@ use super::super::unconfirmed::{self, Unconfirmed};
 use super::super::PrivateError;
 use super::{has_own_credits, lock, now_millis, PrivateMode, ROTATION_WINDOW_MS};
 
+/// For how long after a restore was sent every read asks about its secret.
+const ASK_EVERY_TIME_MS: i64 = 10 * 60 * 1000;
+/// How often an older one is asked about. The server counts each ask as a wrong
+/// secret and allows 60 an hour for everyone behind one address.
+const ASK_AGAIN_MS: i64 = 60 * 60 * 1000;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// The user restores or forgets a device: the answer decides what happens.
+    Always,
+    /// A read that happens by itself: an older secret waits its turn.
+    WhenDue,
+}
+
 impl PrivateMode {
     pub(super) fn finish_recovery(
         &self,
@@ -26,24 +40,29 @@ impl PrivateMode {
     /// a balance with one's secret that succeeds means the server took it, so it
     /// is promoted. A `401` only means the server does not know the secret yet: a
     /// recovery can still wait there for the device's lock, so the secret stays
-    /// and is asked about again. Any other error leaves everything for next time.
+    /// and is asked about again, once an hour when the restore is not recent. Any
+    /// other error leaves everything for next time.
     pub(super) fn finish_recovery_locked(
         &self,
         fresh: bool,
     ) -> Result<Option<(String, Balance)>, PrivateError> {
-        let settled = self.settle_unconfirmed(fresh)?;
+        let settled = self.settle_unconfirmed(fresh, Ask::WhenDue)?;
         Ok(settled.map(|(entry, balance)| (entry.secret, balance)))
     }
 
     fn settle_unconfirmed(
         &self,
         fresh: bool,
+        ask: Ask,
     ) -> Result<Option<(Unconfirmed, Balance)>, PrivateError> {
         for entry in self.unconfirmed()? {
             let current = self.store.get(DEVICE_SECRET)?;
             if current.as_deref() == Some(entry.secret.as_str()) {
                 // Already promoted; only its delete failed.
                 self.drop_unconfirmed(&entry.secret)?;
+                continue;
+            }
+            if ask == Ask::WhenDue && !self.is_ask_due(&entry) {
                 continue;
             }
             match self.api.balance(&entry.secret, fresh) {
@@ -55,11 +74,33 @@ impl PrivateMode {
                     self.remember_balance(&balance);
                     return Ok(Some((entry, balance)));
                 }
-                Err(PrivateError::Unauthorized) => self.note_unknown(entry),
+                Err(PrivateError::Unauthorized) => {
+                    self.note_asked(&entry.secret);
+                    self.note_unknown(entry);
+                }
+                // The server looks a secret up before it counts, so only one it does not
+                // know is answered this; this Mac's own device still works.
+                Err(PrivateError::RateLimited) => self.note_asked(&entry.secret),
                 Err(error) => return Err(error),
             }
         }
         Ok(None)
+    }
+
+    fn is_ask_due(&self, entry: &Unconfirmed) -> bool {
+        let now = now_millis();
+        let is_recent = entry
+            .at
+            .is_none_or(|at| now.saturating_sub(at) < ASK_EVERY_TIME_MS);
+        // A time ahead of now means the clock was set back; it counts as passed.
+        let was_just_asked = lock(&self.unknown_at)
+            .get(&entry.secret)
+            .is_some_and(|at| (0..ASK_AGAIN_MS).contains(&now.saturating_sub(*at)));
+        is_recent || !was_just_asked
+    }
+
+    fn note_asked(&self, secret: &str) {
+        lock(&self.unknown_at).insert(secret.to_string(), now_millis());
     }
 
     /// Whether `current` still opens a device with credits of its own. Since an
@@ -154,7 +195,7 @@ impl PrivateMode {
         let typed = normalize_recovery_code(input).ok_or(PrivateError::BadCode)?;
         let _guard = lock(&self.handover);
         let typed_hash = secret_hash(&typed);
-        if let Some((entry, _)) = self.settle_unconfirmed(false)? {
+        if let Some((entry, _)) = self.settle_unconfirmed(false, Ask::Always)? {
             // An earlier restore of another code is not the answer to this one.
             if entry.typed_hash.is_none_or(|hash| hash == typed_hash) {
                 return Ok(entry.secret);
@@ -273,7 +314,7 @@ impl PrivateMode {
     /// Without a device it only resets the state file.
     pub fn forget_device(&self) -> Result<(), PrivateError> {
         let _guard = lock(&self.handover);
-        match self.finish_recovery_locked(false) {
+        match self.settle_unconfirmed(false, Ask::Always) {
             Ok(None) => {}
             Ok(Some(_)) => return Err(PrivateError::Unreachable),
             Err(PrivateError::Keychain) => return Err(PrivateError::Keychain),

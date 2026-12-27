@@ -138,6 +138,9 @@ pub struct PrivateMode {
     /// A one-time key the server handed over that the Keychain refused; the
     /// next collection writes it again instead of asking for it.
     unsaved_key: Mutex<Option<String>>,
+    /// When the server last did not know an unconfirmed restore's secret (epoch
+    /// ms), so the balance reads do not use up the address's wrong-secret limit.
+    unknown_at: Mutex<HashMap<String, i64>>,
     /// When a capped session last told the Worker it was in use, for the
     /// once-a-minute `/seen` throttle.
     seen: Mutex<HashMap<String, Instant>>,
@@ -224,6 +227,7 @@ impl PrivateMode {
             registered: AtomicBool::new(false),
             handover: Mutex::new(()),
             unsaved_key: Mutex::new(None),
+            unknown_at: Mutex::new(HashMap::new()),
             seen: Mutex::new(HashMap::new()),
             cap_ops: Mutex::new(()),
             session_cap_reset: Mutex::new(None),

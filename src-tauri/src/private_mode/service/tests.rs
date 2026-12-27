@@ -817,6 +817,59 @@ fn a_late_restore_never_replaces_a_device_that_got_credits_meanwhile() {
     assert_eq!(h.secret(DEVICE_SECRET), Some(next));
 }
 
+fn asks_about(h: &Harness, asked: &str) -> usize {
+    h.api
+        .count(|c| matches!(c, Call::Balance { secret, .. } if secret == asked))
+}
+
+#[test]
+fn a_rate_limited_kept_secret_does_not_block_this_macs_own_device() {
+    let h = Harness::with_device(OTHER_CODE);
+    let next = lose_a_recovery(&h);
+    h.api.balance.then(Err(PrivateError::RateLimited));
+    h.api.balance.then(Ok(balance(50, false)));
+    let status = h.mode.status(false);
+    assert_eq!(status.device, DeviceState::Ready);
+    assert_eq!(status.balance, Some(balance(50, false)));
+    assert_eq!(status.balance_error, None);
+
+    h.api.balance.then(Err(PrivateError::RateLimited));
+    h.mode.stock().expect("stock with this Mac's own device");
+    assert_eq!(h.secret(DEVICE_SECRET).as_deref(), Some(OTHER_CODE));
+    assert_eq!(h.next_secrets(), vec![next]);
+}
+
+#[test]
+fn an_older_kept_secret_is_asked_about_once_an_hour_but_always_by_a_restore() {
+    let h = Harness::with_device(CODE);
+    let written = now_millis() - 20 * 60 * 1000;
+    h.store
+        .set(DEVICE_SECRET_NEXT, &format!("{OTHER_CODE} {written}"))
+        .expect("seed");
+    // An answer that never came says nothing, so the next status asks again.
+    h.api.balance.then(Err(PrivateError::Unreachable));
+    h.mode.status(false);
+    h.api.balance.then(Err(PrivateError::Unauthorized));
+    h.mode.status(false);
+    assert_eq!(asks_about(&h, OTHER_CODE), 2);
+
+    h.mode.status(true);
+    h.mode.stock().expect("stock");
+    assert_eq!(asks_about(&h, OTHER_CODE), 2);
+
+    let an_hour_ago = now_millis() - 60 * 60 * 1000;
+    lock(&h.mode.unknown_at).insert(OTHER_CODE.into(), an_hour_ago);
+    h.api.balance.then(Err(PrivateError::RateLimited));
+    h.mode.status(false);
+    assert_eq!(asks_about(&h, OTHER_CODE), 3);
+    h.mode.status(false);
+    assert_eq!(asks_about(&h, OTHER_CODE), 3);
+
+    h.api.balance.then(Err(PrivateError::Unauthorized));
+    h.mode.recover(CODE).expect("restored");
+    assert_eq!(asks_about(&h, OTHER_CODE), 4);
+}
+
 #[test]
 fn a_secret_the_server_has_not_known_for_a_month_is_dropped() {
     let h = Harness::with_device(CODE);

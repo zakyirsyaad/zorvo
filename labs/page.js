@@ -265,6 +265,8 @@ function start(lens) {
     if (Number(part.querySelector("[data-text]").style.opacity || 1) < 0.95) goTo(part, "instant");
   });
 
+  // lens.js listens first, so it is ready again by now.
+  canvas.addEventListener("webglcontextrestored", paint);
   remeasure();
   const asked = parts.find((entry) => `#${entry.id}` === location.hash);
   if (asked) goTo(asked, "instant");

@@ -100,23 +100,31 @@ export function createLens(canvas) {
   const gl = canvas.getContext("webgl", { alpha: false, antialias: false, powerPreference: "low-power" });
   if (!gl) return undefined;
 
-  const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
-  gl.linkProgram(program);
-  gl.useProgram(program);
+  let at = {};
+  const setUp = () => {
+    const program = gl.createProgram();
+    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
+    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
+    gl.linkProgram(program);
+    gl.useProgram(program);
 
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const corner = gl.getAttribLocation(program, "corner");
-  gl.enableVertexAttribArray(corner);
-  gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const corner = gl.getAttribLocation(program, "corner");
+    gl.enableVertexAttribArray(corner);
+    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
 
-  const at = Object.fromEntries(UNIFORMS.map((name) => [name, gl.getUniformLocation(program, name)]));
-  createTexture(gl, 0, gl.NEAREST);
-  createTexture(gl, 1, gl.LINEAR);
-  gl.uniform1i(at.uWorld, 0);
-  gl.uniform1i(at.uHaze, 1);
+    at = Object.fromEntries(UNIFORMS.map((name) => [name, gl.getUniformLocation(program, name)]));
+    createTexture(gl, 0, gl.NEAREST);
+    createTexture(gl, 1, gl.LINEAR);
+    gl.uniform1i(at.uWorld, 0);
+    gl.uniform1i(at.uHaze, 1);
+  };
+  setUp();
+
+  // A phone can take the graphics memory back while the page is in the background.
+  canvas.addEventListener("webglcontextlost", (event) => event.preventDefault());
+  canvas.addEventListener("webglcontextrestored", setUp);
 
   // The light a bright part throws around itself: the same picture, shrunk until it is a blur.
   const haze = document.createElement("canvas");
@@ -133,6 +141,7 @@ export function createLens(canvas) {
    *   `cell` is one cell's size in device pixels; `window` is the lit part of the page (left, top, right, bottom, 0 to 1); `frame` is how visible the edge of the display is
    */
   const render = (world, camera) => {
+    if (gl.isContextLost()) return;
     haze.width = Math.ceil(world.width / 9);
     haze.height = Math.ceil(world.height / 9);
     hazeContext.imageSmoothingQuality = "high";

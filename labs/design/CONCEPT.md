@@ -26,7 +26,7 @@ Screens:
 5. Foundling. Bars rise inside a vault and stop at the cap. Picture above, text along the bottom.
 6. Monicard. Two boards of three cards; the lower three strike the front card and it goes out. Text left.
 7. Sealflare. A ring of jurors votes in secret, then shows the votes. Text right.
-8. Six more from hackathons, as a list. The screen is dark here: a rest before the last part lights all of it.
+8. Six more from the lab, as a list. The screen is dark here: a rest before the last part lights all of it.
 9. The whole screen from across the room: the name, the five pictures, and the mark in the
    sixth place, a prompt with nothing typed yet.
 
@@ -50,5 +50,6 @@ Left out: (1) a machined plate with the names engraved in it, lit by a lamp that
 (3) one keyboard with a key per project, seen from between the keys.
 
 Facts: every sentence about a project comes from that project's public README, read on 2026-12-30.
-A hackathon project is listed when its own repository says it was made for one. Not listed: private
+The page doesn't call anything a hackathon project (the owner's choice, 2026-12-30). It says what a visitor
+can check instead: the network, the package, the store listing. Warnings such as "not audited" stay. Not listed: private
 repositories, forks, Sweep (the owner's choice, 2026-12-30), and tools that are not products of the lab.

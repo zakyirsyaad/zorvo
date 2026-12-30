@@ -1,0 +1,120 @@
+/* Page patterns: the shape of a site. Components come from components.css; every value is a token. */
+
+/* A subtree with its own theme needs its own text colour: the inherited one is already resolved. */
+main [data-theme="dark"], .notch { color: var(--color-fg-base-primary); }
+
+/* design-system: wanted a stronger default for the main action. "fill" is an existing accent step with a checked text pair. */
+.btn {
+  --p-bg: var(--color-bg-action-accent-primary-fill);
+  --p-press: var(--color-bg-action-accent-primary-default);
+}
+.btn.i-negative { --p-bg: var(--color-bg-action-negative-primary-default); --p-press: var(--color-bg-action-negative-primary-pressed); }
+
+.strong { font-weight: var(--type-display-lg-strong-weight); }
+.skip { position: absolute; left: var(--layout-page-margin); top: 0; z-index: var(--plane-elevated); translate: 0 -200%; }
+.skip:focus { translate: none; }
+
+/* The notch: header and demo share this shape. */
+.notch { position: relative; background: var(--color-bg-base-canvas); border: var(--border-container) solid var(--color-border-base-medium); border-top: 0; border-radius: 0 0 var(--shape-surface-base) var(--shape-surface-base); }
+/* Shown from 600px: on a phone the notch touches both edges. */
+.notch--flared::before, .notch--flared::after { content: ""; display: none; position: absolute; top: 0; width: var(--spacing-inset-md); height: var(--spacing-inset-md); }
+.notch--flared::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent 70%, var(--color-bg-base-canvas) 71%); }
+.notch--flared::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent 70%, var(--color-bg-base-canvas) 71%); }
+
+.topbar .notch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--spacing-inline-md); padding: var(--spacing-inset-xs) var(--spacing-inset-sm); border-inline: 0; }
+.topbar nav { display: flex; order: 1; width: 100%; justify-content: space-between; }
+.topbar nav a, .brand { display: inline-flex; align-items: center; min-height: var(--size-control-md); padding-inline: var(--spacing-inset-xs); border-radius: var(--shape-control-base); text-decoration: none; }
+.topbar nav a { color: var(--color-fg-base-secondary); }
+.topbar nav a:hover { color: var(--color-fg-base-primary); background: var(--color-bg-state-hover); }
+.brand { color: var(--color-fg-base-primary); }
+
+.wrap { width: 100%; margin-inline: auto; padding-inline: var(--layout-page-margin); }
+main > section { padding-block: var(--spacing-section-md); }
+.lead { display: grid; justify-items: center; gap: var(--spacing-stack-md); text-align: center; text-wrap: balance; }
+.lead > p { max-width: var(--layout-content-constrained-max-width); }
+.lead .actions { justify-content: center; }
+.lead + :not(.side) { margin-top: var(--spacing-stack-lg); }
+
+/* Sky: tints of the category colours, because the system has no picture or gradient tokens. */
+/* design-system: wanted a backdrop token for illustrations */
+.sky { background: linear-gradient(var(--color-bg-category-1), var(--color-bg-category-3) 40%, var(--color-bg-base-canvas)); }
+.dusk { background: linear-gradient(var(--color-bg-category-1), var(--color-bg-category-6) 50%, var(--color-bg-category-7)); }
+
+/* A device screen with a notch panel: shows the product at work */
+.screen { display: grid; grid-template-rows: auto 1fr; justify-items: center; min-height: calc(var(--spacing-section-xl) * 4); padding-inline: var(--spacing-inset-xs); border: var(--spacing-inset-xs) solid var(--color-bg-base-inverse); border-radius: var(--shape-surface-expressive); background: linear-gradient(color-mix(in srgb, var(--color-data-category-1) 55%, var(--color-bg-base-canvas)), color-mix(in srgb, var(--color-data-category-1) 12%, var(--color-bg-base-canvas))); }
+[data-theme="dark"] .screen { border-color: var(--color-border-base-medium); }
+.panel { width: 100%; max-width: var(--layout-overlay-dialog-sm-width); padding: var(--spacing-inset-sm) var(--spacing-inset-md) var(--spacing-inset-md); box-shadow: var(--elevation-shadow-elevated); }
+.panel-body { display: grid; gap: var(--spacing-stack-md); }
+.ask { max-width: var(--layout-content-constrained-max-width); margin: var(--spacing-stack-lg) auto 0; }
+.asked { padding: var(--spacing-inset-sm); background: var(--color-bg-base-raised); border-radius: var(--shape-surface-subtle); }
+.answer { display: grid; gap: var(--spacing-stack-md); min-width: 0; }
+.now { display: flex; align-items: center; gap: var(--icon-status-gap); }
+.rows > * { display: flex; align-items: baseline; justify-content: space-between; gap: var(--spacing-inline-lg); padding-block: var(--spacing-inset-xs); }
+.rows > * + * { border-top: var(--border-divider) solid var(--color-border-base-medium); }
+.rows > * > :last-child { text-align: right; }
+/* The selected tint is too faint on white to show which one is on. */
+.chips .btn[aria-pressed="true"] { background: var(--color-bg-base-inverse); color: var(--color-fg-base-inverse); border-color: transparent; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--spacing-gap-sm); }
+.chips--center { justify-content: center; margin-top: var(--spacing-stack-md); }
+
+/* Tiles: tinted cards of unequal width; a wide one closes the row. The number is a category colour. */
+.tiles { display: grid; gap: var(--spacing-gap-md); }
+.tile { display: grid; align-content: space-between; gap: var(--spacing-stack-lg); padding: var(--spacing-inset-lg); border-radius: var(--shape-surface-soft); }
+.tile--1 { background: var(--color-bg-category-1); }
+.tile--4 { background: var(--color-bg-category-4); }
+.tile--6 { background: var(--color-bg-category-6); }
+.tile > div:first-child { display: grid; gap: var(--spacing-stack-sm); align-content: start; }
+.inset-card { display: grid; gap: var(--spacing-stack-md); padding: var(--spacing-inset-md); background: var(--color-bg-base-surface); border: var(--border-container) solid var(--color-border-base-medium); border-radius: var(--shape-surface-subtle); }
+
+/* Lines: short sentences, large, between hairlines */
+.lines li { padding-block: var(--spacing-inset-md); border-top: var(--border-divider) solid var(--color-border-base-subtle); text-align: center; }
+.lines li:last-child { border-bottom: var(--border-divider) solid var(--color-border-base-subtle); }
+
+/* Facts: a definition list, name left and value right */
+.facts { width: 100%; max-width: var(--layout-content-constrained-max-width); margin-inline: auto; }
+.facts > div { display: grid; gap: var(--spacing-stack-xs); padding-block: var(--spacing-inset-md); border-top: var(--border-divider) solid var(--color-border-base-subtle); }
+
+/* Side panels: they rest outside the frame and slide in over it */
+.edge { position: relative; display: grid; place-items: center; min-height: calc(var(--spacing-section-xl) * 5); padding: var(--spacing-section-md) var(--spacing-inset-md); overflow: clip; border-radius: var(--shape-surface-expressive); background: linear-gradient(var(--color-bg-base-canvas), var(--color-bg-category-1)); }
+.edge .lead { max-width: calc(var(--layout-overlay-dialog-sm-width) * 1.1); }
+.side { position: absolute; inset-block: var(--spacing-section-sm); width: calc(var(--layout-overlay-dialog-sm-width) * 0.7); max-width: 90%; display: grid; align-content: start; gap: var(--spacing-stack-sm); padding: var(--spacing-inset-md); background: var(--color-bg-base-elevated); border: var(--border-container) solid var(--color-border-base-medium); box-shadow: var(--elevation-shadow-elevated); }
+.side--left { left: 0; border-left: 0; border-radius: 0 var(--shape-overlay-soft) var(--shape-overlay-soft) 0; }
+.side--right { right: 0; border-right: 0; border-radius: var(--shape-overlay-soft) 0 0 var(--shape-overlay-soft); }
+.side--left[inert] { translate: -100%; }
+.side--right[inert] { translate: 100%; }
+.side[inert] { visibility: hidden; }
+.side .rows > * { align-items: center; }
+
+/* Night: a dark scene inside the light page, with one card in it */
+.night { display: grid; gap: var(--spacing-gap-lg); justify-items: center; padding: var(--spacing-section-md) var(--spacing-inset-md); background: linear-gradient(var(--color-bg-base-canvas), var(--color-bg-category-1)); border-radius: var(--shape-surface-expressive); }
+
+.night .card { width: 100%; max-width: var(--layout-overlay-dialog-sm-width); background: var(--color-bg-base-raised); box-shadow: var(--elevation-shadow-2); }
+
+.closing { padding: var(--spacing-section-lg) var(--spacing-inset-md); border-radius: var(--shape-surface-expressive); }
+
+.foot { display: grid; gap: var(--spacing-stack-lg); padding-block: var(--spacing-section-sm); }
+.foot p { max-width: var(--layout-content-constrained-max-width); }
+.foot nav { display: flex; flex-wrap: wrap; gap: var(--spacing-stack-xs) var(--spacing-inline-lg); }
+.foot nav a { display: inline-flex; align-items: center; min-height: var(--size-control-md); }
+
+@media (min-width: 600px) {
+  .wrap { max-width: var(--layout-page-container); }
+  .notch--flared::before, .notch--flared::after { display: block; }
+  .topbar { position: sticky; top: 0; z-index: var(--plane-raised); display: flex; justify-content: center; height: 0; }
+  .topbar .notch { flex-wrap: nowrap; align-self: flex-start; gap: var(--spacing-inline-lg); padding-inline: var(--spacing-inset-md); border-inline: var(--border-container) solid var(--color-border-base-medium); }
+  .topbar nav { order: 0; width: auto; }
+  main > section { padding-block: var(--spacing-section-lg); }
+  .hero { padding-top: calc(var(--spacing-section-xl) * 1.5); }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile--wide { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+  .facts > div { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: baseline; }
+  .foot { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+}
+@media (min-width: 1024px) {
+  .tiles { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .night { padding-block: var(--spacing-section-xl); }
+  .closing { padding-block: calc(var(--spacing-section-xl) * 1.5); }
+}
+@media (pointer: coarse) {
+  .topbar nav a, .brand, .foot nav a { min-height: var(--size-target-touch); }
+}

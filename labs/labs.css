@@ -1,0 +1,165 @@
+/* Zorvo Labs. Tokens and components come from design/; this file holds what is the site's own.
+   Always dark: the page is a lit screen in a dark room (design/CONCEPT.md). */
+
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("fonts/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("fonts/geist-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  /* From docs/brand/zorvo-brand-brief.md */
+  --ink: #0a0a0a;
+  --paper: #fafafa;
+  --quiet: #b4b4bb;
+  --hairline: #3f3f46;
+
+  --sans: "Instrument Sans", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, monospace;
+  --edge: clamp(1.25rem, 4.4vw, 4.5rem);
+  --settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html { background: var(--ink); color-scheme: dark; }
+body {
+  background: var(--ink);
+  color: var(--paper);
+  font: 400 1.0625rem/1.55 var(--sans);
+  letter-spacing: 0;
+  overflow-wrap: break-word;
+}
+::selection { background: var(--paper); color: var(--ink); }
+h1:focus, h2:focus { outline: none; }
+
+/* lvh: a phone hiding its address bar must not stretch or redraw the picture. */
+#screen { position: fixed; inset: 0 0 auto; width: 100%; height: 100lvh; opacity: 0; transition: opacity 700ms var(--settle); }
+.is-lit #screen { opacity: 1; }
+
+.skip { position: fixed; z-index: 2; top: 1rem; left: 1rem; padding: 0.75rem 1rem; background: var(--paper); color: var(--ink); border-radius: 4px; transform: translateY(-5rem); }
+.skip:focus { transform: none; }
+
+/* Type */
+h1, h2 { font-family: var(--sans); font-weight: 500; letter-spacing: -0.035em; line-height: 1.02; text-wrap: balance; }
+h1 { font-size: clamp(2.5rem, min(4.7vw, 8.6vh), 5.5rem); }
+h2 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
+.line { display: block; }
+.name { display: block; margin-bottom: 0.9rem; font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
+.lede { font-size: clamp(1.0625rem, 1.35vw, 1.25rem); line-height: 1.5; text-wrap: pretty; }
+.stands { color: var(--quiet); font-size: 1rem; text-wrap: pretty; }
+.stands b { color: var(--paper); font-weight: 500; }
+
+/* Parts: on a phone or a low window, the picture gets the top of the screen and the text comes up over it. */
+.part { position: relative; }
+.part::before { content: ""; display: block; height: 60svh; }
+.text {
+  position: relative;
+  padding: 1.5rem var(--edge) 3.5rem;
+  background: var(--ink);
+  display: grid;
+  gap: 1.25rem;
+}
+.text::before { content: ""; position: absolute; inset: auto 0 100%; height: 3rem; background: linear-gradient(transparent, var(--ink)); pointer-events: none; }
+.part--start { display: flex; flex-direction: column; min-height: 100svh; }
+.part--start::before { flex: 1 0 40svh; height: auto; }
+.part--start .text::before { display: none; }
+
+/* The cursor of the logo. It fills up to a whole block when you point at the link. */
+.mark { flex: none; width: 0.6em; height: 1em; background: currentColor; transform: scaleY(0.16); transform-origin: bottom; transition: transform 200ms var(--settle); }
+:is(a:hover, a:focus-visible, a:active) > .mark { transform: none; }
+
+.places { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.25rem; }
+.places a {
+  display: flex; align-items: center; gap: 0.8rem;
+  min-height: 3rem;
+  color: var(--paper); text-decoration: none;
+  font-size: 1.1875rem; font-weight: 500; letter-spacing: -0.015em;
+}
+.places small { display: none; }
+
+/* Links out */
+.links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; }
+.go {
+  display: inline-flex; align-items: center;
+  min-height: 3rem; padding: 0 1.25rem;
+  background: var(--paper); color: var(--ink);
+  border-radius: 4px;
+  font-weight: 600; text-decoration: none;
+  transition: background-color 160ms var(--settle), transform 160ms var(--settle);
+}
+.go:hover { background: #d4d4d8; }
+.go:active { transform: scale(0.97); }
+.out {
+  display: inline-flex; align-items: center; min-height: 3rem;
+  color: var(--paper);
+  text-decoration: underline; text-decoration-color: #71717a; text-decoration-thickness: 1px; text-underline-offset: 0.3em;
+  transition: text-decoration-color 160ms var(--settle);
+}
+.out:hover { text-decoration-color: var(--paper); }
+.out:active { color: var(--quiet); }
+
+/* The way on and the way back, at the end of every part. */
+.ways { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1.5rem; padding-top: 0.5rem; border-top: 1px solid var(--hairline); }
+.ways a { display: inline-flex; align-items: center; gap: 0.7rem; min-height: 3rem; color: var(--paper); text-decoration: none; }
+.ways a:last-child:not(:first-child) { font-weight: 600; }
+.ways a:first-child { color: var(--quiet); }
+.ways a:first-child:hover { color: var(--paper); }
+
+.ending .cursor { display: inline-block; width: 0.62em; height: 0.12em; margin-left: 0.12em; background: currentColor; }
+
+@media (min-width: 600px) and (max-width: 1099.98px), (min-width: 1100px) and (max-height: 619.98px) {
+  .text { grid-template-columns: minmax(0, 40rem); justify-content: center; }
+  .places { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* Room for text beside the picture: each part holds still while it plays. Same condition as in page.js. */
+@media (min-width: 1100px) and (min-height: 620px) {
+  .part { min-height: 100svh; }
+  .is-lit .part { height: 230svh; }
+  .part::before, .text::before { display: none; }
+  .part--start { display: block; }
+  .is-lit .part--start { height: 150svh; }
+  .is-lit .part--name { height: 190svh; }
+  .is-lit .ending { height: 200svh; }
+  .text { position: sticky; top: 0; height: 100svh; padding: var(--edge); background: none; align-content: center; justify-content: start; grid-template-columns: minmax(0, min(41vw, 34rem)); gap: 1.5rem; }
+  .text p { max-width: 34rem; }
+
+  .part--start .text { align-content: end; grid-template: 1fr auto / minmax(0, 1.95fr) minmax(0, 1fr); column-gap: 4vw; row-gap: 1.25rem; padding-top: 50svh; }
+  .part--start h1, .part--start .lede { grid-column: 1; }
+  .part--start h1 { align-self: end; }
+  .part--start .lede { max-width: 36rem; }
+  .part--start nav { grid-column: 2; grid-row: 1 / span 2; align-self: end; }
+  .places { grid-template-columns: 1fr; border-top: 1px solid var(--hairline); }
+  .places li { border-bottom: 1px solid var(--hairline); }
+  .places a { min-height: max(2.75rem, 5.6svh); }
+  .places small { display: block; margin-left: auto; color: var(--quiet); font-size: 0.9375rem; font-weight: 400; letter-spacing: 0; }
+
+  .part--name .text { align-content: end; grid-template-columns: minmax(0, 34rem); }
+
+  .part--zorvo .text { align-content: end; }
+  .part--zorvo .text { grid-template-columns: minmax(0, min(41vw, 40rem)); }
+  .part--zorvo h2 { font-size: clamp(2.25rem, min(4.4vw, 8.4vh), 4.25rem); }
+  .part--nervo .text, .part--sealflare .text { justify-content: end; }
+  .part--sweep .text { align-content: start; }
+  .part--foundling .text { align-content: end; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 6vw; row-gap: 1rem; justify-content: stretch; }
+  .part--foundling .title { grid-row: 1 / span 2; }
+  .part--foundling .links { grid-column: 1; }
+  .part--foundling .ways { grid-column: 2; }
+
+  .ending .text { align-content: end; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 6vw; row-gap: 1.25rem; justify-content: stretch; }
+  .ending h2 { grid-row: 1 / span 2; align-self: start; }
+  .ending .ways { grid-column: 1 / -1; }
+}
+
+@media (min-width: 1100px) and (min-height: 620px) and (prefers-reduced-motion: reduce) {
+  .is-lit :is(.part, .part--start, .part--name, .ending) { height: 100svh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #screen, .mark, .go, .out { transition: none; }
+}

@@ -58,7 +58,7 @@ const PLACES = {
   zorvo: (width, height) => ({ side: Math.min(width * 0.64, height * 1.12), anchorX: 0.82, anchorY: 0.5, window: [0.49, -0.2, 1.2, 1.2] }),
   nervo: (width, height) => ({ side: Math.min(width * 0.5, height * 0.86), anchorX: 0.26, anchorY: 0.5, window: [-0.2, -0.2, 0.52, 1.2] }),
   foundling: (width, height, room) => ({ side: Math.min(width * 0.6, height * (room - 0.12)), anchorX: 0.5, anchorY: room / 2, window: [-0.2, -0.2, 1.2, room + 0.02] }),
-  sweep: (width, height) => ({ side: Math.min(width * 0.54, height * 0.98), anchorX: 0.76, anchorY: 0.56, window: [0.47, -0.2, 1.2, 1.2] }),
+  monicard: (width, height) => ({ side: Math.min(width * 0.44, height * 0.84), anchorX: 0.74, anchorY: 0.5, window: [0.51, -0.2, 1.2, 1.2] }),
   sealflare: (width, height) => ({ side: Math.min(width * 0.48, height * 0.84), anchorX: 0.26, anchorY: 0.5, window: [-0.2, -0.2, 0.52, 1.2] }),
 };
 
@@ -88,6 +88,8 @@ function stopsOf(name, world, isPinned, width, height, room) {
       [1, stop({ ...center, cell: width / (word.width * 1.07) }, { word: 1 })],
     ];
   }
+  // The list has no picture: the screen stays dark until the last part lights all of it.
+  if (name === "more") return [[0, stop({ x: logo.x, y: logo.y - 14, cell: width / 60 }, {})]];
   if (name === "next") {
     const share = isPinned ? room - 0.1 : 0.5;
     const cell = Math.min((width * 0.93) / world.width, (height * share) / world.height);

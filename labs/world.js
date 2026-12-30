@@ -1,7 +1,7 @@
 // The one screen behind the page: a small greyscale bitmap holding the name, a picture per
 // project and the logo. One pixel here is one cell of the display that lens.js draws.
 
-export const PROJECTS = ["zorvo", "nervo", "foundling", "sweep", "sealflare"];
+export const PROJECTS = ["zorvo", "nervo", "foundling", "monicard", "sealflare"];
 
 /** Width and height of a project's picture, in cells. */
 export const PICTURE = 36;
@@ -32,11 +32,6 @@ const LAYOUTS = {
 const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));
 /** How far `value` has come between two points, from 0 to 1. */
 const between = (value, from, to) => clamp((value - from) / (to - from));
-/** The same pseudo-random number for the same seed, so a picture never flickers. */
-const noise = (seed) => {
-  const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
-  return value - Math.floor(value);
-};
 
 /** Four prompts write at their own speed; then one is kept and the others dim. */
 function drawZorvo(dot, progress) {
@@ -109,23 +104,46 @@ function drawFoundling(dot, progress) {
   if (leaving > 0) dot(29 + Math.round(leaving * 5), 26, 2, 2, 1);
 }
 
-/** Loose cells are swept into a pile. The ones that were not checked stay, and stay visible. */
-function drawSweep(dot, progress) {
-  const front = Math.round(between(progress, 0.06, 0.8) * 38) - 1;
-  let swept = 0;
-  for (let index = 0; index < 150; index += 1) {
-    const x = Math.floor(noise(index) * 36);
-    const y = Math.floor(noise(index + 500) * 27);
-    const isUnchecked = index % 19 === 0;
-    if (x > front || isUnchecked) dot(x, y, 1, 1, x > front ? 0.35 + noise(index + 900) * 0.5 : 0.3);
-    else swept += 1;
-  }
-  if (front >= 0 && front < 36) dot(front, 0, 1, 28, 1);
-  const perRow = 34;
-  for (let index = 0; index < swept; index += 1) {
-    const row = Math.floor(index / perRow);
-    dot(1 + (index % perRow), 34 - row, 1, 1, 0.95);
-  }
+/** The signs on the cards: water, fire and lightning. */
+const ELEMENTS = {
+  water: [".XX.", "XXXX", "XXXX", ".XX."],
+  fire: ["..X.", ".XX.", "XXXX", ".XX."],
+  lightning: ["..XX", ".XX.", "XXX.", "X..."],
+};
+
+/** One card of 10 by 14 cells, with its sign and how much health it has left (0 to 1). */
+function drawCard(dot, x, y, element, health, light) {
+  dot(x, y, 10, 1, light);
+  dot(x, y + 13, 10, 1, light);
+  dot(x, y + 1, 1, 12, light);
+  dot(x + 9, y + 1, 1, 12, light);
+  ELEMENTS[element].forEach((line, row) => {
+    [...line].forEach((sign, column) => {
+      if (sign === "X") dot(x + 3 + column, y + 3 + row, 1, 1, light);
+    });
+  });
+  dot(x + 2, y + 10, 6, 1, light * 0.3);
+  dot(x + 2, y + 10, Math.round(6 * health), 1, light);
+}
+
+/** Two boards of three cards. The lower three strike the front card together, and it goes out. */
+function drawMonicard(dot, progress) {
+  const columns = [0, 13, 26];
+  const hit = between(progress, 0.7, 0.9);
+  const theirs = ["water", "fire", "lightning"];
+  const ours = ["fire", "water", "lightning"];
+  columns.forEach((x, index) => {
+    if (progress > 0.04 + index * 0.1) {
+      const isFront = index === 1;
+      drawCard(dot, x, 0, theirs[index], isFront ? 1 - hit : 1, isFront ? 0.6 - hit * 0.42 : 0.6);
+    }
+    if (progress > 0.09 + index * 0.1) drawCard(dot, x, 22, ours[index], 1, 1);
+    const strike = Math.round(between(progress, 0.44 + index * 0.08, 0.62 + index * 0.08) * 6);
+    for (let step = 0; step < strike; step += 1) {
+      const across = x + 4 + ((17 - x - 4) * step) / 6;
+      dot(Math.round(across), 20 - step, 2, 1, 1);
+    }
+  });
 }
 
 /** Twelve jurors vote in secret around a contract, then the votes open and those in favour reach it. */
@@ -164,7 +182,7 @@ function drawSealflare(dot, progress) {
   [6, 4, 6, 3].forEach((length, row) => dot(15, 14 + row * 2, length, 1, page * 0.75));
 }
 
-const PICTURES = { zorvo: drawZorvo, nervo: drawNervo, foundling: drawFoundling, sweep: drawSweep, sealflare: drawSealflare };
+const PICTURES = { zorvo: drawZorvo, nervo: drawNervo, foundling: drawFoundling, monicard: drawMonicard, sealflare: drawSealflare };
 
 /**
  * @param {"wide" | "tall"} shape

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Zorvo Labs: software you can look inside</title>
-<meta name="description" content="Zorvo Labs is an independent software lab. It makes Zorvo, Nervo, Foundling, Sweep and Sealflare, and the source of each one is public.">
+<meta name="description" content="Zorvo Labs is an independent software lab. It makes Zorvo, a Mac app for coding agents, and builds projects at hackathons. The source of all of it is public.">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/instrument-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -21,14 +21,15 @@
 <header class="part part--start" id="start" data-part="start">
   <div class="text" data-text>
     <h1 tabindex="-1">Zorvo Labs makes software you can look inside.</h1>
-    <p class="lede">A desktop app, a Mac utility and three experiments on public blockchains. The source of all five is on GitHub, and each one says what it can’t do yet.</p>
+    <p class="lede">A Mac app and ten hackathon projects, most of them on public blockchains. All the source is on GitHub, and we say how far the main ones have got.</p>
     <nav aria-label="Projects and contact">
       <ul class="places">
         <li><a href="#zorvo"><span class="mark" aria-hidden="true"></span>Zorvo <small>Coding agents on a Mac</small></a></li>
         <li><a href="#nervo"><span class="mark" aria-hidden="true"></span>Nervo <small>Stop-loss orders</small></a></li>
         <li><a href="#foundling"><span class="mark" aria-hidden="true"></span>Foundling <small>A vault with no keys</small></a></li>
-        <li><a href="#sweep"><span class="mark" aria-hidden="true"></span>Sweep <small>Mac cleanup</small></a></li>
-        <li><a href="#sealflare"><span class="mark" aria-hidden="true"></span>Sealflare <small>Contract reviews</small></a></li>
+        <li><a href="#monicard"><span class="mark" aria-hidden="true"></span>Monicard <small>On-chain card battles</small></a></li>
+        <li><a href="#sealflare"><span class="mark" aria-hidden="true"></span>Sealflare <small>Contract and skill checks</small></a></li>
+        <li><a href="#more"><span class="mark" aria-hidden="true"></span>Six more <small>Built at hackathons</small></a></li>
         <li><a href="#next"><span class="mark" aria-hidden="true"></span>Talk to us <small>Discord, X, GitHub</small></a></li>
       </ul>
     </nav>
@@ -39,9 +40,9 @@
   <section class="part part--name" id="name" data-part="name" aria-labelledby="name-title">
     <div class="text" data-text>
       <h2 class="sr-only" id="name-title" tabindex="-1">About the lab</h2>
-      <p class="lede">You were standing very close to our logo. This is the screen it belongs to. It holds five projects, and there is room for one more.</p>
+      <p class="lede">Zorvo Labs is an independent software lab. We publish the source of what we make, and the tests that went against us. Five projects have a place on this screen so far, and six smaller ones are listed after them.</p>
       <nav class="ways" aria-label="From the name">
-        <a href="#start">Closer again</a>
+        <a href="#start">Back to the logo</a>
         <a href="#zorvo"><span class="mark" aria-hidden="true"></span>On to Zorvo</a>
       </nav>
     </div>
@@ -53,9 +54,8 @@
       <p class="lede">A Mac app for Claude Code, Codex, Qwen Code and dozens of other coding agents. Send one prompt to up to four of them, each in its own copy of the project, and keep the work you like best.</p>
       <p class="stands"><b>Where it stands:</b> free under Apache 2.0, and in regular release. It sends no telemetry and never asks for your API keys. There is no Windows or Linux version.</p>
       <div class="links">
-        <!-- Goes live together with the move of Zorvo's own site to this address. -->
-        <a class="go" href="https://ai.zorvolabs.xyz/">See Zorvo</a>
-        <a class="out" href="https://github.com/zakyirsyaad/zorvo/releases/latest/download/Zorvo-mac.dmg">Download for Mac</a>
+        <!-- TODO: link Zorvo's own site here once it has moved to https://ai.zorvolabs.xyz/ -->
+        <a class="go" href="https://github.com/zakyirsyaad/zorvo/releases/latest/download/Zorvo-mac.dmg">Download Zorvo for Mac</a>
         <a class="out" href="https://github.com/zakyirsyaad/zorvo">Zorvo’s source</a>
       </div>
       <nav class="ways" aria-label="From Zorvo">
@@ -68,7 +68,7 @@
   <section class="part part--nervo" id="nervo" data-part="nervo" aria-labelledby="nervo-title">
     <div class="text" data-text>
       <h2 id="nervo-title" tabindex="-1"><span class="name">Nervo</span> A stop-loss that fires while you’re offline.</h2>
-      <p class="lede">You place the order in a contract on Unichain. A second contract watches the price on Base and sets the order off. In our tests, 40 of 40 stop-losses filled, half of them within 1.8 seconds.</p>
+      <p class="lede">You place the order in a contract on Unichain. A second contract watches the price on Base and sets the order off. In our tests all 40 stop-losses filled, with a median of 1.8 seconds from trigger to fill.</p>
       <p class="stands"><b>Where it stands:</b> it runs on test networks only. It also trades price gaps between pools, but our replay of real markets found no profit in that.</p>
       <div class="links">
         <a class="go" href="https://nervo.zorvolabs.xyz/">Open Nervo</a>
@@ -84,7 +84,7 @@
   <section class="part part--foundling" id="foundling" data-part="foundling" aria-labelledby="foundling-title">
     <div class="text" data-text>
       <h2 class="title" id="foundling-title" tabindex="-1"><span class="name">Foundling</span> A vault nobody holds the keys to.</h2>
-      <p class="lede">An agent trades USDC on NEAR, and the contract sets how much it may risk. You can take your money out even while trading is frozen.</p>
+      <p class="lede">An agent trades USDC on NEAR within limits written into the contract. Nobody can raise them, not even us. You can take your money out even while trading is frozen.</p>
       <p class="stands"><b>Where it stands:</b> a hackathon demo on NEAR mainnet. Nobody outside the team has audited it, so it isn’t a place for savings.</p>
       <div class="links">
         <a class="go" href="https://foundling.xyz/proof">Check the proofs</a>
@@ -93,20 +93,22 @@
       </div>
       <nav class="ways" aria-label="From Foundling">
         <a href="#start">Back to the start</a>
-        <a href="#sweep"><span class="mark" aria-hidden="true"></span>On to Sweep</a>
+        <a href="#monicard"><span class="mark" aria-hidden="true"></span>On to Monicard</a>
       </nav>
     </div>
   </section>
 
-  <section class="part part--sweep" id="sweep" data-part="sweep" aria-labelledby="sweep-title">
+  <section class="part part--monicard" id="monicard" data-part="monicard" aria-labelledby="monicard-title">
     <div class="text" data-text>
-      <h2 id="sweep-title" tabindex="-1"><span class="name">Sweep</span> Cleans your Mac and tells you what it skipped.</h2>
-      <p class="lede">Finds junk, leftovers of deleted apps, large files and duplicates, and moves them to the Trash. It looks for malware with the rules Apple already ships in macOS.</p>
-      <p class="stands"><b>Where it stands:</b> there is no download yet. You build it from source, on macOS 14 or later.</p>
+      <h2 id="monicard-title" tabindex="-1"><span class="name">Monicard</span> A card battle where every move is a transaction.</h2>
+      <p class="lede">You draw, place and attack on Monad, so no game server decides who wins. Play a friend on two phones, or fight an AI agent that has its own wallet.</p>
+      <p class="stands"><b>Where it stands:</b> built in one day at Monad Blitz Jogja in October 2026, and live on Monad’s main network. It’s made for phones.</p>
       <div class="links">
-        <a class="go" href="https://github.com/zakyirsyaad/sweep">Build Sweep from source</a>
+        <a class="go" href="https://monicard.xyz/">Play Monicard</a>
+        <a class="out" href="https://youtu.be/N-FRL6CPAis">Watch the demo</a>
+        <a class="out" href="https://github.com/zakyirsyaad/monicard">Monicard’s source</a>
       </div>
-      <nav class="ways" aria-label="From Sweep">
+      <nav class="ways" aria-label="From Monicard">
         <a href="#start">Back to the start</a>
         <a href="#sealflare"><span class="mark" aria-hidden="true"></span>On to Sealflare</a>
       </nav>
@@ -115,15 +117,46 @@
 
   <section class="part part--sealflare" id="sealflare" data-part="sealflare" aria-labelledby="sealflare-title">
     <div class="text" data-text>
-      <h2 id="sealflare-title" tabindex="-1"><span class="name">Sealflare</span> A jury for contracts and agent skills.</h2>
-      <p class="lede">People and agents with an ID on BNB Chain vouch for a contract or a skill. When someone disputes it, jurors stake money and vote in secret. Other contracts can read the result before they trust anything.</p>
+      <h2 id="sealflare-title" tabindex="-1"><span class="name">Sealflare</span> Check a contract or an agent skill before you trust it.</h2>
+      <p class="lede">People and agents with an ID on BNB Chain vouch for a contract or a skill. When someone disputes it, jurors stake money and vote in secret. Other contracts can read the result.</p>
       <p class="stands"><b>Where it stands:</b> still being built, with no public site yet. The contracts have had no outside audit.</p>
       <div class="links">
         <a class="go" href="https://github.com/zakyirsyaad/sealflare">Read Sealflare’s source</a>
       </div>
       <nav class="ways" aria-label="From Sealflare">
         <a href="#start">Back to the start</a>
-        <a href="#next"><span class="mark" aria-hidden="true"></span>Step all the way back</a>
+        <a href="#more"><span class="mark" aria-hidden="true"></span>On to six more</a>
+      </nav>
+    </div>
+  </section>
+
+  <section class="part part--more" id="more" data-part="more" aria-labelledby="more-title">
+    <div class="text" data-text>
+      <h2 id="more-title" tabindex="-1">Six more from hackathons.</h2>
+      <p class="lede">Each name opens the project’s source on GitHub.</p>
+      <ul class="shelf">
+        <li><a href="https://github.com/zakyirsyaad/nearly"><span class="mark" aria-hidden="true"></span>Nearly</a>
+          <p>A social network where you can only add people you’ve met in person.</p>
+          <p class="where">On BNB Chain’s test network, with an Android app</p></li>
+        <li><a href="https://github.com/zakyirsyaad/monagent"><span class="mark" aria-hidden="true"></span>MonAgent</a>
+          <p>Lets an agent pay, vet and hire other agents without ever holding a private key.</p>
+          <p class="where">MetaMask Developer Hackathon</p></li>
+        <li><a href="https://github.com/agentpay-mcp/agentpay-arc"><span class="mark" aria-hidden="true"></span>AgentPay</a>
+          <p>Lets an agent spend USDC, up to the balance you give it.</p>
+          <p class="where">Encode x Arc Programmable Money Hackathon</p></li>
+        <li><a href="https://github.com/zakyirsyaad/cypherbounty"><span class="mark" aria-hidden="true"></span>CipherBounty</a>
+          <p>Locks a bug bounty without showing how serious the bug is.</p>
+          <p class="where">Encrypted with Zama’s FHE, on a test network</p></li>
+        <li><a href="https://github.com/zakyirsyaad/mirai-ai"><span class="mark" aria-hidden="true"></span>Mirai</a>
+          <p>Writes, schedules and posts for an X account while a campaign runs.</p>
+          <p class="where">For the CROO agent network</p></li>
+        <li><a href="https://github.com/zakyirsyaad/Universal-Workbench-AI-Agent"><span class="mark" aria-hidden="true"></span>Universal Workbench</a>
+          <p>A paid helper that other agents hire for planning and research.</p>
+          <p class="where">For the CROO agent network</p></li>
+      </ul>
+      <nav class="ways" aria-label="From the list">
+        <a href="#start">Back to the start</a>
+        <a href="#next"><span class="mark" aria-hidden="true"></span>See the whole screen</a>
       </nav>
     </div>
   </section>
@@ -132,15 +165,15 @@
 <footer class="part ending" id="next" data-part="next">
   <div class="text" data-text>
     <h2 tabindex="-1">The sixth prompt is still empty<span class="cursor" aria-hidden="true"></span></h2>
-    <p class="lede">That is the logo you started from. If you know what should go there, or something here broke for you, tell us on Discord.</p>
+    <p class="lede">There is room on this screen for one more project. Tell us what it should be, or what broke for you in one of the others.</p>
     <div class="links">
-      <a class="go" href="https://discord.gg/wX6SPqQu33">Join the Discord</a>
+      <a class="go" href="https://discord.gg/Nrfp5gUgdp">Join the Discord</a>
       <a class="out" href="https://x.com/zorvolabs">@zorvolabs on X</a>
       <a class="out" href="https://github.com/zakyirsyaad">GitHub</a>
     </div>
     <nav class="ways" aria-label="From the end">
-      <a href="#sealflare">Back to Sealflare</a>
-      <a href="#start"><span class="mark" aria-hidden="true"></span>Up close again</a>
+      <a href="#more">Back to the list</a>
+      <a href="#start"><span class="mark" aria-hidden="true"></span>Back to the logo</a>
     </nav>
   </div>
 </footer>

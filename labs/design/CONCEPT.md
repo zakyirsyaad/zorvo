@@ -24,12 +24,13 @@ Screens:
 3. Zorvo. Four prompts run at once, then one is kept. Text left, picture cut off on the right.
 4. Nervo. A price falls through a stop line and the order fills on the other chain. Text right.
 5. Foundling. Bars rise inside a vault and stop at the cap. Picture above, text along the bottom.
-6. Sweep. A field of loose cells is swept, and the ones it did not check stay where they are. Text left.
+6. Monicard. Two boards of three cards; the lower three strike the front card and it goes out. Text left.
 7. Sealflare. A ring of jurors votes in secret, then shows the votes. Text right.
-8. The whole screen from across the room: the name, the five pictures, and the mark in the
+8. Six more from hackathons, as a list. The screen is dark here: a rest before the last part lights all of it.
+9. The whole screen from across the room: the name, the five pictures, and the mark in the
    sixth place, a prompt with nothing typed yet.
 
-Navigation: the five projects and the way to reach us are objects in the first screen: each has the
+Navigation: the five projects, the list and the way to reach us are objects in the first screen: each has the
 cursor of the mark, which fills up to a whole block when you point at it. Every part ends with a way on and a way back.
 On a phone the list is a two-column block under the heading.
 
@@ -49,4 +50,5 @@ Left out: (1) a machined plate with the names engraved in it, lit by a lamp that
 (3) one keyboard with a key per project, seen from between the keys.
 
 Facts: every sentence about a project comes from that project's public README, read on 2026-12-30.
-Not listed: private repositories, forks, and tools that are not products of the lab.
+A hackathon project is listed when its own repository says it was made for one. Not listed: private
+repositories, forks, Sweep (the owner's choice, 2026-12-30), and tools that are not products of the lab.

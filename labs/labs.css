@@ -104,6 +104,16 @@ h2 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
 .out:hover { text-decoration-color: var(--paper); }
 .out:active { color: var(--quiet); }
 
+/* The list of smaller projects. It has no picture, so its names are the largest thing on it. */
+.part--more::before { height: 4rem; }
+.shelf li { padding: 0.75rem 0 1rem; border-top: 1px solid var(--hairline); }
+.shelf a {
+  display: inline-flex; align-items: center; gap: 0.7rem; min-height: 3rem;
+  color: var(--paper); text-decoration: none;
+  font-size: 1.5rem; font-weight: 500; letter-spacing: -0.02em; line-height: 1.2;
+}
+.shelf .where { color: var(--quiet); font-size: 0.9375rem; }
+
 /* The way on and the way back, at the end of every part. */
 .ways { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1.5rem; padding-top: 0.5rem; border-top: 1px solid var(--hairline); }
 .ways a { display: inline-flex; align-items: center; gap: 0.7rem; min-height: 3rem; color: var(--paper); text-decoration: none; }
@@ -146,11 +156,18 @@ h2 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
   .part--zorvo .text { grid-template-columns: minmax(0, min(41vw, 40rem)); }
   .part--zorvo h2 { font-size: clamp(2.25rem, min(4.4vw, 8.4vh), 4.25rem); }
   .part--nervo .text, .part--sealflare .text { justify-content: end; }
-  .part--sweep .text { align-content: start; }
   .part--foundling .text { align-content: end; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 6vw; row-gap: 1rem; justify-content: stretch; }
   .part--foundling .title { grid-row: 1 / span 2; }
   .part--foundling .links { grid-column: 1; }
   .part--foundling .ways { grid-column: 2; }
+
+  .is-lit .part--more { height: auto; }
+  .part--more .text { position: static; height: auto; min-height: 100svh; grid-template: auto 1fr auto / minmax(0, 1fr) minmax(0, 2fr); column-gap: 6vw; align-content: stretch; justify-content: stretch; }
+  .part--more h2, .part--more .lede { grid-column: 1; }
+  .shelf { grid-column: 2; grid-row: 1 / span 2; }
+  .shelf li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 2.5vw; align-items: center; padding: 0.875rem 0; }
+  .shelf .where { grid-column: 2; }
+  .part--more .ways { grid-column: 1 / -1; }
 
   .ending .text { align-content: end; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 6vw; row-gap: 1.25rem; justify-content: stretch; }
   .ending h2 { grid-row: 1 / span 2; align-self: start; }

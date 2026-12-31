@@ -76,9 +76,11 @@ export default function PrivacyPage() {
         </li>
         <li>
           <B>The Browser tab</B> (in versions after 0.14.1) loads the pages you or your agent open, and what those
-          pages load, in a view apart from the chat. Search text you submit in the address bar goes to Google. Each
-          session has its own browser store, kept in memory and not shared with other sessions. An agent needs your
-          grant for the session before it uses the browser, and sending a file asks again.
+          pages load, in a view apart from the chat. The address bar takes web addresses only and
+          sends nothing to a search provider. Each session has its own cookies and site data, kept in memory and not
+          shared with other sessions. The last 30 pages opened are listed in a file on your Mac until you choose{" "}
+          <B>Clear history</B> in the browser&apos;s menu. An agent needs your grant for the session before it uses the
+          browser, and sending a file asks again.
         </li>
         <li>
           <B>Apps on your Mac</B> (in versions after 0.14.1) are off until you turn computer use on in Settings,

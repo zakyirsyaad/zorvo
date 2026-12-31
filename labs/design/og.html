@@ -11,12 +11,12 @@
 <body>
 <canvas width="1200" height="630"></canvas>
 <script type="module">
-import { createWorld, PROJECTS } from "../world.js";
+import { createWorld, FIELDS, PROJECTS } from "../world.js";
 
 const CELL = 4.4;
 await document.fonts.load('600 100px "Instrument Sans"');
 const world = createWorld("wide");
-world.draw({ word: 1, logo: 1, lit: PROJECTS.map(() => 0.95), progress: PROJECTS.map(() => 1) });
+world.draw({ word: 1, field: FIELDS.map(() => 0), logo: 1, lit: PROJECTS.map(() => 0.95), progress: PROJECTS.map(() => 1) });
 const pixels = world.canvas.getContext("2d").getImageData(0, 0, world.width, world.height).data;
 
 const context = document.querySelector("canvas").getContext("2d");

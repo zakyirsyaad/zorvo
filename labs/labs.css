@@ -36,7 +36,7 @@ body {
   overflow-wrap: break-word;
 }
 ::selection { background: var(--paper); color: var(--ink); }
-h1:focus, h2:focus { outline: none; }
+:is(h1, h2, h3):focus { outline: none; }
 
 /* lvh: a phone hiding its address bar must not stretch or redraw the picture. */
 #screen { position: fixed; inset: 0 0 auto; width: 100%; height: 100lvh; opacity: 0; transition: opacity 700ms var(--settle); }
@@ -46,9 +46,9 @@ h1:focus, h2:focus { outline: none; }
 .skip:focus { transform: none; }
 
 /* Type */
-h1, h2 { font-family: var(--sans); font-weight: 500; letter-spacing: -0.035em; line-height: 1.02; text-wrap: balance; }
+h1, h2, h3 { font-family: var(--sans); font-weight: 500; letter-spacing: -0.035em; line-height: 1.02; text-wrap: balance; }
 h1 { font-size: clamp(2.5rem, min(4.7vw, 8.6vh), 5.5rem); }
-h2 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
+h2, h3 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
 .line { display: block; }
 .name { display: block; margin-bottom: 0.9rem; font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
 .lede { font-size: clamp(1.0625rem, 1.35vw, 1.25rem); line-height: 1.5; text-wrap: pretty; }
@@ -104,8 +104,13 @@ h2 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
 .out:hover { text-decoration-color: var(--paper); }
 .out:active { color: var(--quiet); }
 
-/* The list of smaller projects. It has no picture, so its names are the largest thing on it. */
-.part--more::before { height: 4rem; }
+/* The screen spells out the name of a field, so the heading is only drawn when there is no screen. */
+.is-lit .part--field h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* The smaller projects of a field, under a small heading. They have no picture, so their names are what you see first. */
+.part--also::before { height: 4rem; }
+.part--also h3 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.5; }
+.part--also .lede { color: var(--quiet); font-size: 1rem; }
 .shelf li { padding: 0.75rem 0 1rem; border-top: 1px solid var(--hairline); }
 .shelf a {
   display: inline-flex; align-items: center; gap: 0.7rem; min-height: 3rem;
@@ -140,6 +145,7 @@ h2 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
   .part--start { display: block; }
   .is-lit .part--start { height: 150svh; }
   .is-lit .part--name { height: 190svh; }
+  .is-lit .part--field { height: 160svh; }
   .is-lit .ending { height: 200svh; }
   .text { position: sticky; top: 0; height: 100svh; padding: var(--edge); background: none; align-content: center; justify-content: start; grid-template-columns: minmax(0, min(41vw, 34rem)); gap: 1.5rem; }
   .text p { max-width: 34rem; }
@@ -147,31 +153,32 @@ h2 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
   .part--start .text { align-content: end; grid-template: 1fr auto / minmax(0, 1.95fr) minmax(0, 1fr); column-gap: 4vw; row-gap: 1.25rem; padding-top: 50svh; }
   .part--start h1, .part--start .lede { grid-column: 1; }
   .part--start h1 { align-self: end; }
-  .part--start .lede { max-width: 36rem; }
+  .part--start .lede { max-width: 39rem; }
   .part--start nav { grid-column: 2; grid-row: 1 / span 2; align-self: end; }
   .places { grid-template-columns: 1fr; border-top: 1px solid var(--hairline); }
   .places li { border-bottom: 1px solid var(--hairline); }
   .places a { min-height: max(2.75rem, 5.6svh); }
   .places small { display: block; margin-left: auto; color: var(--quiet); font-size: 0.9375rem; font-weight: 400; letter-spacing: 0; }
 
-  .part--name .text { align-content: end; grid-template-columns: minmax(0, 34rem); }
+  :is(.part--name, .part--field) .text { align-content: end; grid-template-columns: minmax(0, 36rem); }
 
   .part--zorvo .text { align-content: end; }
   .part--zorvo .text { grid-template-columns: minmax(0, min(41vw, 40rem)); }
-  .part--zorvo h2 { font-size: clamp(2.25rem, min(4.4vw, 8.4vh), 4.25rem); }
+  .part--zorvo h3 { font-size: clamp(2.25rem, min(4.4vw, 8.4vh), 4.25rem); }
   .part--nervo .text, .part--sealflare .text { justify-content: end; }
   .part--foundling .text { align-content: end; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 6vw; row-gap: 1rem; justify-content: stretch; }
   .part--foundling .title { grid-row: 1 / span 2; }
   .part--foundling .links { grid-column: 1; }
   .part--foundling .ways { grid-column: 2; }
 
-  .is-lit .part--more { height: auto; }
-  .part--more .text { position: static; height: auto; min-height: 100svh; grid-template: auto 1fr auto / minmax(0, 1fr) minmax(0, 2fr); column-gap: 6vw; align-content: stretch; justify-content: stretch; }
-  .part--more h2, .part--more .lede { grid-column: 1; }
+  .part--also, .is-lit .part--also { height: auto; min-height: 0; }
+  .part--also .text::before { display: block; }
+  .part--also .text { position: relative; height: auto; min-height: 38svh; background: var(--ink); grid-template: auto 1fr auto / minmax(0, 1fr) minmax(0, 2fr); column-gap: 6vw; align-content: stretch; justify-content: stretch; }
+  .part--also h3, .part--also .lede { grid-column: 1; }
   .shelf { grid-column: 2; grid-row: 1 / span 2; }
   .shelf li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 2.5vw; align-items: center; padding: 0.875rem 0; }
   .shelf .where { grid-column: 2; }
-  .part--more .ways { grid-column: 1 / -1; }
+  .part--also .ways { grid-column: 1 / -1; }
 
   .ending .text { align-content: end; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 6vw; row-gap: 1.25rem; justify-content: stretch; }
   .ending h2 { grid-row: 1 / span 2; align-self: start; }
@@ -179,7 +186,7 @@ h2 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
 }
 
 @media (min-width: 1100px) and (min-height: 620px) and (prefers-reduced-motion: reduce) {
-  .is-lit :is(.part, .part--start, .part--name, .ending) { height: 100svh; }
+  .is-lit :is(.part, .part--start, .part--name, .part--field, .ending):not(.part--also) { height: 100svh; }
 }
 @media (prefers-reduced-motion: reduce) {
   #screen, .mark, .go, .out { transition: none; }

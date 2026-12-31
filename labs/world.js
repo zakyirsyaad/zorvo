@@ -1,7 +1,20 @@
 // The one screen behind the page: a small greyscale bitmap holding the name, a picture per
-// project and the logo. One pixel here is one cell of the display that lens.js draws.
+// project and the logo. The name makes way for a field's name when that field opens.
+// One pixel here is one cell of the display that lens.js draws.
 
-export const PROJECTS = ["zorvo", "nervo", "foundling", "monicard", "sealflare"];
+/** In the order of the page, which goes by field. */
+export const PROJECTS = ["zorvo", "nervo", "foundling", "sealflare", "monicard"];
+
+/** The lines of each field's name, by the id it has on the page. */
+const FIELD_LINES = {
+  "ai-agents": { wide: ["AI agents"], tall: ["AI", "agents"] },
+  "web3-finance": { wide: ["Web3 & finance"], tall: ["Web3 &", "finance"] },
+  security: { wide: ["Security"], tall: ["Security"] },
+  games: { wide: ["Games"], tall: ["Games"] },
+};
+export const FIELDS = Object.keys(FIELD_LINES);
+/** From one baseline to the next, in ems. */
+const FIELD_LEADING = 0.98;
 
 /** Width and height of a project's picture, in cells. */
 export const PICTURE = 36;
@@ -15,6 +28,7 @@ const LAYOUTS = {
     height: 124,
     lines: [{ text: "zorvo labs", x: 8, baseline: 52, width: 240 }],
     word: { x: 8, y: 14, width: 240, height: 40 },
+    field: { x: 8, y: 6, width: 240, height: 62 },
     slots: [0, 1, 2, 3, 4, 5].map((index) => ({ x: 8 + index * 41, y: 78 })),
   },
   tall: {
@@ -25,6 +39,7 @@ const LAYOUTS = {
       { text: "labs", x: 6, baseline: 70, width: 90 },
     ],
     word: { x: 6, y: 6, width: 116, height: 66 },
+    field: { x: 6, y: 6, width: 116, height: 72 },
     slots: [0, 1, 2, 3, 4, 5].map((index) => ({ x: 6 + (index % 3) * 40, y: 84 + Math.floor(index / 3) * 42 })),
   },
 };
@@ -227,14 +242,38 @@ export function createWorld(shape) {
     });
   };
 
+  /** A field's name, as large as its room allows, and the cells it takes up. */
+  const fields = FIELDS.map((id) => {
+    const lines = FIELD_LINES[id][shape];
+    const room = layout.field;
+    context.letterSpacing = "-0.04em";
+    context.font = '600 100px "Instrument Sans", sans-serif';
+    const measured = lines.map((text) => context.measureText(text));
+    const widest = Math.max(...measured.map((line) => line.width)) / 100;
+    const ascent = measured[0].actualBoundingBoxAscent / 100;
+    const tall = ascent + (lines.length - 1) * FIELD_LEADING + measured.at(-1).actualBoundingBoxDescent / 100;
+    const size = Math.min(room.width / widest, room.height / tall);
+    return { lines, size, baseline: room.y + ascent * size, x: room.x, y: room.y, width: widest * size, height: tall * size };
+  });
+
+  const drawField = (field, light) => {
+    if (light <= 0.01) return;
+    context.fillStyle = `rgba(255, 255, 255, ${light})`;
+    context.letterSpacing = "-0.04em";
+    context.font = `600 ${field.size}px "Instrument Sans", sans-serif`;
+    field.lines.forEach((text, line) => context.fillText(text, field.x, field.baseline + line * FIELD_LEADING * field.size));
+  };
+
   /**
-   * @param {{ word: number, logo: number, lit: number[], progress: number[] }} frame
+   * @param {{ word: number, field: number[], logo: number, lit: number[], progress: number[] }} frame
    *   how bright each part is, and how far each picture has come
    */
   const draw = (frame) => {
     context.fillStyle = "#000";
     context.fillRect(0, 0, layout.width, layout.height);
-    drawWord(frame.word);
+    // They share the same cells, so one goes out before the other comes on.
+    drawWord(frame.word * (1 - between(Math.max(...frame.field), 0, 0.5)));
+    fields.forEach((field, index) => drawField(field, between(frame.field[index], 0.5, 1)));
     drawLogo(frame.logo);
     PROJECTS.forEach((name, index) => {
       const light = frame.lit[index];
@@ -244,5 +283,5 @@ export function createWorld(shape) {
     });
   };
 
-  return { canvas, draw, logo, word: layout.word, slots: layout.slots, width: layout.width, height: layout.height };
+  return { canvas, draw, logo, word: layout.word, fields, slots: layout.slots, width: layout.width, height: layout.height };
 }

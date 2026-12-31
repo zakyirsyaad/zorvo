@@ -18,19 +18,25 @@ Why only this subject: the mark is a prompt with a `_` cursor, so it is at home 
 waits for the next thing. The lab's work is public down to the source, so looking closer is also what it
 asks of a visitor.
 
-Screens:
+Order: by what the lab works on (the owner's choice, 2026-12-31): AI agents, Web3 & finance, Security, Games.
+Each field opens with its name in cells, then its main projects with their pictures, then its smaller ones as a
+list. MonAgent and AgentPay use blockchains too, but agents are who they are for, so they are under AI agents.
+Nearly is a social network on BNB Chain, so it is under Web3. Games has no list until there is a second game.
+
+Screens (each field's name comes before its first project, spelled out like screen 2):
 1. The mark `>>_`, so close that the edge of the window cuts it. The heading sits in the dark under it.
 2. A step back: the cells become "zorvo labs", wider than the window.
 3. Zorvo. Four prompts run at once, then one is kept. Text left, picture cut off on the right.
 4. Nervo. A price falls through a stop line and the order fills on the other chain. Text right.
 5. Foundling. Bars rise inside a vault and stop at the cap. Picture above, text along the bottom.
-6. Monicard. Two boards of three cards; the lower three strike the front card and it goes out. Text left.
-7. Sealflare. A ring of jurors votes in secret, then shows the votes. Text right.
-8. Six more from the lab, as a list. The screen is dark here: a rest before the last part lights all of it.
+6. Sealflare. A ring of jurors votes in secret, then shows the votes. Text right.
+7. Monicard. Two boards of three cards; the lower three strike the front card and it goes out. Text left.
+8. After Zorvo, Foundling and Sealflare: the smaller projects of that field, a dark panel that slides over the
+   picture. It is only as tall as its list. On a wide screen the field's name glows dimly in the room above it.
 9. The whole screen from across the room: the name, the five pictures, and the mark in the
    sixth place, a prompt with nothing typed yet.
 
-Navigation: the five projects, the list and the way to reach us are objects in the first screen: each has the
+Navigation: the four fields and the way to reach us are objects in the first screen: each has the
 cursor of the mark, which fills up to a whole block when you point at it. Every part ends with a way on and a way back.
 On a phone the list is a two-column block under the heading.
 

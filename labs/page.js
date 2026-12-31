@@ -142,7 +142,7 @@ function roomAbove(part) {
   // On a wide screen the text box fills the window, so the first thing in it says where the text starts.
   // A heading only screen readers get is one pixel high and says nothing about the room.
   const seen = [...text.children].filter((child) => child.offsetHeight > 1);
-  const first = PINNED.matches ? Math.min(...seen.map((child) => child.getBoundingClientRect().top)) : text.getBoundingClientRect().top;
+  const first = PINNED.matches && seen.length > 0 ? Math.min(...seen.map((child) => child.getBoundingClientRect().top)) : text.getBoundingClientRect().top;
   return first - (PINNED.matches ? text : part).getBoundingClientRect().top;
 }
 

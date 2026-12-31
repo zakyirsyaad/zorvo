@@ -1,0 +1,7 @@
+# Notes and tools for making the page. The page itself loads only the three stylesheets in design/.
+AGENTS.md
+CLAUDE.md
+design/*
+!design/tokens.css
+!design/components.css
+!design/overrides

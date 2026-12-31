@@ -16,6 +16,11 @@ export default tseslint.config(
     },
   },
   {
+    // The Zorvo Labs site: plain scripts, run by the browser.
+    files: ["labs/**/*.js"],
+    languageOptions: { globals: globals.browser },
+  },
+  {
     files: ["**/*.{ts,tsx}"],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: {

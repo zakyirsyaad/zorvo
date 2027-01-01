@@ -54,5 +54,7 @@ describe("the Tauri CLI that scripts/sign-release.mjs signs with", () => {
   it("is watched by dependabot together with the root, so the two move in one pull request", () => {
     const dependabot = read(".github/dependabot.yml");
     expect(dependabot).toMatch(/directories:\n\s+- \/\n\s+- \/scripts\/updater-signer\n/);
+    // The CLI's own group, before the one that matches every package: in a shared group the signer is left behind.
+    expect(dependabot).toMatch(/groups:\n(?:\s+#[^\n]*\n)*\s+tauri-cli:\n\s+patterns: \["@tauri-apps\/cli"\]\n\s+npm:\n/);
   });
 });

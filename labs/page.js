@@ -1,7 +1,7 @@
 // Ties the camera to the scroll position. Every part of the page has a few stops, each saying where
 // the camera is and what is lit; between two stops everything moves from one to the other.
 import { createLens } from "./lens.js";
-import { createWorld, PICTURE, PROJECTS } from "./world.js";
+import { createWorld, FIELDS, PICTURE, PROJECTS } from "./world.js";
 
 /** Same condition as in labs.css: wide enough for text beside the picture, tall enough to hold it still. */
 const PINNED = matchMedia("(min-width: 1100px) and (min-height: 620px)");
@@ -19,6 +19,7 @@ const parts = [...document.querySelectorAll("[data-part]")];
 const mix = (from, to, amount) => from + (to - from) * amount;
 const ease = (amount) => amount * amount * (3 - 2 * amount);
 const only = (index, value = 1) => PROJECTS.map((_, other) => (other === index ? value : 0));
+const onlyField = (index, value = 1) => FIELDS.map((_, other) => (other === index ? value : 0));
 
 /** One stop. `cell` is in CSS pixels; its logarithm is what moves, so a zoom feels even. */
 const stop = (camera, lights) => ({
@@ -30,6 +31,7 @@ const stop = (camera, lights) => ({
   window: camera.window ?? EVERYWHERE,
   frame: camera.frame ?? 0,
   word: lights.word ?? 0,
+  field: lights.field ?? onlyField(-1),
   logo: lights.logo ?? 0,
   lit: lights.lit ?? only(-1),
   progress: lights.progress ?? only(-1),
@@ -47,6 +49,7 @@ const blend = (from, to, amount) => {
     window: numbers("window"),
     frame: number("frame"),
     word: number("word"),
+    field: numbers("field"),
     logo: number("logo"),
     lit: numbers("lit"),
     progress: numbers("progress"),
@@ -69,8 +72,9 @@ const placeOf = (name, isPinned, width, height, room) => {
 };
 
 /** The stops of one part, as [how far through the part, stop]. `room` is the share of the window above its text. */
-function stopsOf(name, world, isPinned, width, height, room) {
+function stopsOf(part, world, isPinned, width, height, room) {
   const { logo, word } = world;
+  const name = part.dataset.part;
   if (name === "start") {
     const edge = isPinned ? Math.min(0.47, room - 0.06) : room - 0.03;
     const cell = isPinned ? (height * edge) / LOGO_ROWS : width / LOGO_COLUMNS;
@@ -88,8 +92,27 @@ function stopsOf(name, world, isPinned, width, height, room) {
       [1, stop({ ...center, cell: width / (word.width * 1.07) }, { word: 1 })],
     ];
   }
-  // The list has no picture: the screen stays dark until the last part lights all of it.
-  if (name === "more") return [[0, stop({ x: logo.x, y: logo.y - 14, cell: width / 60 }, {})]];
+  if (name === "field") {
+    const index = FIELDS.indexOf(part.dataset.field);
+    const box = world.fields[index];
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2, anchorY: isPinned ? Math.max(0.3, room / 2) : 0.32 };
+    const cell = Math.min(width / (box.width * 1.07), (height * (isPinned ? room - 0.12 : 0.44)) / box.height);
+    return [
+      [0, stop({ ...center, x: box.x + box.width * 0.36, cell: cell * 2 }, { field: onlyField(index) })],
+      [0.72, stop({ ...center, cell }, { field: onlyField(index) })],
+      [1, stop({ ...center, cell }, { field: onlyField(index) })],
+    ];
+  }
+  // A list has no picture. On a wide screen the name of its field glows in the room above it.
+  if (name === "also") {
+    const index = FIELDS.indexOf(part.dataset.field);
+    const box = world.fields[index];
+    const above = Math.max(0.12, 1 - part.offsetHeight / height);
+    const hasRoom = isPinned && above > 0.2;
+    const cell = isPinned ? Math.min(width / (box.width * 1.07), (height * above * 0.62) / box.height) : width / (box.width * 1.07);
+    const camera = { x: box.x + box.width / 2, y: box.y + box.height / 2, cell, anchorY: isPinned ? above / 2 : 0.32 };
+    return [[0, stop(camera, hasRoom ? { field: onlyField(index, 0.68) } : {})]];
+  }
   if (name === "next") {
     const share = isPinned ? room - 0.1 : 0.5;
     const cell = Math.min((width * 0.93) / world.width, (height * share) / world.height);
@@ -117,7 +140,9 @@ function stopsOf(name, world, isPinned, width, height, room) {
 function roomAbove(part) {
   const text = part.querySelector("[data-text]");
   // On a wide screen the text box fills the window, so the first thing in it says where the text starts.
-  const first = PINNED.matches ? Math.min(...[...text.children].map((child) => child.getBoundingClientRect().top)) : text.getBoundingClientRect().top;
+  // A heading only screen readers get is one pixel high and says nothing about the room.
+  const seen = [...text.children].filter((child) => child.offsetHeight > 1);
+  const first = PINNED.matches && seen.length > 0 ? Math.min(...seen.map((child) => child.getBoundingClientRect().top)) : text.getBoundingClientRect().top;
   return first - (PINNED.matches ? text : part).getBoundingClientRect().top;
 }
 
@@ -130,10 +155,13 @@ function measure() {
   const route = parts.flatMap((part) => {
     const top = part.getBoundingClientRect().top + window.scrollY;
     // Pinned parts hold still while they play. The others play while they come up the screen.
-    const from = isPinned || top === 0 ? top : top - height * 0.62;
+    // A list is as tall as what is in it, and is there once its end has come into the window.
+    const isList = part.dataset.part === "also";
+    const early = isList ? Math.max(0, height - part.offsetHeight) : 0;
+    const from = isPinned || top === 0 ? top - early : top - height * 0.62;
     const to = isPinned ? top + part.offsetHeight - height : top;
     const length = top === 0 && !isPinned ? height * 0.3 : to - from;
-    return stopsOf(part.dataset.part, world, isPinned, width, height, roomAbove(part) / height).map(([share, state]) => {
+    return stopsOf(part, world, isPinned, width, height, roomAbove(part) / height).map(([share, state]) => {
       const at = from + share * length;
       // Without pinning, a picture comes in with the gap above its text and then holds still under it.
       const below = isPinned ? 0 : Math.max(0, top - at) / height;
@@ -181,14 +209,15 @@ function stateAt(view, scroll) {
 function fadeTexts(view) {
   parts.forEach((part) => {
     const text = part.querySelector("[data-text]");
-    if (!view.isPinned) {
+    // A list has its own dark ground, so it can pass over the picture as it is.
+    if (!view.isPinned || part.dataset.part === "also") {
       text.style.opacity = "";
       return;
     }
     const box = part.getBoundingClientRect();
     const away = Math.max(box.top, view.height - box.bottom, 0) / view.height;
     const isLast = part === parts.at(-1);
-    text.style.opacity = String(1 - ease(Math.min(1, Math.max(0, (away - (isLast ? 0.2 : 0.1)) / 0.3))));
+    text.style.opacity = String(1 - ease(Math.min(1, Math.max(0, (away - (isLast ? 0.2 : 0.1)) / (isLast ? 0.3 : 0.24)))));
   });
 }
 
@@ -252,7 +281,7 @@ function start(lens) {
     event.preventDefault();
     history.pushState(null, "", link.hash);
     goTo(part, "smooth");
-    part.querySelector("h1, h2").focus({ preventScroll: true });
+    part.querySelector("h1, h2, h3").focus({ preventScroll: true });
   });
   window.addEventListener("popstate", () => {
     const part = parts.find((entry) => `#${entry.id}` === location.hash) ?? parts[0];
@@ -261,7 +290,7 @@ function start(lens) {
   // Tab can land on a link of a part that is still off screen or faded: show that part whole.
   document.addEventListener("focusin", (event) => {
     const part = event.target.closest?.("[data-part]");
-    if (!part || !view.isPinned || !event.target.matches(":focus-visible") || event.target.matches("h1, h2")) return;
+    if (!part || !view.isPinned || !event.target.matches(":focus-visible") || event.target.matches("h1, h2, h3")) return;
     if (Number(part.querySelector("[data-text]").style.opacity || 1) < 0.95) goTo(part, "instant");
   });
 

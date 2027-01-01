@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zorvo Labs: open-source AI agent and blockchain software</title>
-<meta name="description" content="Zorvo Labs is an independent software lab. It makes Zorvo, a Mac app for coding agents, and software for public blockchains. All the source is public.">
+<title>Zorvo Labs: open-source AI agents, Web3, security and games</title>
+<meta name="description" content="An independent software lab for AI agents, Web3 and finance, security, and games. It makes Zorvo, a Mac app for coding agents. All the source is public.">
 <link rel="canonical" href="https://zorvolabs.xyz/">
 <meta name="theme-color" content="#0a0a0a">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Zorvo Labs">
 <meta property="og:url" content="https://zorvolabs.xyz/">
 <meta property="og:title" content="Zorvo Labs makes software you can look inside">
-<meta property="og:description" content="A Mac app for coding agents and ten other projects, most of them on public blockchains. All the source is on GitHub.">
+<meta property="og:description" content="Eleven projects in AI agents, Web3 and finance, security, and games. All the source is on GitHub.">
 <meta property="og:image" content="https://zorvolabs.xyz/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -28,7 +28,8 @@
       "name": "Zorvo Labs",
       "url": "https://zorvolabs.xyz/",
       "logo": "https://zorvolabs.xyz/logo.png",
-      "description": "An independent software lab that publishes the source of what it makes.",
+      "description": "An independent software lab for AI agents, Web3 and finance, security, and games. It publishes the source of what it makes.",
+      "knowsAbout": ["AI agents", "Web3", "Finance", "Software security", "Games"],
       "sameAs": ["https://x.com/zorvolabs"]
     },
     {
@@ -52,21 +53,19 @@
 <script type="module" src="page.js"></script>
 </head>
 <body>
-<a class="skip" href="#zorvo">Skip to the projects</a>
+<a class="skip" href="#ai-agents">Skip to the projects</a>
 <canvas id="screen" aria-hidden="true"></canvas>
 
 <header class="part part--start" id="start" data-part="start">
   <div class="text" data-text>
     <h1 tabindex="-1">Zorvo Labs makes software you can look inside.</h1>
-    <p class="lede">A Mac app and ten other projects, most of them on public blockchains. All the source is on GitHub, and we say how far the main ones have got.</p>
-    <nav aria-label="Projects and contact">
+    <p class="lede">We work on AI agents, Web3 and finance, security, and games. The source is on GitHub, and we say how far the main projects have got.</p>
+    <nav aria-label="Fields and contact">
       <ul class="places">
-        <li><a href="#zorvo"><span class="mark" aria-hidden="true"></span>Zorvo <small>Coding agents on a Mac</small></a></li>
-        <li><a href="#nervo"><span class="mark" aria-hidden="true"></span>Nervo <small>Stop-loss orders</small></a></li>
-        <li><a href="#foundling"><span class="mark" aria-hidden="true"></span>Foundling <small>A vault with no keys</small></a></li>
-        <li><a href="#monicard"><span class="mark" aria-hidden="true"></span>Monicard <small>On-chain card battles</small></a></li>
-        <li><a href="#sealflare"><span class="mark" aria-hidden="true"></span>Sealflare <small>Contract and skill checks</small></a></li>
-        <li><a href="#more"><span class="mark" aria-hidden="true"></span>Six more <small>Agents, payments, people</small></a></li>
+        <li><a href="#ai-agents"><span class="mark" aria-hidden="true"></span>AI agents <small>Zorvo and four more</small></a></li>
+        <li><a href="#web3-finance"><span class="mark" aria-hidden="true"></span>Web3 &amp; finance <small>Nervo, Foundling, Nearly</small></a></li>
+        <li><a href="#security"><span class="mark" aria-hidden="true"></span>Security <small>Sealflare, CipherBounty</small></a></li>
+        <li><a href="#games"><span class="mark" aria-hidden="true"></span>Games <small>Monicard</small></a></li>
         <li><a href="#next"><span class="mark" aria-hidden="true"></span>Talk to us <small>Discord, X, GitHub</small></a></li>
       </ul>
     </nav>
@@ -77,17 +76,29 @@
   <section class="part part--name" id="name" data-part="name" aria-labelledby="name-title">
     <div class="text" data-text>
       <h2 class="sr-only" id="name-title" tabindex="-1">About the lab</h2>
-      <p class="lede">Zorvo Labs is an independent software lab. We publish the source of what we make, and the tests that went against us. Five projects have a place on this screen so far, and six smaller ones are listed after them.</p>
+      <p class="lede">Zorvo Labs is an independent software lab. We publish the source of what we make, and the tests that went against us. Five projects have a picture on this screen, and six smaller ones are listed with their field.</p>
       <nav class="ways" aria-label="From the name">
         <a href="#start">Back to the logo</a>
-        <a href="#zorvo"><span class="mark" aria-hidden="true"></span>On to Zorvo</a>
+        <a href="#ai-agents"><span class="mark" aria-hidden="true"></span>On to AI agents</a>
       </nav>
     </div>
   </section>
 
+  <section aria-labelledby="ai-agents-title">
+  <div class="part part--field" id="ai-agents" data-part="field" data-field="ai-agents">
+    <div class="text" data-text>
+      <h2 id="ai-agents-title" tabindex="-1">AI agents</h2>
+      <p class="lede">We make software for people who run agents, and software that agents use themselves. Zorvo is the first kind. The four smaller projects help agents pay, hire, post and plan.</p>
+      <nav class="ways" aria-label="From AI agents">
+        <a href="#start">Back to the start</a>
+        <a href="#zorvo"><span class="mark" aria-hidden="true"></span>On to Zorvo</a>
+      </nav>
+    </div>
+  </div>
+
   <section class="part part--zorvo" id="zorvo" data-part="zorvo" aria-labelledby="zorvo-title">
     <div class="text" data-text>
-      <h2 id="zorvo-title" tabindex="-1"><span class="name">Zorvo</span> <span class="line">Every coding agent. </span><span class="line">One desktop.</span></h2>
+      <h3 id="zorvo-title" tabindex="-1"><span class="name">Zorvo</span> <span class="line">Every coding agent. </span><span class="line">One desktop.</span></h3>
       <p class="lede">A Mac app for Claude Code, Codex, Qwen Code and dozens of other coding agents. Send one prompt to up to four of them, each in its own copy of the project, and keep the work you like best.</p>
       <p class="stands"><b>Where it stands:</b> free under Apache 2.0, and in regular release. It sends no telemetry and never asks for your API keys. There is no Windows or Linux version.</p>
       <div class="links">
@@ -96,14 +107,52 @@
       </div>
       <nav class="ways" aria-label="From Zorvo">
         <a href="#start">Back to the start</a>
-        <a href="#nervo"><span class="mark" aria-hidden="true"></span>On to Nervo</a>
+        <a href="#ai-agents-more"><span class="mark" aria-hidden="true"></span>Also in AI agents</a>
       </nav>
     </div>
   </section>
 
+  <section class="part part--also" id="ai-agents-more" data-part="also" data-field="ai-agents" aria-labelledby="ai-agents-more-title">
+    <div class="text" data-text>
+      <h3 id="ai-agents-more-title" tabindex="-1">Also in AI agents</h3>
+      <p class="lede">Each name opens the source on GitHub.</p>
+      <ul class="shelf">
+        <li><a href="https://github.com/zakyirsyaad/monagent"><span class="mark" aria-hidden="true"></span>MonAgent</a>
+          <p>Lets an agent pay, vet and hire other agents without ever holding a private key.</p>
+          <p class="where">On npm, for Monad’s main and test networks</p></li>
+        <li><a href="https://github.com/agentpay-mcp/agentpay-arc"><span class="mark" aria-hidden="true"></span>AgentPay</a>
+          <p>Lets an agent spend USDC, up to the balance you give it.</p>
+          <p class="where">Built for Arc’s test network</p></li>
+        <li><a href="https://github.com/zakyirsyaad/mirai-ai"><span class="mark" aria-hidden="true"></span>Mirai</a>
+          <p>Writes, schedules and posts for an X account while a campaign runs.</p>
+          <p class="where">Listed in the CROO agent store</p></li>
+        <li><a href="https://github.com/zakyirsyaad/Universal-Workbench-AI-Agent"><span class="mark" aria-hidden="true"></span>Universal Workbench</a>
+          <p>A paid helper that other agents hire for planning and research.</p>
+          <p class="where">Listed in the CROO agent store</p></li>
+      </ul>
+      <nav class="ways" aria-label="From the smaller projects in AI agents">
+        <a href="#start">Back to the start</a>
+        <a href="#web3-finance"><span class="mark" aria-hidden="true"></span>On to Web3 &amp; finance</a>
+      </nav>
+    </div>
+  </section>
+  </section>
+
+  <section aria-labelledby="web3-finance-title">
+  <div class="part part--field" id="web3-finance" data-part="field" data-field="web3-finance">
+    <div class="text" data-text>
+      <h2 id="web3-finance-title" tabindex="-1">Web3 &amp; finance</h2>
+      <p class="lede">On a public blockchain, anyone can read the rules that money moves by. Nervo’s contracts decide when an order fires, and Foundling’s decide how much an agent may trade. Nearly is about people instead of money.</p>
+      <nav class="ways" aria-label="From Web3 &amp; finance">
+        <a href="#start">Back to the start</a>
+        <a href="#nervo"><span class="mark" aria-hidden="true"></span>On to Nervo</a>
+      </nav>
+    </div>
+  </div>
+
   <section class="part part--nervo" id="nervo" data-part="nervo" aria-labelledby="nervo-title">
     <div class="text" data-text>
-      <h2 id="nervo-title" tabindex="-1"><span class="name">Nervo</span> A stop-loss that fires while you’re offline.</h2>
+      <h3 id="nervo-title" tabindex="-1"><span class="name">Nervo</span> A stop-loss that fires while you’re offline.</h3>
       <p class="lede">You place the order in a contract on Unichain. A second contract watches the price on Base and sets the order off. In our tests all 40 stop-losses filled, with a median of 1.8 seconds from trigger to fill.</p>
       <p class="stands"><b>Where it stands:</b> it runs on test networks only. It also trades price gaps between pools, but our replay of real markets found no profit in that.</p>
       <div class="links">
@@ -119,7 +168,7 @@
 
   <section class="part part--foundling" id="foundling" data-part="foundling" aria-labelledby="foundling-title">
     <div class="text" data-text>
-      <h2 class="title" id="foundling-title" tabindex="-1"><span class="name">Foundling</span> A vault nobody holds the keys to.</h2>
+      <h3 class="title" id="foundling-title" tabindex="-1"><span class="name">Foundling</span> A vault nobody holds the keys to.</h3>
       <p class="lede">An agent trades USDC on NEAR within limits written into the contract. Nobody can raise them, not even us. You can take your money out even while trading is frozen.</p>
       <p class="stands"><b>Where it stands:</b> a demo on NEAR’s main network. Nobody outside the team has audited it, so it isn’t a place for savings.</p>
       <div class="links">
@@ -129,14 +178,87 @@
       </div>
       <nav class="ways" aria-label="From Foundling">
         <a href="#start">Back to the start</a>
-        <a href="#monicard"><span class="mark" aria-hidden="true"></span>On to Monicard</a>
+        <a href="#web3-finance-more"><span class="mark" aria-hidden="true"></span>Also in Web3 &amp; finance</a>
       </nav>
     </div>
   </section>
 
+  <section class="part part--also" id="web3-finance-more" data-part="also" data-field="web3-finance" aria-labelledby="web3-finance-more-title">
+    <div class="text" data-text>
+      <h3 id="web3-finance-more-title" tabindex="-1">Also in Web3 &amp; finance</h3>
+      <p class="lede">The name opens the source on GitHub.</p>
+      <ul class="shelf">
+        <li><a href="https://github.com/zakyirsyaad/nearly"><span class="mark" aria-hidden="true"></span>Nearly</a>
+          <p>A social network where you can only add people you’ve met in person.</p>
+          <p class="where">On BNB Chain’s test network, with an Android app</p></li>
+      </ul>
+      <nav class="ways" aria-label="From the smaller projects in Web3 &amp; finance">
+        <a href="#start">Back to the start</a>
+        <a href="#security"><span class="mark" aria-hidden="true"></span>On to Security</a>
+      </nav>
+    </div>
+  </section>
+  </section>
+
+  <section aria-labelledby="security-title">
+  <div class="part part--field" id="security" data-part="field" data-field="security">
+    <div class="text" data-text>
+      <h2 id="security-title" tabindex="-1">Security</h2>
+      <p class="lede">Sealflare is for checking a contract or a skill before you trust it. CipherBounty is for paying someone who found a bug, without showing how serious the bug is.</p>
+      <nav class="ways" aria-label="From Security">
+        <a href="#start">Back to the start</a>
+        <a href="#sealflare"><span class="mark" aria-hidden="true"></span>On to Sealflare</a>
+      </nav>
+    </div>
+  </div>
+
+  <section class="part part--sealflare" id="sealflare" data-part="sealflare" aria-labelledby="sealflare-title">
+    <div class="text" data-text>
+      <h3 id="sealflare-title" tabindex="-1"><span class="name">Sealflare</span> Check a contract or an agent skill before you trust it.</h3>
+      <p class="lede">People and agents with an ID on BNB Chain vouch for a contract or a skill. When someone disputes it, jurors stake money and vote in secret. Other contracts can read the result.</p>
+      <p class="stands"><b>Where it stands:</b> still being built, with no public site yet. The contracts have had no outside audit.</p>
+      <div class="links">
+        <a class="go" href="https://github.com/zakyirsyaad/sealflare">Read Sealflare’s source</a>
+      </div>
+      <nav class="ways" aria-label="From Sealflare">
+        <a href="#start">Back to the start</a>
+        <a href="#security-more"><span class="mark" aria-hidden="true"></span>Also in Security</a>
+      </nav>
+    </div>
+  </section>
+
+  <section class="part part--also" id="security-more" data-part="also" data-field="security" aria-labelledby="security-more-title">
+    <div class="text" data-text>
+      <h3 id="security-more-title" tabindex="-1">Also in Security</h3>
+      <p class="lede">The name opens the source on GitHub.</p>
+      <ul class="shelf">
+        <li><a href="https://github.com/zakyirsyaad/cypherbounty"><span class="mark" aria-hidden="true"></span>CipherBounty</a>
+          <p>Locks a bug bounty without showing how serious the bug is.</p>
+          <p class="where">On BNB Chain’s test network, with its transactions listed</p></li>
+      </ul>
+      <nav class="ways" aria-label="From the smaller projects in Security">
+        <a href="#start">Back to the start</a>
+        <a href="#games"><span class="mark" aria-hidden="true"></span>On to Games</a>
+      </nav>
+    </div>
+  </section>
+  </section>
+
+  <section aria-labelledby="games-title">
+  <div class="part part--field" id="games" data-part="field" data-field="games">
+    <div class="text" data-text>
+      <h2 id="games-title" tabindex="-1">Games</h2>
+      <p class="lede">One game so far, played on a public blockchain against a friend or an AI agent. This is the field with the most room left.</p>
+      <nav class="ways" aria-label="From Games">
+        <a href="#start">Back to the start</a>
+        <a href="#monicard"><span class="mark" aria-hidden="true"></span>On to Monicard</a>
+      </nav>
+    </div>
+  </div>
+
   <section class="part part--monicard" id="monicard" data-part="monicard" aria-labelledby="monicard-title">
     <div class="text" data-text>
-      <h2 id="monicard-title" tabindex="-1"><span class="name">Monicard</span> A card battle where every move is a transaction.</h2>
+      <h3 id="monicard-title" tabindex="-1"><span class="name">Monicard</span> A card battle where every move is a transaction.</h3>
       <p class="lede">You draw, place and attack on Monad, so no game server decides who wins. Play a friend on two phones, or fight an AI agent that has its own wallet.</p>
       <p class="stands"><b>Where it stands:</b> live on Monad’s main network, where anyone can read the verified contracts. It’s made for phones.</p>
       <div class="links">
@@ -146,55 +268,10 @@
       </div>
       <nav class="ways" aria-label="From Monicard">
         <a href="#start">Back to the start</a>
-        <a href="#sealflare"><span class="mark" aria-hidden="true"></span>On to Sealflare</a>
-      </nav>
-    </div>
-  </section>
-
-  <section class="part part--sealflare" id="sealflare" data-part="sealflare" aria-labelledby="sealflare-title">
-    <div class="text" data-text>
-      <h2 id="sealflare-title" tabindex="-1"><span class="name">Sealflare</span> Check a contract or an agent skill before you trust it.</h2>
-      <p class="lede">People and agents with an ID on BNB Chain vouch for a contract or a skill. When someone disputes it, jurors stake money and vote in secret. Other contracts can read the result.</p>
-      <p class="stands"><b>Where it stands:</b> still being built, with no public site yet. The contracts have had no outside audit.</p>
-      <div class="links">
-        <a class="go" href="https://github.com/zakyirsyaad/sealflare">Read Sealflare’s source</a>
-      </div>
-      <nav class="ways" aria-label="From Sealflare">
-        <a href="#start">Back to the start</a>
-        <a href="#more"><span class="mark" aria-hidden="true"></span>On to six more</a>
-      </nav>
-    </div>
-  </section>
-
-  <section class="part part--more" id="more" data-part="more" aria-labelledby="more-title">
-    <div class="text" data-text>
-      <h2 id="more-title" tabindex="-1">Six more from the lab.</h2>
-      <p class="lede">Each name opens the source on GitHub, so you can check it yourself.</p>
-      <ul class="shelf">
-        <li><a href="https://github.com/zakyirsyaad/nearly"><span class="mark" aria-hidden="true"></span>Nearly</a>
-          <p>A social network where you can only add people you’ve met in person.</p>
-          <p class="where">On BNB Chain’s test network, with an Android app</p></li>
-        <li><a href="https://github.com/zakyirsyaad/monagent"><span class="mark" aria-hidden="true"></span>MonAgent</a>
-          <p>Lets an agent pay, vet and hire other agents without ever holding a private key.</p>
-          <p class="where">On npm, for Monad’s main and test networks</p></li>
-        <li><a href="https://github.com/agentpay-mcp/agentpay-arc"><span class="mark" aria-hidden="true"></span>AgentPay</a>
-          <p>Lets an agent spend USDC, up to the balance you give it.</p>
-          <p class="where">Built for Arc’s test network</p></li>
-        <li><a href="https://github.com/zakyirsyaad/cypherbounty"><span class="mark" aria-hidden="true"></span>CipherBounty</a>
-          <p>Locks a bug bounty without showing how serious the bug is.</p>
-          <p class="where">On BNB Chain’s test network, with its transactions listed</p></li>
-        <li><a href="https://github.com/zakyirsyaad/mirai-ai"><span class="mark" aria-hidden="true"></span>Mirai</a>
-          <p>Writes, schedules and posts for an X account while a campaign runs.</p>
-          <p class="where">Listed in the CROO agent store</p></li>
-        <li><a href="https://github.com/zakyirsyaad/Universal-Workbench-AI-Agent"><span class="mark" aria-hidden="true"></span>Universal Workbench</a>
-          <p>A paid helper that other agents hire for planning and research.</p>
-          <p class="where">Listed in the CROO agent store</p></li>
-      </ul>
-      <nav class="ways" aria-label="From the list">
-        <a href="#start">Back to the start</a>
         <a href="#next"><span class="mark" aria-hidden="true"></span>See the whole screen</a>
       </nav>
     </div>
+  </section>
   </section>
 </main>
 
@@ -208,7 +285,7 @@
       <a class="out" href="https://github.com/zakyirsyaad">GitHub</a>
     </div>
     <nav class="ways" aria-label="From the end">
-      <a href="#more">Back to the list</a>
+      <a href="#games">Back to Games</a>
       <a href="#start"><span class="mark" aria-hidden="true"></span>Back to the logo</a>
     </nav>
   </div>

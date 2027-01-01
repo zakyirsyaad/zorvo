@@ -5,8 +5,8 @@ version: 2
 updates:
   - package-ecosystem: npm
     # The second folder pins the Tauri CLI that scripts/sign-release.mjs signs with, on its
-    # own, away from the project's dependencies. One group, so both move in one pull
-    # request: scripts/updater-signer.test.mjs fails while they differ.
+    # own, away from the project's dependencies. scripts/updater-signer.test.mjs fails while
+    # the two folders' versions differ.
     directories:
       - /
       - /scripts/updater-signer
@@ -15,6 +15,12 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      # First, since a package joins the first group it matches. An open pull request is
+      # refreshed only in the folders it already changes, so a CLI version that ends its
+      # cooldown while the npm one is open would move in the root alone. In a group of its
+      # own, the pull request is made once the version is ready in both folders.
+      tauri-cli:
+        patterns: ["@tauri-apps/cli"]
       npm:
         patterns: ["*"]
         update-types: [minor, patch]

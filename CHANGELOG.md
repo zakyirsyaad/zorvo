@@ -4,6 +4,8 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-27
+
 ### Changed
 
 - **Zorvo stays quick while an agent writes.** With many saved sessions, every bit of streamed text drew the whole session list, every open diff, JSON tree and CSV table again. They are now drawn again only when they change. A session in its own window gets at most ten updates a second, with only the messages that changed.
@@ -862,7 +864,8 @@ Tagged but never published; its fix shipped in 0.11.2.
 
 - Approval safety, terminal handling, the stream parser and working folders. ([#1])
 
-[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.29.3...HEAD
+[Unreleased]: https://github.com/zakyirsyaad/zorvo/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/zakyirsyaad/zorvo/compare/v0.29.3...v0.30.0
 [0.29.3]: https://github.com/zakyirsyaad/zorvo/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/zakyirsyaad/zorvo/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/zakyirsyaad/zorvo/compare/v0.29.0...v0.29.1

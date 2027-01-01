@@ -8,7 +8,7 @@ fonts (`@fontsource-variable`) and its agent logos (`src/assets/agents/`).
 ```bash
 pnpm install                      # from the repository root
 pnpm --filter zorvo-site dev      # http://localhost:3100
-SITE_URL=https://zorvolabs.xyz pnpm --filter zorvo-site build   # writes site/out/
+SITE_URL=https://ai.zorvolabs.xyz pnpm --filter zorvo-site build   # writes site/out/
 ```
 
 `out/` is plain files: any static host serves it. The site has no client components, so the build
@@ -36,8 +36,8 @@ environment variable such as `SITE_URL` has no new commit to compare, and would
 otherwise be skipped.
 
 The canonical URL, sitemap and Open Graph links use `SITE_URL` if set,
-otherwise Vercel's production domain, so adding a custom domain in Vercel
-moves them with it. A build anywhere else needs `SITE_URL`: without it the
+otherwise Vercel's production domain. The Vercel project sets `SITE_URL` to
+`https://ai.zorvolabs.xyz` for production; `zorvolabs.xyz` is the lab's own site (`labs/`). A build anywhere else needs `SITE_URL`: without it the
 build fails instead of publishing localhost links.
 
 The CSP allows only the site's own origin, so it also blocks the Vercel

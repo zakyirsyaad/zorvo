@@ -6,347 +6,221 @@
 
 <p align="center">
   <strong>Every coding agent. One desktop.</strong><br>
-  One Mac app for Claude Code, Codex, Qwen Code, Antigravity and the other agents in the
-  <a href="https://agentclientprotocol.com">ACP registry</a>, each in a real chat.
+  A free, open-source Mac app for Claude Code, Codex, Qwen Code, Antigravity and the other agents in the
+  <a href="https://agentclientprotocol.com">ACP registry</a>.
 </p>
 
 <p align="center">
   <a href="https://github.com/zakyirsyaad/zorvo/releases/latest"><img src="https://img.shields.io/github/v/release/zakyirsyaad/zorvo?label=latest" alt="Latest release"></a>
   <a href="https://github.com/zakyirsyaad/zorvo/releases"><img src="https://img.shields.io/github/downloads/zakyirsyaad/zorvo/Zorvo-mac.dmg?label=downloads" alt="Downloads of Zorvo-mac.dmg, all releases"></a>
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-lightgrey" alt="macOS on Apple Silicon or Intel">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-lightgrey" alt="Apache License 2.0"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/zakyirsyaad/zorvo/releases/latest/download/Zorvo-mac.dmg"><strong>Download for Mac</strong></a>
   ·
-  <a href="https://zorvolabs.xyz">Website</a>
+  <a href="https://ai.zorvolabs.xyz">Website</a>
   ·
-  <a href="https://zorvolabs.xyz/docs/">Docs</a>
-  ·
-  <a href="https://github.com/zakyirsyaad/zorvo/releases">All releases</a>
+  <a href="https://ai.zorvolabs.xyz/docs/">Docs</a>
   ·
   <a href="CHANGELOG.md">Changelog</a>
+  ·
+  <a href="https://discord.gg/Nrfp5gUgdp">Discord</a>
   ·
   <a href="https://github.com/zakyirsyaad/zorvo/issues/new/choose">Report a problem</a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/zorvo-reel.gif" alt="A short tour of Zorvo: one prompt sent to four agents, keeping the best result, handing a task to another agent, and reviewing a diff line by line." width="600">
+  <img src="docs/assets/screenshot-compare.png" alt="Three agents given the same prompt in Zorvo. Claude Agent, Codex and Qwen Code each have a card with the files they changed, their last message, and Open and Pick buttons." width="880">
 </p>
 
-**New in 0.25:** warm ACP connection pooling and draft pre-warming cut session
-startup time, agent activity phases and a background-task line keep long runs
-and background work visible without locking the composer, and streaming
-optimizations keep long sessions smooth. 0.24 added one-click **Run in
-terminal** (`▷`) for shell blocks and `read_terminal` for agents, a flush
-edge-to-edge split layout, a streamlined draft agent selector, and global macOS
-shortcuts; 0.23 added continuing conversations with another agent, sidebar
-folder menus, and inline PR check badges; from 0.14.1, Zorvo is signed and
-notarized by Apple. The [changelog](CHANGELOG.md) has the rest.
-
-> **NEAR hackathon judges:** start with [docs/hackathon/README.md](docs/hackathon/README.md). The
-> submitted state is the tag
-> [`hackathon-submission`](https://github.com/zakyirsyaad/zorvo/tree/hackathon-submission). The author's
-> one other submission, [Foundling](https://github.com/zakyirsyaad/foundling), shares no code, contract
-> or service with Zorvo. The submitted Private mode was removed after v0.29.3.
-
-## Contents
-
-- [Quick start](#quick-start)
-- [What you can do](#what-you-can-do)
-- [Supported agents](#supported-agents)
-- [Requirements](#requirements)
-- [Install](#install)
-- [Getting started](#getting-started)
-- [Privacy and your data](#privacy-and-your-data)
-- [Troubleshooting](#troubleshooting)
-- [Questions](#questions)
-- [Feedback and security](#feedback-and-security)
-- [Development](#development)
-- [License](#license)
+Zorvo runs the coding agents you already use, each in a chat with its own
+models, modes and slash commands. Send one prompt to several agents and keep the
+result you like, have one agent review another's work, and read every change
+before you commit it. Agents sign in with their own tools, and your sessions
+stay on your Mac.
 
 ## Quick start
 
-1. [Download **Zorvo-mac.dmg**](https://github.com/zakyirsyaad/zorvo/releases/latest/download/Zorvo-mac.dmg),
-   open it, and drag Zorvo into **Applications**.
+1. [Download **Zorvo-mac.dmg**](https://github.com/zakyirsyaad/zorvo/releases/latest/download/Zorvo-mac.dmg)
+   and drag Zorvo into **Applications**.
 2. Open Zorvo. macOS asks once whether to open an app you downloaded from the
-   internet: click **Open** ([details](#open-zorvo-the-first-time)).
-3. On the welcome screen, tick the agents you'll use, press **Install** next to
-   any that are not on your Mac (Zorvo brings Node.js or `uv` when an agent
-   needs them), pick a project folder and press **Start**.
+   internet: click **Open**.
+3. Tick the agents you'll use and press **Install** next to any that are not on
+   your Mac. Pick a project folder and press **Start**.
 4. Type your first message. If the agent needs you to sign in, the session
    shows how before you send.
 
+The [quickstart guide](https://ai.zorvolabs.xyz/docs/quickstart/) walks through a
+first session.
+
 ## What you can do
 
-### Work with any agent
+### Compare agents on one prompt
 
-<p align="center">
-  <img src="docs/assets/screenshot-chat.png" alt="A Codex session in Zorvo: the chat shows the file it read, the diff of its edit and the command it ran. Sessions of other agents are in the sidebar, and a card beside the chat lists the changes, files and branch." width="820">
-</p>
-
-- **The agent's own options.** Zorvo talks to every agent over the
-  [Agent Client Protocol](https://agentclientprotocol.com), so you get its real
-  models, effort levels, modes and slash commands, including the ones your
-  skills and plugins add.
-- **An agent catalog.** Settings → Agents lists every agent in the ACP
-  registry. Add, install, update and remove agents there.
-- **Sign in without leaving the app.** An agent's own login, or its own setup
-  (Qwen Code: **Open setup in terminal**), runs in a terminal inside Zorvo.
-  Press **I've signed in** (or **I'm done** after a setup) and Zorvo checks;
-  **Cancel** stops it without checking. A sign-in card leads with one button
-  and folds the other ways under it, and a way that needs an API key shows the
-  `export` line to add to your shell, with **Copy**. The **Agents** button next
-  to Settings and each row in Settings → Agents say whether an agent is
-  **Ready**, **Needs sign-in** or **Not checked yet**, and you can sign in or
-  check from either without leaving your session. A new session shows the
-  sign-in card before you send.
-- **Answer the agent's questions.** When an agent needs an answer from you, it
-  can show a form or a question card in the chat, or send you to a web page.
-- **Pick up where you left off.** Continue a session you started in an agent's
-  own CLI, and sessions resume after a restart.
-- **Continue with another agent.** Pick another agent from the composer's agent
-  menu, and your next message opens a session with that agent carrying the
-  conversation so far, or pick one from **Fork from here** under any reply. The
-  new session marks where it continued.
-- **Compare agents.** In a git repository, tick up to four agents at the top
-  of the new-session card, choose each one's model beside its name, and send
-  one prompt to all of them. Each agent works in its own worktree and uses its
-  own quota. One card per agent says how its turn is going, what it changed and
-  what it said last; **Pick** keeps one after you confirm. The others stop and
-  are archived, and their worktrees stay.
-
-<p align="center">
-  <img src="docs/assets/screenshot-compare.png" alt="A compare run: one card each for Claude Agent, Codex and Qwen Code, with the files each changed, its last message, and Open and Pick buttons." width="820">
-</p>
+In a git repository, press **Compare** in a new session, add up to four agents
+and choose each one's model. Each agent works in its own git worktree, so they
+never touch each other's files. A card per agent shows how its turn is going, what it
+changed and what it said last. **Pick** keeps one; the others stop and are
+archived, and their worktrees stay. Each agent uses its own quota.
+[How comparing works](https://ai.zorvolabs.xyz/docs/compare/)
 
 ### Let agents work together
 
-- **Hand a task to another agent.** Start a message with `@Codex` and the
-  task, choose **Delegate to another agent** in the session's ⋯ menu, or ask
-  the agent in plain words ("then have Qwen Code review it"). The other agent
-  works in the same folder, and its answer comes back as a report.
-- **You allow it first.** The first time an agent asks to hand off work in a
-  session, a card shows who asks, which agent the task is for, the folder and
-  the task. **Allow for this session** covers that session's later tasks;
-  **Deny** ends the request.
-- **Agents can open sessions.** An agent can open a new session from a brief
-  it writes: in the same folder, in a worktree of its own, or in another
-  folder Zorvo knows, which asks every time. At most four sessions and
-  helpers an agent started work at once, and you stay in the session you are
-  in.
-- **Follow subagents and commands.** A subagent or a shell command an agent
-  started opens as a tab beside the chat. With Claude Code and Qwen Code you
-  see a subagent's steps as they arrive.
+- **Hand over a task.** Start a message with `@Codex` and the task, or ask in
+  plain words: "then have Qwen Code review it". The other agent works in its own
+  session and its answer comes back as a report.
+- **You allow it first.** The first time an agent asks to hand off work, a card
+  shows who asks, which agent the task is for, the folder and the task.
+- **Switch agents mid-conversation.** Pick another agent in the composer, and
+  your next message opens a session with it that carries the conversation so far.
 
-### Stay in control
+[How delegating works](https://ai.zorvolabs.xyz/docs/delegate/)
 
-- **Approve what the agent does.** Permission requests appear in the chat with
-  the agent's own choices, and every new session starts in the safest mode its
-  agent offers.
-- **See what the agent made, as a page.** An agent can show you a report, a
-  diagram or a small dashboard as a web page beside the chat. Ask for a change
-  and you get a new version; older versions stay, **Export** saves the page as
-  one HTML file, and **Artifacts** in the sidebar lists the pages of every
-  session. Press **Comment** above a page to mark text or a part of it, write
-  what should change, and add your comments to your next message.
-- **A picture inside the reply.** For something small, such as a flow, a
-  comparison or a rough layout, an agent can draw it right in its answer. The
-  picture follows the light and dark theme. Fold it, **Expand** it, or use its
-  menu to copy it as an image or save it as SVG, HTML or PNG. Nothing in it
-  runs and it has no links; for a page you can click through, the agent shows
-  a page instead.
-- **Several screens on one canvas.** For a flow or variants of a screen, an
-  agent can lay out artboards in sections on a canvas you pan and zoom.
-  Comment on an artboard, **Pick** a variant, ask the agent to **Build this**
-  screen in your repository, or **Export** artboards as PNG or PDF. The canvas
-  is a folder in your project (`canvas.json` and one HTML file per artboard),
-  so git keeps it and deleting the session keeps it.
-- **Videos made on your Mac.** Ask an agent for a video or motion graphics and
-  it writes a composition (a page that moves, with a `motion.json`) in your
-  project. Zorvo previews it beside the chat with a play head, and renders an
-  MP4 of each format you asked for, with sound only when you ask. **Export**
-  saves one format or all of them. For a video with footage, such as a screen
-  recording, an agent may use Remotion in your project instead. A video an agent
-  shows, such as a Remotion render, plays in the chat's card and the Artifacts
-  tab, and the Files tab plays the videos in your project.
-- **Your project's design system, read first.** A folder with a
-  `design-system.json` (a brand book, tokens and components, as Claude Design
-  lays them out) is a design system. Before an agent designs a page, a canvas
-  or a motion, Zorvo tells it which systems the session's folder holds and
-  which is the default. Zorvo looks only in that folder and below it, never
-  above it, so a session in a subfolder does not see a system at the
-  repository's root. An agent can also make one for you, from your code or
-  from brand files you give it, and Zorvo shows it beside the chat: its brand
-  book, colours and type in each theme, and every component's live preview.
-  A canvas that names the system loads its tokens, and **Theme** switches
-  every artboard. Comment on a token, a component or a passage of the brand
-  book, and when the system was made from your code Zorvo says when that code
-  changed; **Sync again** puts a message for the agent in your composer.
-- **Reply to part of a reply.** Select text in the chat to copy it, or press
-  **Reply** to quote it in your next message.
-- **Read back without losing your place.** The chat follows the agent's reply
-  while you are at the bottom. Scroll up and it stays where you are; the round
-  arrow over the message box takes you back to the newest message.
-- **A next step when a turn ends.** Under the agent's last reply, a box shows
-  what changed in the repository, the agent's short recap and its question,
-  with buttons such as **Commit**, **Push**, **Create PR**, **Merge**, or up to
-  three custom replies from the agent. A button sends its words as your
-  message, so the agent does the work with its own tools.
-- **A session overview beside the chat.** A panel on the right of the chat
-  says where the session works (its changes, its folder, its branch), what is
-  running, the files you attached, the pages and files the agent made, and the
-  pull requests it opened with inline check badges. A click opens the matching
-  tab, and the top-bar button beside **Inspector** opens and closes the panel
-  (showing a dot when tasks are running while it is closed).
-- **Let an agent look at another app (optional).** Turn on computer use in
-  Settings to let an agent inspect macOS app windows you explicitly allow per
-  session. Looking only — Zorvo does not click or type in other apps.
-- **One inspector beside the chat.** The top bar's **Inspector** button opens a
-  panel with six tabs: Changes, Activity, Files, Artifacts, Browser and
-  Terminal. Drag its edge to resize it; Zorvo remembers the width.
-- **A browser in the session.** The **Browser** tab opens the pages you or the
-  agent choose, in a WebKit view of its own. **Expand** gives it the whole
-  window and **Shrink** brings the chat back, with the page as you left it;
-  its edge drags as wide as the window allows. **Choose File** on a page opens
-  the macOS file picker. An agent can upload a file from the session's folder
-  to a page you are signed in to: a card first names the files and the site,
-  and nothing is sent until you allow it.
-- **See what an agent did.** The Activity tab lists, turn by turn, the files it
-  reported, the commands it ran and the permissions you answered, and shows
-  files git says changed that it did not report. It is the agent's own report,
-  and it says so.
-- **See every change.** The Changes tab shows each changed file with its counts
-  and diff, and lets you commit the files you choose. **Discard** (or
-  **Delete**, for a new file) undoes one file, after a second click to confirm.
-  The full diff review opens in the chat's place, with the files listed on the
-  left.
-- **Comment on lines of a diff.** Leave comments on the lines an agent changed,
-  in the Changes tab or the full review, add them to your message, read or edit
-  it, and send it. The agent gets each comment with its file, its line and the
-  line itself. A comment that no longer matches its line says **Outdated**
-  instead of moving to another one.
+### See what an agent does
 
-  <p align="center">
-    <img src="docs/assets/screenshot-review.png" alt="The full diff review: changed files on the left, the diff of Checkout.tsx on the right, and a comment under line 23." width="820">
-  </p>
+<p align="center">
+  <img src="docs/assets/screenshot-chat.png" alt="A Codex session in Zorvo. The chat shows the file it read, the diff of its edit and the command it ran. A card beside the chat lists the changes, files and branch." width="820">
+</p>
 
-- **Know when an agent is stuck.** If an agent reports failed requests, or has
-  sent nothing for three minutes (five while a command or tool runs), Zorvo
-  says so under **Working…**, with a Stop button. If the agent has not stopped ten seconds after **Stop**, **End
-  agent** ends its process.
-- **Follow your pull requests.** The session's overview lists every pull
-  request the agent opened in it, newest first, with how its checks stand; the
-  session's row in the sidebar marks the newest one. A session whose agent
-  opened none shows the pull request of the branch it works on. All of it is
-  read with your own `gh`.
-- **Connect to GitHub.** **Settings → GitHub** shows whether your
-  GitHub CLI is installed and signed in. If it is not signed in, **Connect**
-  opens a terminal where `gh` signs you in through your browser; `gh` asks a few
-  questions there, such as which Git protocol you use, and you answer them in
-  the terminal. Once you are connected, the sidebar shows your GitHub name
-  instead of your git name.
+- **Approve its actions.** Permission requests and questions appear in the chat.
+  Every new session starts in the safest mode its agent offers.
+- **Follow the work.** Edits, commands, subagents and background tasks show as
+  they happen. The Activity tab also lists files git says changed that the agent
+  did not report.
+- **Know when it is stuck.** Zorvo says so when an agent's requests fail or it
+  goes quiet, and **End agent** ends one that ignores **Stop**.
+- **Queue the next message** while the agent works. Closing the window keeps
+  your agents working; click the Dock icon to bring it back.
 
-### Keep your work organized
+### Review and ship the changes
 
-- **Sessions by folder.** Sessions are titled from your first message and saved
-  on your Mac. Each row says in words what its agent is doing ("Working",
-  "Waiting for you", "Finished, unread"). Rename, pin and archive them, or open
-  one in its own window. Right-click a project folder (or use its hover `⋯`
-  menu) to start a new session, reveal it in Finder, copy its path, collapse or
-  expand it, archive idle sessions, or remove the project from Zorvo without
-  deleting files on disk. **Hide sidebar** gives the chat the whole window.
-  Closing Zorvo's window keeps your agents working: click the Dock icon to bring
-  it back, or quit Zorvo to end it.
-- **Fork and rewind.** Fork any reply into a new session, or rewind to before
-  one of your messages and send it again, edited. **Rewind + files** also puts
-  back the files the agent reported changing since that message, from a git
-  snapshot Zorvo takes before each turn.
-- **Worktrees.** Run a session in its own git worktree on an `agent/<title>`
-  branch, so agents in the same repository never edit the same files.
-- **A terminal where the agent works.** The inspector's **Terminal** tab opens
-  a shell in the session's folder, with a tab per shell. Shells keep running
-  when you switch tabs or close the inspector.
-- **Read a file without leaving Zorvo.** The **Files** tab marks changed files
-  and opens a file with its changed lines marked. Select lines to add them to
-  your message. Images and PDFs open there too.
-- **A composer that knows your project.** Mention files with `@`, run the
-  agent's commands with `/`, and drop files or pictures onto the window, or
-  paste a screenshot.
-- **See what fills the context.** Click the context meter under the message
-  box to open the Context tab: how full the agent's context is, what is left,
-  what the session cost, and how it grew turn by turn. Qwen Code reports what
-  fills it; for other agents Zorvo estimates and marks each value with ~.
+<p align="center">
+  <img src="docs/assets/screenshot-review.png" alt="The full diff review in Zorvo: changed files on the left, the diff of Checkout.tsx on the right, and a comment under line 23." width="820">
+</p>
+
+- **Comment on lines.** Leave comments on a diff, add them to your message and
+  send. The agent gets each one with its file, its line and the line itself.
+- **Commit what you choose.** Tick files in the Changes tab, or discard one.
+- **Take the next step.** After a turn that changed files, buttons such as
+  **Commit**, **Push** and **Create PR** ask the agent to do it with its own
+  tools.
+- **Follow pull requests** and their checks, read with your own `gh`.
+- **Go back.** **Rewind** returns the conversation to an earlier message, and
+  **Rewind + files** also restores the files the agent reported changing.
+  **Fork** starts a new session from any reply.
+
+[How reviewing works](https://ai.zorvolabs.xyz/docs/review/)
+
+### Make things you can look at
+
+Ask an agent for something visual, and it shows beside the chat or in the reply:
+
+| Ask for | You get |
+|---|---|
+| A report, chart or prototype | A web page with versions. Comment on any part of it, and export it as one HTML file. |
+| A flow, or variants of a screen | A canvas of artboards. **Pick** a variant, or ask the agent to **Build this**. |
+| A quick diagram | A picture inside the reply, which you can save as SVG, HTML or PNG. |
+| A video or motion graphics | A preview with a play head, and an MP4 rendered on your Mac. |
+| A design system | Tokens, components and a brand book in your repository, which agents read before they design. |
+
+[How pages and canvases work](https://ai.zorvolabs.xyz/docs/output/)
+
+<details>
+<summary><strong>More in the app</strong></summary>
+
+- **Terminal.** A shell in the session's folder, with a tab per shell. **Run**
+  on a command in a reply sends it there, and an agent can read what your
+  terminal shows.
+- **Browser.** Pages open beside the chat in a WebKit view of their own. An
+  agent asks before it uses the browser, and asks again before it uploads a
+  file.
+- **Files.** Changed files and lines are marked. Markdown, JSON, YAML, CSV,
+  Word documents, images, PDFs and videos open in place. Select lines to add
+  them to your message.
+- **Context.** See how full the agent's context is, what the session cost and
+  how it grew turn by turn. Qwen Code reports what fills it; for other agents
+  Zorvo estimates and marks each value with ~.
+- **Worktrees.** Give a session its own git worktree on an `agent/<title>`
+  branch.
+- **Earlier sessions.** Continue one you started in an agent's own CLI, when
+  the agent can list its sessions.
+- **Composer.** Mention files with `@`, run the agent's commands with `/`, drop
+  files onto the window or paste a screenshot.
+- **Sidebar.** Sessions are grouped by folder, and each row says what its agent
+  is doing. Rename, pin, archive or open a session in its own window.
+- **Computer use (off until you turn it on).** An agent can look at windows of
+  the Mac apps you allow. It cannot click or type in them.
+
+| Shortcut | Action |
+|---|---|
+| <kbd>⌘</kbd> <kbd>N</kbd> | New session |
+| <kbd>⌘</kbd> <kbd>K</kbd> | Search sessions |
+| <kbd>⌘</kbd> <kbd>B</kbd> | Show or hide the sidebar |
+| <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>I</kbd> | Open or close the inspector |
+| <kbd>⌘</kbd> <kbd>.</kbd> | Stop the agent's turn |
+| <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⌘</kbd> <kbd>]</kbd> | Back and forward |
+| <kbd>⌘</kbd> <kbd>,</kbd> | Settings |
+
+</details>
 
 ## Supported agents
 
+**Claude Code** (listed as Claude Agent), **Codex** and **Qwen Code** are on by
+default, along with any registry agent already installed on your Mac. Add the
+others, such as Antigravity, OpenCode or Pi, from **Settings → Agents**.
+
 Zorvo lists every agent in the [ACP registry](https://agentclientprotocol.com)
 and runs the ones it can verify: a download needs a published SHA-256 checksum,
-and a package must be pinned to one version. Agents that fail that check appear
-under **Not available** in **Settings → Agents**, with the reason.
-**Claude Code, Codex and Qwen Code** are on by default, along with any registry
-agent already installed on your Mac. Add the others, such as Antigravity, from
-**Settings → Agents**.
+and a package must be pinned to one version. The rest appear under **Not
+available**, with the reason. New versions are offered as soon as the registry
+lists them, and you choose when to update.
 
-Every agent works the same way in Zorvo: its own models, effort and modes,
-approvals in the chat, fork and rewind. A session continues after a restart
-when its agent can resume or reload sessions; an agent that cannot says so.
-
-A new version of an agent is offered as soon as the ACP registry lists it,
-and never one the registry has withdrawn.
+What an agent can do depends on the agent. For example, a session continues
+after a restart when its agent can resume or reload it; one that cannot says so.
+[More about agents](https://ai.zorvolabs.xyz/docs/agents/)
 
 ## Requirements
 
 - **A Mac** with Apple Silicon or Intel.
-- **Node.js 22 or newer** for the agents that come as npm packages (Claude
-  Code, Codex, Qwen Code and many others). If yours is missing or older, Zorvo
-  installs its own when you install such an agent. Zorvo installs the agent's
-  package into its own folder with `npm` and starts it from there, so starting
-  a session downloads nothing.
-- **An account with at least one agent.** Each agent signs in with its own
-  tools; Zorvo never asks for your API keys.
+- **An account with at least one agent.** You sign in from Zorvo, or once in a
+  terminal:
 
-  | Agent | Sign in | Optional global install |
+  | Agent | In Zorvo | In a terminal |
   |---|---|---|
-  | Claude Code | The sign-in panel in Zorvo, or `claude` then `/login` | `npm i -g @anthropic-ai/claude-code` |
-  | Codex | The sign-in panel in Zorvo, or `codex login` | `npm i -g @openai/codex` |
-  | Qwen Code | **Set up Qwen Code** in a new session, or run `qwen` once in a terminal | `npm i -g @qwen-code/qwen-code` |
+  | Claude Code | The sign-in panel | `claude`, then `/login` |
+  | Codex | The sign-in panel | `codex login` |
+  | Qwen Code | **Open setup in terminal** in a new session | `qwen` |
 
-  A global install is not needed; it only makes an agent show up as installed
-  before you first use it.
-- **Optional: the [GitHub CLI](https://cli.github.com)**, signed in with
-  `gh auth login` or with **Connect** in **Settings → GitHub**, to see pull
-  requests and their checks and to show your GitHub name in the sidebar.
+- **Node.js 22 or newer** for agents that come as npm packages, such as the
+  three above. If yours is missing or older, Zorvo installs its own copy when
+  you install such an agent.
+- **Optional: the [GitHub CLI](https://cli.github.com)**, for pull requests and
+  their checks. **Settings → GitHub** connects it.
 
-Zorvo reads your login shell's environment, so it finds whatever your terminal
+Zorvo reads your login shell's environment, so it finds what your terminal
 finds. If you install an agent while Zorvo runs, click **Check again** in
-Settings → Agents.
+**Settings → Agents**.
 
 ## Install
 
-### Download
-
-Download [**Zorvo-mac.dmg**](https://github.com/zakyirsyaad/zorvo/releases/latest/download/Zorvo-mac.dmg)
-from the latest release. One file works on both Apple Silicon and Intel Macs.
-Open it and drag **Zorvo** into **Applications**.
-
-Or install it with [Homebrew](https://brew.sh):
+Download [**Zorvo-mac.dmg**](https://github.com/zakyirsyaad/zorvo/releases/latest/download/Zorvo-mac.dmg),
+open it and drag **Zorvo** into **Applications**. One file works on both Apple
+Silicon and Intel Macs. Or install it with [Homebrew](https://brew.sh):
 
 ```bash
 brew install --cask zakyirsyaad/tap/zorvo
 ```
 
+The Homebrew version can be behind the latest release. Zorvo then offers the
+update itself when you open it.
+
 ### Open Zorvo the first time
 
-From 0.14.1, Zorvo is signed with a Developer ID and notarized by Apple. The
-first time you open it from Applications, macOS asks whether to open an app you
-downloaded from the internet. Click **Open**; from then on it opens without
-asking.
-
-Versions before 0.14.1 are not signed, and macOS blocks them. Install the
-latest release instead. If you need an older one, open it once, then go to
-**System Settings → Privacy & Security** and click **Open Anyway** next to the
-message about Zorvo.
+Zorvo is signed with a Developer ID and notarized by Apple. The first time you
+open it, macOS asks whether to open an app you downloaded from the internet.
+Click **Open**; from then on it opens without asking.
 
 ### Check your download
 
@@ -363,26 +237,11 @@ download Zorvo from this repository's
 
 ### Update
 
-From 0.6.0 on, Zorvo tells you when a newer version exists: a card in the bottom
-right of the window says "Zorvo X.Y.Z is ready". Click **Update & restart** and
-Zorvo downloads the update, checks its signature, installs it and opens again.
-**Later** hides the notice until you next start Zorvo. Agents that are working
-stop, and open terminals end, when Zorvo restarts; the card says how many, so
-update when the agents are idle and nothing runs in a terminal. Your sessions
-are kept: they are stored outside the app. **Settings → General** shows when
-Zorvo last checked, with **Check now**.
-
-A copy that runs from the disk image, or from any other read-only place, cannot
-update itself there: drag Zorvo into Applications, open it from there, and
-update again.
-
-Updating from 0.14.0 or earlier to 0.14.1 or later changes how Zorvo is signed,
-so macOS treats it as a new app once. It may ask again for access to your
-folders. After that, updates keep your permissions.
-
-Copies older than 0.6.0 cannot update themselves. Update those once by hand:
-download the newest DMG and replace Zorvo in Applications. The same works if an
-update ever fails and you would rather not retry.
+When a newer version exists, a card in the window says "Zorvo X.Y.Z is ready".
+**Update & restart** downloads it, checks its signature, installs it and opens
+Zorvo again. Your sessions are kept, but agents that are working stop and open
+terminals end; the card says how many. **Later** hides the card until you next
+start Zorvo, and **Settings → General** has **Check now**.
 
 ### Uninstall
 
@@ -390,192 +249,171 @@ Quit Zorvo and move it from Applications to the Trash. To remove your data as
 well, delete `~/Library/Application Support/xyz.zorvo.desktop/`. It holds your
 sessions, their worktrees and the agents Zorvo installed.
 
-### Coming from Agent Desktop
+<details>
+<summary><strong>Coming from an older version, or from Agent Desktop</strong></summary>
 
-Zorvo is installed next to the old Agent Desktop app and copies its sessions on
-first launch. Then delete Agent Desktop from Applications: both apps share the
-old sessions' worktrees, so deleting a session in one would remove its worktree
-in the other. macOS asks again for notification and folder permissions.
+- **From 0.14.0 or earlier.** Zorvo is signed since 0.14.1, so macOS treats the
+  update as a new app once and may ask again for access to your folders. Later
+  updates keep your permissions.
+- **From before 0.6.0.** Those copies cannot update themselves. Download the
+  newest DMG and replace Zorvo in Applications.
+- **To open a version before 0.14.1**, which macOS blocks: open it once, then go
+  to **System Settings → Privacy & Security** and click **Open Anyway**.
+- **From Agent Desktop**, Zorvo's old name. Zorvo installs next to it and copies
+  its sessions on first launch. Then delete Agent Desktop: both apps share the
+  old sessions' worktrees, so deleting a session in one would remove its
+  worktree in the other. macOS asks again for notification and folder
+  permissions.
 
-## Getting started
-
-1. **The welcome screen.** The first run lists the agents in use or on your
-   Mac, then the popular ones. Tick the ones you'll use, install any that are
-   missing, pick a project folder and press **Start**. **Settings → General →
-   Run setup again** brings it back.
-2. **Start a session.** Click **New session**, or the **+** next to a folder.
-   On the card, tick the agent at the top and pick its model beside it, type
-   your task, and choose the folder and the branch at the bottom (or **New
-   worktree** to give the session its own checkout). Then press **Start**.
-3. **Work with the agent.**
-   - Answer its permission requests and questions in the chat.
-   - Open the **Inspector** to review and commit changes, follow its activity,
-     read files and run a terminal in the same folder.
-4. **Branch off.** Point at a message to see its actions.
-   - **Fork** under any reply starts a new session from there.
-   - **Rewind** under one of your messages takes the conversation back to
-     before it and puts the message in the composer to edit. Files the agent
-     changed stay as they are, unless you choose **Rewind + files**, which
-     puts back the files it reported changing. Nothing else in the repository
-     is touched.
-
-Each session starts in the safest permission mode its agent offers (its
-**Default**, **Manual**, **Ask** or **Read-only** mode), so the agent asks
-before it edits files or runs commands. Pick another mode in the composer.
+</details>
 
 ## Privacy and your data
 
-- **Your keys stay with the agents.** Zorvo never asks for or stores API keys
-  or tokens. Agents sign in with their own tools, and pull request data comes
-  from your own `gh` login.
-- **GitHub stays in your `gh`.** Zorvo asks your `gh` whether you are signed in
-  to github.com and reads only your login and name, to show them in the sidebar
-  and in Settings. It stores neither, never reads or keeps a token, and
-  downloads no picture. **Connect** runs `gh auth login` for github.com in a
-  terminal, and you sign in through your browser.
-- **Agents start other agents only after you allow it.** An agent can ask
-  Zorvo to give another agent a task. The first time in a session, Zorvo shows
-  you who asks, which agent the task is for, the folder and the task itself;
-  after **Allow for this session**, that session's agent can give further tasks
-  without asking again, until you quit Zorvo or choose **Stop allowing
-  delegation** in the session's menu. The other agent works in the same folder
-  and its answer is sent back. An agent can also open a new session from a
-  brief it writes; in another folder Zorvo knows, that asks every time and is
-  allowed once, never in advance. You can turn all of this off in
-  **Settings → Agents**.
-- **A page an agent shows you is kept apart.** An agent can make a web page
-  and show it in the **Artifacts** tab. The page runs in a part of the window
-  of its own: it cannot call Zorvo, read your files, keep data, or open any
-  address but its own. It may load scripts from `cdnjs.cloudflare.com`,
-  `cdn.jsdelivr.net`, `unpkg.com`, `cdn.tailwindcss.com` and `code.jquery.com`
-  and fonts from Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`),
-  and only when the page asks for them; it cannot send a request anywhere
-  else. Those hosts see that a file was asked for, as any website's would.
-  Zorvo's own interface still makes no request at all. Pages are stored on
-  this Mac and deleted with their session. A page you **Export** is an
-  ordinary HTML file: opened in a browser, it has none of these limits.
-- **A picture in a reply reaches no host.** Zorvo removes scripts and links from
-  a picture before it is shown, and draws it in a frame that cannot run code
-  or load anything from the network: an image in it must be part of the
-  picture itself. Pictures are stored on this Mac and deleted with their
-  session. A picture you save as HTML keeps these limits when opened in a
-  browser, and one you save as SVG has its outside addresses taken out.
-- **A canvas reaches no new host.** Each artboard of a canvas runs under the
-  same limits as a page, and may load the same script and font hosts, plus
-  the files in its own canvas folder. Zorvo's frame around the artboards
-  loads nothing from the network. The canvas stays in your project folder;
-  Zorvo keeps only a list of the canvases a session showed and pictures of
-  the artboards on this Mac, and removes a picture no canvas has used for 30
-  days.
-- **A design system reaches no new host, but may load fonts and React.**
-  Zorvo's own page around a design system loads nothing from the network by
-  itself. Opening one, like opening a page, may load the Google Fonts its
-  tokens name and React from `cdn.jsdelivr.net` for its component previews,
-  a system that came with a cloned repository included. Zorvo keeps only a
-  list of the systems a session showed, and checks whether the code a system
-  was made from changed with your own `git`, read-only.
-- **Videos are rendered on this Mac.** Zorvo draws each frame with WebKit and
-  encodes it with AVFoundation, so rendering downloads nothing. A composition
-  loads the same script and font hosts as a page, and the rendered files stay
-  in the composition's `out/` folder in your project. When an agent uses
-  Remotion instead, the agent downloads Remotion's packages and a headless
-  Chrome itself, from its own shell; Zorvo never bundles or runs them.
-- **Rewind's snapshots stay in your repository.** Before each turn Zorvo
-  records the files git does not ignore (leaving out untracked files over
-  5 MB) in your repository's own git objects. Taking a snapshot leaves your
-  index, your branch and your stash alone; a restore writes only the files
-  the agent reported changing.
 - **No telemetry.** Zorvo sends nothing about you or your work anywhere.
-- **Browser pages.** The Browser inspector loads the HTTP(S) pages you or your agent choose, and their subresources, in a separate WebKit view. Address-bar text must be a web address; no search provider is configured. The chat's own webview keeps its network restrictions. Each session has an in-memory browser store; different sessions do not share it. Agents need an explicit browser session grant on a chat card. An agent's WebKit file upload needs a separate one-time approval card that names the files and the receiving site; the files must be in the session's folder, and Zorvo sends a private copy of them, never more than 5 MB at once. Capture, downloads and automatic popups are blocked; permitted page-created tabs open in the background. Password and sensitive autocomplete values are omitted from snapshots. Agent exit revokes access while preserving the user's tabs; archiving or deleting the session closes its pages.
-- **Other connections, all named.** Outside the browser pages, Zorvo itself contacts only:
-  - the ACP registry (`cdn.agentclientprotocol.com`), to list agents, their
-    versions and their logos;
-  - an agent's download URLs from the registry, when you install a binary
-    agent;
-  - `nodejs.org`, when you install an agent that needs Node.js and yours is
-    missing or older than 22;
-  - `uv`'s releases on GitHub, when you install an agent that runs with `uvx`
-    and you have no `uvx`;
-  - this repository's releases on GitHub, to ask whether a newer Zorvo exists
-    (`github.com/zakyirsyaad/zorvo`, shortly after Zorvo starts, then
-    about once a day) and, when you click **Update & restart**, to download it
-    (`api.github.com`). GitHub sends both requests on to its download host,
-    today `release-assets.githubusercontent.com`. The check sends no
-    information about you or your work.
-
-  No agent, runtime or Zorvo update downloads until you click **Install**,
-  **Update** or **Update & restart**, with one exception: when Zorvo opens, an
-  agent you have used (it has a session, is your default, or was seen signed
-  in) whose npm package is not in Zorvo's folder yet is installed without a
-  click, once (this is how agents from before 0.13 move over). An agent you
-  never used is not downloaded until you click **Install**.
-
-  Runtime and binary agent downloads are checked against a SHA-256 hash pinned
-  in advance. An agent that comes as an npm package is installed by `npm` at
-  the exact version the registry pins, with npm's own integrity check. A Zorvo
-  update must come from this repository's releases and is installed only if
-  its signature matches the key built into Zorvo.
-
-  Your agents, the `npm` that installs them and the `uvx` some run with make
-  their own requests to their own services. So does your `gh`, which Zorvo
-  runs to read your pull requests and your GitHub sign-in.
+- **Your keys stay with the agents.** Zorvo never asks for or stores API keys or
+  tokens. Agents sign in with their own tools and talk to their own services, as
+  they do in a terminal.
 - **Your data stays on your Mac.** Sessions and transcripts are stored in
   `~/Library/Application Support/xyz.zorvo.desktop/`, and session worktrees in
   `worktrees/` there.
 - **Only the folders you open.** Zorvo reads and runs commands only in folders
   you opened in the app.
+- **GitHub stays in your `gh`.** Zorvo reads your login and name from it to show
+  them in the app. It stores neither, and never reads or keeps a token.
+
+### What Zorvo connects to
+
+Outside the pages you or an agent open, Zorvo itself contacts only these hosts:
+
+| Host | When |
+|---|---|
+| `cdn.agentclientprotocol.com` | To list agents, their versions and their logos |
+| An agent's download URLs from the registry | When you install an agent that comes as a program |
+| `nodejs.org` | When you install an agent that needs Node.js and yours is missing or older than 22 |
+| `uv`'s releases on GitHub | When you install an agent that runs with `uvx` and you have no `uvx` |
+| `github.com/zakyirsyaad/zorvo` | Shortly after Zorvo starts, then about once a day, to ask whether a newer Zorvo exists |
+| `api.github.com` | To download an update when you click **Update & restart** |
+
+GitHub sends the last two on to its download host, today
+`release-assets.githubusercontent.com`. The update check sends no information
+about you or your work.
+
+No agent, runtime or Zorvo update downloads until you click **Install**,
+**Update** or **Update & restart**, with one exception: an agent you have already used whose npm package
+is not in Zorvo's folder yet is installed once when Zorvo opens. Programs and
+runtimes are checked against a SHA-256 hash pinned in advance, npm packages are
+installed at the exact version the registry pins, and a Zorvo update must be
+signed with the key built into Zorvo.
+
+Your agents, the `npm` and `uvx` that install or run them, and your `gh` make
+their own requests to their own services.
+
+<details>
+<summary><strong>What pages, pictures, videos and the browser can reach</strong></summary>
+
+- **A page an agent shows you** runs in a part of the window of its own. It
+  cannot call Zorvo, read your files, keep data or open any address but its own.
+  It may load scripts from `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`,
+  `unpkg.com`, `cdn.tailwindcss.com` and `code.jquery.com`, and fonts from
+  Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`), only when the page
+  asks for them. Those hosts see that a file was asked for, as any website's
+  would. Pages are stored on your Mac and deleted with their session. A page you **Export** is an
+  ordinary HTML file with none of these limits.
+- **A canvas** has the same limits, plus the files in its own folder. It stays
+  in your project; Zorvo keeps a list of the canvases a session showed and
+  pictures of their artboards, and removes a picture no canvas has used for 30
+  days.
+- **A design system** may load the Google Fonts its tokens name, and React from
+  `cdn.jsdelivr.net` for its component previews. That includes a system that
+  came with a cloned repository. Zorvo checks whether the code it was made from
+  changed with your own `git`, read-only.
+- **A picture in a reply** reaches no host. Zorvo removes scripts and links from
+  it and draws it in a frame that cannot run code or load anything.
+- **A video** is rendered on your Mac and stays in the composition's `out/`
+  folder. A composition may load the same script and font hosts as a page. When
+  an agent uses Remotion instead, the agent downloads it and a headless Chrome
+  from its own shell.
+- **The Browser tab** loads the pages you or your agent choose. The address bar
+  takes web addresses only and sends nothing to a search provider. Each session
+  keeps its own cookies and site data, in memory only. The last 30 pages opened
+  are listed in a file on your Mac until you choose **Clear history** in the
+  browser's menu. An agent needs your permission for the session, and each file
+  upload asks again, names the files and the site, and takes only files from the
+  session's folder, at most 5 MB at once. An agent you allow can read the page,
+  and the snapshots it gets leave out password and other sensitive autofill
+  values. Downloads, page capture and automatic popups are blocked.
+
+</details>
+
+<details>
+<summary><strong>What agents can start, and what Rewind stores</strong></summary>
+
+- **Tasks for other agents.** After **Allow for this session**, that session's
+  agent can give further tasks without asking, until you quit Zorvo or choose
+  **Stop allowing delegation** in the session's menu. Opening a session in
+  another folder Zorvo knows asks every time. At most four sessions and helpers
+  an agent started work at once. **Settings → Agents** turns all of this off.
+- **Apps on your Mac.** Computer use is off until you turn it on. You choose the
+  apps for each session, and what an agent sees goes to its model provider.
+- **Rewind's snapshots.** Before each turn Zorvo records the files git does not
+  ignore in your repository's own git objects, leaving out untracked files over
+  5 MB. Your index, branch and stash are not touched.
+
+</details>
 
 ## Troubleshooting
 
 | Problem | What to try |
 |---|---|
-| macOS blocks Zorvo on first open | Zorvo 0.14.1 and later only asks once, with **Open**. A copy macOS still blocks is an older version, or one that did not come from this repository's [releases](https://github.com/zakyirsyaad/zorvo/releases); see [Open Zorvo the first time](#open-zorvo-the-first-time). |
-| An agent shows as not installed | Click **Install** next to it in Settings → Agents, or pick it in a new session's agent list and click **Install**. Zorvo brings Node.js or `uv` when the agent needs them. Then click **Check again**. |
-| "Sign in to *agent*" | Use a sign-in method the panel offers, or sign in once in a terminal (see [Requirements](#requirements)). If you set a key outside Zorvo (for example in `~/.zshrc`), come back to Zorvo's window, or click **Check again** in the panel: Zorvo reads your shell's settings again, then asks the agent. Your refused message waits in the box and is sent once you are signed in. |
-| **Update & restart** fails with a read-only message | A copy that runs from the disk image cannot update itself: drag it into Applications and open it from there. Or download the newest DMG from [releases](https://github.com/zakyirsyaad/zorvo/releases) and replace Zorvo in Applications. |
-| The welcome screen says "Zorvo could not read your agents" | Press **Check again**. Zorvo reads your login shell's environment to find your agents, so if it keeps failing, check that a new terminal window opens without errors, then quit and reopen Zorvo. |
-| GLM Agent asks you to sign in, or reads **Not checked yet** | It needs `Z_AI_API_KEY` in your shell. Export it in `~/.zshrc` (or run the agent's own setup), then click **Check again**. Zorvo only checks that the variable is set, never its value. |
-| An agent's row says **Installing** after an update | Zorvo installs the package of each agent you have used, once, in the background. The agent can start a session when its row stops saying Installing. |
-| The agent keeps working after **Stop** | Stop asks the agent to end its turn. If it has not stopped after ten seconds, the chat offers **End agent**, which ends the agent's process. You can continue the session afterwards. |
-| The agent stays on **Working…** | If Zorvo shows that the agent's requests failed, the cause is usually the agent's account, such as a used-up quota. Check it in the agent's own CLI, then click **Stop** and send your message again. |
-| No pull request status | Open **Settings → GitHub**. If `gh` is not installed, install it; if you are not connected, click **Connect**. A repository without a GitHub remote has none to show. |
+| macOS blocks Zorvo on first open | Zorvo 0.14.1 and later only asks once, with **Open**. A copy macOS still blocks is an older version, or did not come from this repository's [releases](https://github.com/zakyirsyaad/zorvo/releases). |
+| An agent shows as not installed | Click **Install** next to it in **Settings → Agents**. If you installed it yourself, click **Check again**. |
+| "Sign in to *agent*" | Use a method the panel offers, or sign in once in a terminal (see [Requirements](#requirements)). If you set a key in `~/.zshrc`, click **Check again**: Zorvo reads your shell's settings again. Your message waits and is sent once you are signed in. |
+| GLM Agent asks you to sign in, or reads **Not checked yet** | Export `Z_AI_API_KEY` in `~/.zshrc`, or run the agent's own setup, then click **Check again**. Zorvo only checks that the variable is set, never its value. |
+| An agent's row says **Installing** after an update | Zorvo installs the package of each agent you have used, once, in the background. The agent can start when the row stops saying Installing. |
+| The welcome screen says "Zorvo could not read your agents" | Press **Check again**. If it keeps failing, check that a new terminal window opens without errors, then quit and reopen Zorvo. |
+| The agent stays on **Working…** | If Zorvo says the agent's requests failed, the cause is usually its account, such as a used-up quota. Check it in the agent's own CLI, click **Stop** and send your message again. |
+| The agent keeps working after **Stop** | After ten seconds the chat offers **End agent**, which ends its process. You can continue the session afterwards. |
+| No pull request status | Open **Settings → GitHub** and click **Connect**, or install `gh` first. A repository without a GitHub remote has none to show. |
 | "is not in the last commit, so a worktree would not have it" | A worktree checks out the last commit. Commit the folder first, or pick a branch instead of **New worktree**. |
+| **Update & restart** fails with a read-only message | A copy that runs from the disk image cannot update itself. Drag it into Applications and open it from there. |
 
 Still stuck? [Open an issue](https://github.com/zakyirsyaad/zorvo/issues/new/choose)
-with your Zorvo version, shown in **Settings → General**.
+with your Zorvo version, shown in **Settings → General**, or ask on
+[Discord](https://discord.gg/Nrfp5gUgdp).
 
 ## Questions
 
-**Does Zorvo need my API keys?** No. Each agent signs in with its own tools,
-and Zorvo never asks for or stores keys or tokens.
+**Is Zorvo free?** Yes. It is free and open source under the Apache License 2.0.
+Your agents run on your own accounts with their makers.
+
+**Does Zorvo need my API keys?** No. Each agent signs in with its own tools, and
+Zorvo never asks for or stores keys or tokens.
 
 **Does it work on Windows or Linux?** Not yet. Zorvo is a Mac app for now.
-
-**Is the source code available?** Yes. It is in this repository, under the
-Apache License 2.0.
 
 **Which agent should I start with?** The one you already use. Zorvo shows each
 agent's own models and modes, so it works the way that agent does, next to the
 others.
 
-## Feedback and security
-
-- **Tell us how Zorvo works for you.** The
-  [feedback form](https://github.com/zakyirsyaad/zorvo/issues/new?template=feedback.yml)
-  asks whether you still use Zorvo and what got in your way. Short answers are
-  fine.
-- **Found a problem or have an idea?**
-  [Open an issue](https://github.com/zakyirsyaad/zorvo/issues/new/choose).
-  Never paste API keys, tokens or other secrets into an issue.
-- **Found a security problem?** Report it privately, as described in
-  [SECURITY.md](SECURITY.md), not in a public issue.
-
-## Development
+## Contributing
 
 Zorvo is a Tauri 2 app with a React frontend and a Rust backend.
-[docs/development.md](docs/development.md) covers how it works, the checks and
-the release process, and [CONTRIBUTING.md](CONTRIBUTING.md) covers how to send a
-change.
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) covers setting up and sending a change.
+- [docs/development.md](docs/development.md) covers how Zorvo works, its checks
+  and its releases.
+- The [feedback form](https://github.com/zakyirsyaad/zorvo/issues/new?template=feedback.yml)
+  asks whether you still use Zorvo and what got in your way. Short answers are
+  fine.
+- Report a security problem privately, as described in
+  [SECURITY.md](SECURITY.md), and never paste keys or tokens into an issue.
+
+NEAR hackathon judges: start with [docs/hackathon/README.md](docs/hackathon/README.md).
+The submitted state is the tag
+[`hackathon-submission`](https://github.com/zakyirsyaad/zorvo/tree/hackathon-submission).
+The author's one other submission, [Foundling](https://github.com/zakyirsyaad/foundling),
+shares no code, contract or service with Zorvo. The submitted Private mode was
+removed after v0.29.3.
 
 ## License
 

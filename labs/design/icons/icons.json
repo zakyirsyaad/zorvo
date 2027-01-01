@@ -1,0 +1,261 @@
+{
+  "library": {
+    "id": "lucide",
+    "title": "Lucide",
+    "version": "1.49.0",
+    "license": "ISC",
+    "url": "https://lucide.dev",
+    "svgPackage": "lucide-static",
+    "reactPackage": "lucide-react"
+  },
+  "sprite": "icons/sprite.svg",
+  "required": [
+    "chevron-down",
+    "chevron-up",
+    "chevron-left",
+    "chevron-right",
+    "check",
+    "close",
+    "more",
+    "minus",
+    "menu",
+    "search",
+    "calendar",
+    "external-link",
+    "alert-circle"
+  ],
+  "icons": {
+    "chevron-down": {
+      "glyph": "chevron-down",
+      "import": "ChevronDown"
+    },
+    "chevron-up": {
+      "glyph": "chevron-up",
+      "import": "ChevronUp"
+    },
+    "chevron-left": {
+      "glyph": "chevron-left",
+      "import": "ChevronLeft"
+    },
+    "chevron-right": {
+      "glyph": "chevron-right",
+      "import": "ChevronRight"
+    },
+    "check": {
+      "glyph": "check",
+      "import": "Check"
+    },
+    "close": {
+      "glyph": "x",
+      "import": "X"
+    },
+    "more": {
+      "glyph": "ellipsis",
+      "import": "Ellipsis"
+    },
+    "minus": {
+      "glyph": "minus",
+      "import": "Minus"
+    },
+    "menu": {
+      "glyph": "menu",
+      "import": "Menu"
+    },
+    "search": {
+      "glyph": "search",
+      "import": "Search"
+    },
+    "calendar": {
+      "glyph": "calendar",
+      "import": "Calendar"
+    },
+    "external-link": {
+      "glyph": "external-link",
+      "import": "ExternalLink"
+    },
+    "alert-circle": {
+      "glyph": "circle-alert",
+      "import": "CircleAlert"
+    },
+    "home": {
+      "glyph": "house",
+      "import": "House"
+    },
+    "bell": {
+      "glyph": "bell",
+      "import": "Bell"
+    },
+    "settings": {
+      "glyph": "settings",
+      "import": "Settings"
+    },
+    "user": {
+      "glyph": "user",
+      "import": "User"
+    },
+    "users": {
+      "glyph": "users",
+      "import": "Users"
+    },
+    "plus": {
+      "glyph": "plus",
+      "import": "Plus"
+    },
+    "arrow-left": {
+      "glyph": "arrow-left",
+      "import": "ArrowLeft"
+    },
+    "arrow-right": {
+      "glyph": "arrow-right",
+      "import": "ArrowRight"
+    },
+    "edit": {
+      "glyph": "pencil",
+      "import": "Pencil"
+    },
+    "trash": {
+      "glyph": "trash-2",
+      "import": "Trash2"
+    },
+    "copy": {
+      "glyph": "copy",
+      "import": "Copy"
+    },
+    "download": {
+      "glyph": "download",
+      "import": "Download"
+    },
+    "upload": {
+      "glyph": "upload",
+      "import": "Upload"
+    },
+    "share": {
+      "glyph": "share-2",
+      "import": "Share2"
+    },
+    "filter": {
+      "glyph": "funnel",
+      "import": "Funnel"
+    },
+    "clock": {
+      "glyph": "clock",
+      "import": "Clock"
+    },
+    "mail": {
+      "glyph": "mail",
+      "import": "Mail"
+    },
+    "lock": {
+      "glyph": "lock",
+      "import": "Lock"
+    },
+    "eye": {
+      "glyph": "eye",
+      "import": "Eye"
+    },
+    "eye-off": {
+      "glyph": "eye-off",
+      "import": "EyeOff"
+    },
+    "heart": {
+      "glyph": "heart",
+      "import": "Heart"
+    },
+    "star": {
+      "glyph": "star",
+      "import": "Star"
+    },
+    "bookmark": {
+      "glyph": "bookmark",
+      "import": "Bookmark"
+    },
+    "folder": {
+      "glyph": "folder",
+      "import": "Folder"
+    },
+    "file": {
+      "glyph": "file",
+      "import": "File"
+    },
+    "image": {
+      "glyph": "image",
+      "import": "Image"
+    },
+    "link": {
+      "glyph": "link",
+      "import": "Link"
+    },
+    "info": {
+      "glyph": "info",
+      "import": "Info"
+    },
+    "alert-triangle": {
+      "glyph": "triangle-alert",
+      "import": "TriangleAlert"
+    },
+    "check-circle": {
+      "glyph": "circle-check",
+      "import": "CircleCheck"
+    },
+    "help": {
+      "glyph": "circle-question-mark",
+      "import": "CircleQuestionMark"
+    },
+    "refresh": {
+      "glyph": "refresh-cw",
+      "import": "RefreshCw"
+    },
+    "logout": {
+      "glyph": "log-out",
+      "import": "LogOut"
+    },
+    "inbox": {
+      "glyph": "inbox",
+      "import": "Inbox"
+    },
+    "archive": {
+      "glyph": "archive",
+      "import": "Archive"
+    },
+    "send": {
+      "glyph": "send",
+      "import": "Send"
+    },
+    "message": {
+      "glyph": "message-square",
+      "import": "MessageSquare"
+    },
+    "sun": {
+      "glyph": "sun",
+      "import": "Sun"
+    },
+    "moon": {
+      "glyph": "moon",
+      "import": "Moon"
+    },
+    "play": {
+      "glyph": "play",
+      "import": "Play"
+    },
+    "pause": {
+      "glyph": "pause",
+      "import": "Pause"
+    },
+    "grid": {
+      "glyph": "layout-grid",
+      "import": "LayoutGrid"
+    },
+    "list": {
+      "glyph": "list",
+      "import": "List"
+    },
+    "tag": {
+      "glyph": "tag",
+      "import": "Tag"
+    },
+    "chart": {
+      "glyph": "chart-column",
+      "import": "ChartColumn"
+    }
+  }
+}

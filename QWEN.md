@@ -115,7 +115,7 @@ Site (from the root):
 
 ```bash
 pnpm --filter zorvo-site dev                    # http://localhost:3100
-SITE_URL=https://zorvolabs.xyz pnpm --filter zorvo-site build   # writes site/out/
+SITE_URL=https://ai.zorvolabs.xyz pnpm --filter zorvo-site build   # writes site/out/
 ```
 
 `pnpm tauri build` signs the update package, so it needs

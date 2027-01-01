@@ -178,7 +178,7 @@ describe("landing page", () => {
     for (const link of links) {
       const href = link.getAttribute("href") ?? "";
       expect(link.className, href).toContain("focus-ring");
-      expect(href, link.textContent ?? "").toMatch(/^(#[a-z]+|\/docs(\/[a-z-]+)?|https:\/\/github\.com\/zakyirsyaad\/zorvo\b|https:\/\/discord\.gg\/wX6SPqQu33$|https:\/\/x\.com\/zorvolabs(\/status\/\d+)?$|https:\/\/zorvolabs\.xyz$)/);
+      expect(href, link.textContent ?? "").toMatch(/^(#[a-z]+|\/docs(\/[a-z-]+)?|https:\/\/github\.com\/zakyirsyaad\/zorvo\b|https:\/\/discord\.gg\/Nrfp5gUgdp$|https:\/\/x\.com\/zorvolabs(\/status\/\d+)?$|https:\/\/zorvolabs\.xyz$)/);
     }
   });
 
@@ -473,7 +473,7 @@ describe("landing page", () => {
       expect(link.getAttribute("target"), link.outerHTML.slice(0, 80)).toBe("_blank");
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     }
-    expect(LINKS.discord).toBe("https://discord.gg/wX6SPqQu33");
+    expect(LINKS.discord).toBe("https://discord.gg/Nrfp5gUgdp");
     expect(LINKS.x).toBe("https://x.com/zorvolabs");
   });
 

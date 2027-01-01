@@ -1,0 +1,64 @@
+/* Zaky Design: local changes on top of the exported tokens.css. Import it straight after tokens.css.
+ * Kept apart because an export from designsystems.surf replaces tokens.css. Once these values are in
+ * the design system itself, delete this file.
+ * The file is named tokens.css because dss-check.mjs only allows raw values and scale tokens in files with that name.
+ * A token set in the dark block must also be set in the light block: :root in the dark block has the same
+ * specificity as [data-theme="light"] in tokens.css and would win over it. */
+
+/* Neutral scale: 300 to 900 step down evenly instead of bunching at black. */
+:root {
+  --color-neutral-300: #737373;
+  --color-neutral-400: #595959;
+  --color-neutral-500: #454545;
+  --color-neutral-600: #3A3A3A;
+  --color-neutral-700: #2A2A2A;
+  --color-neutral-800: #1C1C1C;
+  --color-neutral-900: #121212;
+}
+
+/* Large corners: even 4px steps (20, 24, 28, 32) instead of 26, 27, 28, 32. */
+:root {
+  --radius-scale-400: 20px;
+  --radius-scale-500: 24px;
+}
+
+:root, [data-theme="dark"] {
+  --color-fg-base-secondary: var(--color-neutral-100);
+  --color-fg-base-tertiary: var(--color-neutral-200);
+  --color-fg-base-disabled: var(--color-neutral-400);
+
+  /* Black text, so the fill gets lighter on hover and press. */
+  --color-fg-action-accent-on-color: var(--color-neutral-1000);
+  --color-fg-action-accent-primary: var(--color-neutral-1000);
+  --color-bg-action-accent-primary-hover: var(--color-brand-600);
+  --color-bg-action-accent-primary-pressed: var(--color-brand-500);
+
+  /* The stripe is a see-through tint, so it shows on surface and on raised. */
+  --color-bg-table-header: var(--color-neutral-600);
+  --color-bg-table-stripe: var(--color-bg-base-placeholder);
+  --color-focus-inner: var(--color-neutral-1000);
+}
+
+[data-theme="light"] {
+  --color-fg-base-secondary: var(--color-neutral-500);
+  --color-fg-base-tertiary: var(--color-neutral-400);
+  --color-fg-base-disabled: var(--color-neutral-200);
+
+  /* White text, so the fill gets darker on hover and press. */
+  --color-fg-action-accent-on-color: var(--color-neutral-0);
+  --color-fg-action-accent-primary: var(--color-neutral-0);
+  --color-bg-action-accent-primary-hover: var(--color-brand-800);
+  --color-bg-action-accent-primary-pressed: var(--color-brand-900);
+
+  /* yellow.700 leaves black text at 4.44:1; halfway to yellow.600 passes. */
+  --color-bg-action-warning-primary-pressed: color-mix(in srgb, var(--color-yellow-600), var(--color-yellow-700));
+
+  --color-bg-table-header: var(--color-neutral-50);
+  --color-bg-table-stripe: var(--color-bg-base-placeholder);
+  --color-focus-inner: var(--color-neutral-0);
+}
+
+/* The link colour is close to the text colour, so links in running text need the underline. */
+:where(p, dd, blockquote, figcaption) a {
+  text-decoration: underline;
+}

@@ -1,0 +1,58 @@
+/* Movement of a page. Durations and distances are multiples of the motion tokens,
+   so a token change or reduced motion carries through. */
+
+:root {
+  /* design-system: wanted a "reveal" intent for scrolling pages; the longest one-off intent is 320ms */
+  --reveal-duration: calc(var(--motion-enter-duration) * 2.5);
+  --reveal-distance: calc(var(--motion-enter-distance) * 3);
+  --reveal-blur: calc(var(--motion-enter-distance) / 2);
+  --stagger: calc(var(--motion-feedback-duration) * 0.4);
+  --press: 1;
+}
+
+/* Tokens cannot switch these two off, so they are only switched on here. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-free]) { scroll-behavior: smooth; }
+  /* design-system: wanted a press scale; --motion-scale-press is exported as 1, which is no change */
+  :root { --press: 0.97; }
+}
+
+@keyframes rise { from { opacity: 0; translate: 0 var(--reveal-distance); filter: blur(var(--reveal-blur)); } }
+@keyframes drop { from { translate: 0 calc(-1 * var(--reveal-distance) * 3); } }
+
+/* Arrival: the notch comes out of the top edge, then the message reads from top to bottom. */
+/* data-free hands a part over to the page's own animation. */
+.topbar .notch { animation: drop var(--reveal-duration) var(--motion-enter-easing) both; }
+.hero .lead > *, .hero .wrap > :not(.lead, .sr-only) { animation: rise var(--reveal-duration) var(--motion-enter-easing) both; animation-delay: calc(var(--i, 1) * var(--stagger)); }
+.hero .lead > :nth-child(2) { --i: 2; }
+.hero .lead > :nth-child(3) { --i: 3; }
+.hero .lead > :nth-child(4) { --i: 4; }
+.hero .wrap > :not(.lead) { --i: 5; }
+.hero .screen ~ * { --i: 7; }
+
+[data-free] :is(.topbar .notch, .hero .lead > *, .hero .wrap > *), [data-free]:is(.topbar .notch, .hero .lead > *, .hero .wrap > *) { animation: none; }
+
+/* motion.js adds .waits to what is still below the window, and .is-in when it scrolls into view. */
+.waits { opacity: 0; translate: 0 var(--reveal-distance); }
+.lead.waits { filter: blur(var(--reveal-blur)); }
+.waits.is-in {
+  opacity: 1; translate: none; filter: none;
+  transition: opacity var(--reveal-duration) var(--motion-enter-easing), translate var(--reveal-duration) var(--motion-enter-easing), filter var(--reveal-duration) var(--motion-enter-easing);
+  transition-delay: calc(var(--i, 0) * var(--stagger));
+}
+
+.btn { transition: background-color var(--motion-feedback-duration) var(--motion-feedback-easing), border-color var(--motion-feedback-duration) var(--motion-feedback-easing), color var(--motion-feedback-duration) var(--motion-feedback-easing), scale var(--motion-feedback-duration) var(--motion-feedback-easing); }
+.btn:active { scale: var(--press); }
+.topbar nav a { transition: background-color var(--motion-feedback-duration) var(--motion-feedback-easing), color var(--motion-feedback-duration) var(--motion-feedback-easing); }
+
+/* Typed text is always complete in the page; the part not typed yet is only see-through. */
+.untyped { opacity: 0; }
+
+/* Side panels slide; visibility waits for the way out. Such a long way is left out for reduced motion: they just appear. */
+@media (prefers-reduced-motion: no-preference) {
+  .side { transition: translate var(--reveal-duration) var(--motion-enter-easing), visibility 0s; }
+  .side[inert] { transition: translate calc(var(--motion-exit-duration) * 2) var(--motion-exit-easing), visibility 0s calc(var(--motion-exit-duration) * 2); }
+}
+
+/* Changing the theme fades the whole page instead of flashing. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: calc(var(--motion-replace-duration) * 1.5); animation-timing-function: var(--motion-replace-easing); }

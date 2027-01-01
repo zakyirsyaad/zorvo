@@ -254,6 +254,11 @@ function start(lens) {
 
   const remeasure = () => {
     view = measure();
+    // The browser scrolls to a part by itself when its address is opened or typed: make it stop where goTo does.
+    parts.forEach((part) => {
+      const top = part.getBoundingClientRect().top + window.scrollY;
+      part.style.scrollMarginTop = `${top - restOf(view, part)}px`;
+    });
     position = window.scrollY;
     fadeTexts(view);
     paint();

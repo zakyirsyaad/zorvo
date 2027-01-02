@@ -119,6 +119,59 @@ h2, h3 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
 }
 .shelf .where { color: var(--quiet); font-size: 0.9375rem; }
 
+/* The two parts about the lab itself, each with a board of cells (boards.js). Without one they are plain lists. */
+:is(.part--networks, .part--news)::before { display: none; }
+:is(.part--networks, .part--news) .text { padding-top: 4rem; }
+:is(.part--networks, .part--news) h2 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.5; }
+.board { display: none; }
+.is-lit .board { display: block; width: calc(100% + 2 * var(--edge)); margin-inline: calc(-1 * var(--edge)); touch-action: pan-y; }
+
+.part--networks .lead { display: grid; gap: 0.25rem; }
+.part--networks .lede { color: var(--quiet); font-size: 1rem; }
+.part--networks .board { position: sticky; z-index: 1; top: 0; height: clamp(7rem, min(24svh, 44vw), 24rem); }
+.nets { display: grid; gap: 1.5rem; }
+.nets h3 { padding-bottom: 0.5rem; color: var(--quiet); font-size: 0.9375rem; font-weight: 400; letter-spacing: 0; line-height: 1.5; }
+.nets li { padding: 0.5rem 0; border-top: 1px solid var(--hairline); }
+.nets b { font-size: 1.25rem; font-weight: 500; }
+.runs p { display: grid; justify-items: start; color: var(--quiet); font-size: 1rem; }
+.runs .out { font-size: 1.0625rem; }
+
+/* With a board: the names run on like words, and the chosen one shows what runs there. */
+.nets.is-live { position: relative; gap: 0.5rem; padding-top: calc(var(--slot, 6rem) + 1rem); }
+.is-live h3 { padding: 0; }
+.is-live ul { display: flex; flex-wrap: wrap; gap: 0 1.75rem; }
+.is-live li { padding: 0; border: 0; }
+.nets b { display: inline-flex; align-items: center; gap: 0.6rem; }
+.logo { flex: none; width: auto; height: 1.1em; fill: currentColor; }
+.nets button {
+  display: inline-flex; align-items: center; gap: 0.45em;
+  min-height: 2.75rem; padding: 0;
+  background: none; border: 0; border-radius: 4px;
+  color: var(--quiet); font: 500 1.25rem/1.2 var(--sans); letter-spacing: -0.02em;
+  cursor: pointer;
+  transition: color 160ms var(--settle);
+}
+.nets button:is(:hover, [aria-expanded="true"]) { color: var(--paper); }
+.nets button[aria-expanded="true"] { text-decoration: underline; text-decoration-thickness: 0.14em; text-underline-offset: 0.24em; }
+.nets button:active { color: var(--quiet); }
+.is-live .runs { position: absolute; inset: 0 0 auto; visibility: hidden; }
+.is-live .runs.is-on { visibility: visible; }
+
+/* It holds still while you scroll through the names, 8% of the window for each. */
+.part--networks.is-held { height: calc(100svh + 15 * 8svh); }
+.is-held .text { position: sticky; top: 0; height: 100svh; align-content: space-between; }
+
+/* News: the board stays while the posts pass it. */
+.reel li { padding: 0.75rem 0 1rem; border-top: 1px solid var(--hairline); }
+.reel h3 { font-size: 1.5rem; letter-spacing: -0.02em; line-height: 1.2; }
+.reel a { display: inline-flex; align-items: center; gap: 0.7rem; min-height: 3rem; color: inherit; text-decoration: none; }
+.reel .where { color: var(--quiet); font-size: 0.9375rem; }
+.part--news .board { height: clamp(7rem, min(26svh, 42vw), 24rem); }
+.is-live .watch { position: sticky; z-index: 1; top: 0; padding-top: 1rem; background: var(--ink); }
+.is-live .reel li { display: grid; align-content: center; min-height: 38svh; padding: 1.5rem 0; color: var(--quiet); transition: color 240ms var(--settle); }
+.is-live .reel li:is(.is-on, :hover) { color: var(--paper); }
+.is-live .reel .is-on .mark { transform: none; }
+
 /* The way on and the way back, at the end of every part. */
 .ways { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1.5rem; padding-top: 0.5rem; border-top: 1px solid var(--hairline); }
 .ways a { display: inline-flex; align-items: center; gap: 0.7rem; min-height: 3rem; color: var(--paper); text-decoration: none; }
@@ -180,14 +233,73 @@ h2, h3 { font-size: clamp(2.25rem, min(4.5vw, 8.4vh), 4.75rem); }
   .shelf .where { grid-column: 2; }
   .part--also .ways { grid-column: 1 / -1; }
 
+  .is-lit :is(.part--networks, .part--news) { height: auto; }
+  :is(.part--networks, .part--news) .text { position: relative; height: auto; padding-top: 3.5rem; background: var(--ink); grid-template-columns: minmax(0, 1fr); align-content: stretch; justify-content: stretch; }
+  .part--networks .lead { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); column-gap: 6vw; }
+  /* What the rest of the part leaves free, so it fits in a laptop's window and can hold still. */
+  .part--networks .board { height: clamp(9rem, 100svh - 31rem, 28rem); }
+  .nets.is-live { align-content: start; gap: 1rem; min-height: calc(var(--slot, 6rem) + 1rem); padding: 0 0 0 calc((100% - 6vw) / 3 + 6vw); }
+  .is-live .runs { right: auto; width: calc((100% - 6vw) / 3); }
+  .nets button { font-size: 1.5rem; }
+  .is-lit .part--networks.is-held { height: calc(100svh + 15 * 8svh); }
+  .part--networks.is-held .text { position: sticky; height: 100svh; align-content: space-between; }
+
+  .is-lit .part--news .text { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); column-gap: 5vw; padding-top: 0; }
+  .is-live .watch { display: grid; align-content: center; gap: 1.5rem; height: 100svh; padding: 0; }
+  .is-lit .part--news .board { width: calc(100% + var(--edge)); margin-right: 0; height: 52svh; }
+  .reel { padding-block: 24svh; }
+  .is-live .reel li { min-height: 52svh; }
+  .part--news .ways { grid-column: 1 / -1; }
+
   .ending .text { align-content: end; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 6vw; row-gap: 1.25rem; justify-content: stretch; }
   .ending h2 { grid-row: 1 / span 2; align-self: start; }
   .ending .ways { grid-column: 1 / -1; }
 }
 
 @media (min-width: 1100px) and (min-height: 620px) and (prefers-reduced-motion: reduce) {
-  .is-lit :is(.part, .part--start, .part--name, .part--field, .ending):not(.part--also) { height: 100svh; }
+  .is-lit :is(.part, .part--start, .part--name, .part--field, .ending):not(.part--also, .part--networks, .part--news) { height: 100svh; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #screen, .mark, .go, .out { transition: none; }
+  #screen, .mark, .go, .out, .nets button, .reel li { transition: none; }
 }
+
+/* News: every page opens with a few lit cells (news/news.js); the facts stand beside the story. */
+.news { min-height: 100svh; }
+.bar { display: flex; justify-content: space-between; gap: 1.5rem; padding: 0.75rem var(--edge) 0; }
+.bar a { display: inline-flex; align-items: center; gap: 0.7rem; min-height: 3rem; color: var(--paper); text-decoration: none; }
+.bar nav { display: flex; gap: 1.5rem; }
+.bar nav a { color: var(--quiet); }
+.bar a:hover { color: var(--paper); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.3em; }
+.bar .home { font-weight: 600; }
+.bar img { width: 2rem; height: 2rem; border-radius: 4px; }
+.cells { display: block; width: 100%; height: clamp(9rem, min(44svh, 52vw), 27rem); opacity: 0; transition: opacity 500ms var(--settle); }
+.is-lit .cells { opacity: 1; }
+@media (scripting: none) { .cells { display: none; } }
+.news main { display: grid; gap: clamp(2.5rem, 6vw, 5rem); padding: 1rem var(--edge) 2rem; }
+.news h1 { max-width: 20ch; font-size: clamp(2.125rem, 4.4vw, 4.25rem); }
+.news .post:focus, #posts:focus { outline: none; }
+.intro { display: grid; gap: 1.25rem; }
+.intro .lede { max-width: 38rem; color: var(--quiet); }
+
+.post { display: grid; gap: 2rem; }
+.facts { display: grid; align-content: start; }
+.facts div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 1rem; padding: 0.75rem 0; border-top: 1px solid var(--hairline); }
+.facts dt { color: var(--quiet); }
+.facts dd { margin: 0; }
+.story { display: grid; gap: 1.25rem; max-width: 40rem; font-size: clamp(1.0625rem, 1.35vw, 1.25rem); line-height: 1.6; }
+.story p { text-wrap: pretty; }
+.story .links { padding-top: 0.75rem; font-size: 1.0625rem; }
+
+.year h2 { padding-bottom: 0.75rem; color: var(--quiet); font-size: 1.0625rem; font-weight: 400; letter-spacing: 0; line-height: 1.5; }
+.year + .year { margin-top: 3rem; }
+.posts li { padding: 0.75rem 0 1rem; border-top: 1px solid var(--hairline); }
+.posts a { display: inline-flex; align-items: center; gap: 0.7rem; min-height: 3rem; color: var(--paper); text-decoration: none; font-size: 1.5rem; font-weight: 500; letter-spacing: -0.02em; line-height: 1.2; }
+.posts .where { color: var(--quiet); font-size: 0.9375rem; }
+
+@media (min-width: 900px) {
+  .post { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); column-gap: 6vw; row-gap: 3.5rem; }
+  .post h1 { grid-column: 1 / -1; }
+  .year { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 5fr); column-gap: 2vw; }
+  .posts li { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 2.5vw; align-items: center; padding: 0.875rem 0; }
+}
+@media (prefers-reduced-motion: reduce) { .cells { transition: none; } }

@@ -57,6 +57,9 @@ export interface AppInspectorPaneProps {
   diffStats: ComponentProps<typeof ChangesPanelType>['diffStats'];
   review: ReviewWiring;
   taskTabs: ComponentProps<typeof TasksPanel>['tabs'];
+  agentTasks?: ComponentProps<typeof TasksPanel>['agentTasks'];
+  childChats?: ComponentProps<typeof TasksPanel>['childChats'];
+  onCancelAgentTask?: ComponentProps<typeof TasksPanel>['onCancelAgentTask'];
   backgroundTasks: Pick<ReturnType<typeof useBackgroundTasks>, 'tasks' | 'stop'>;
   onJumpToMessage: (messageId: string) => void;
   onInsertPaths: (paths: string[]) => void;
@@ -112,6 +115,9 @@ export function AppInspectorPane({
   diffStats,
   review,
   taskTabs,
+  agentTasks,
+  childChats,
+  onCancelAgentTask,
   backgroundTasks,
   onJumpToMessage,
   onInsertPaths,
@@ -204,6 +210,9 @@ export function AppInspectorPane({
           sessionId={activeSession.id}
           messages={transcripts[activeSession.id] ?? []}
           tasks={backgroundTasks.tasks}
+          agentTasks={agentTasks}
+          childChats={childChats}
+          onCancelAgentTask={onCancelAgentTask}
           agentName={activeAgent?.name ?? 'The agent'}
           isBusy={isAcpBusy(activeSession.id)}
           onStop={backgroundTasks.stop}

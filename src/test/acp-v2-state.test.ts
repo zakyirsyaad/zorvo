@@ -278,7 +278,8 @@ describe("ACP v2 runtime background snapshots", () => {
       runtime,
     );
     expect(cleared.children["child-bg"].background).toEqual({ reported: false, items: [] });
-    expect(v2ChildTasks(cleared)).toBeNull();
+    // It ended, so it is listed as finished, as every other subagent is, and its tab stays open.
+    expect(v2ChildTasks(cleared)?.tasks.map((task) => [task.id, task.status])).toEqual([["child-bg", "done"]]);
   });
 
   it("turns listed or working children into background agent tasks", () => {
@@ -311,5 +312,20 @@ describe("ACP v2 runtime background snapshots", () => {
     ]);
     expect(tasks?.tasks[0]).toMatchObject({ isBackground: true, lastActivityAt: expect.any(Number) });
     expect(v2ChildTasks(emptyV2Runtime())).toBeNull();
+  });
+
+  it("leaves out a child known only from a replayed history, which has no state", () => {
+    const runtime = fold([{ update: { sessionUpdate: "subagent_update", sessionId: "child-old", title: "Old" } }]);
+    expect(v2ChildTasks(runtime)).toBeNull();
+  });
+
+  it("keeps every working child and only the newest finished ones", () => {
+    const child = (sessionId: string, state: string, now: number) => ({ update: { sessionUpdate: "subagent_update", sessionId, title: sessionId, state: { state } }, now });
+    const runtime = fold([child("working", "running", 1), ...Array.from({ length: 40 }, (_, index) => child(`done-${index}`, "idle", index + 2))]);
+    const ids = v2ChildTasks(runtime)?.tasks.map((task) => task.id) ?? [];
+    expect(ids).toHaveLength(30);
+    expect(ids).toContain("working");
+    expect(ids).toContain("done-39");
+    expect(ids).not.toContain("done-0");
   });
 });

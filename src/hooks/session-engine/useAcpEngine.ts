@@ -36,7 +36,8 @@ import {
   isOpenTurnToolUpdate,
 } from '../../lib/session-activity';
 import { createId } from '../../lib/ids';
-import { applyChildSessionUpdate, type ChildSessionTaskState } from '../../lib/child-session-tasks';
+import { applyChildSessionUpdate, childIdOf, type ChildSessionTaskState } from '../../lib/child-session-tasks';
+import { withChildChat, withOpenCodeChild, withV2Child, type ChildChats } from '../../lib/child-chat';
 import {
   applyV2RuntimeUpdate,
   emptyV2Runtime,
@@ -226,6 +227,29 @@ export function useAcpEngine({
       return rest;
     });
   }, []);
+  // What each child session thinks, does and writes, for its tab beside the chat. Memory only, like the two above.
+  const [childChats, setChildChats] = useState<Readonly<Record<string, ChildChats>>>({});
+  const changeChildChat = useCallback((key: string, change: (prev: ChatMessage[]) => ChatMessage[]) => {
+    const [sessionId, childId] = JSON.parse(key) as [string, string];
+    setChildChats((prev) => {
+      const current = prev[sessionId] ?? {};
+      const next = withChildChat(current, childId, change);
+      return next === current ? prev : { ...prev, [sessionId]: next };
+    });
+  }, []);
+  // A child streams as fast as the agent itself: its chunks land once a frame too.
+  const childQueue = useBatchedUpdates(changeChildChat);
+  const clearChildChats = useCallback(
+    (sessionId: string) => {
+      childQueue.flush();
+      setChildChats((prev) => {
+        if (!(sessionId in prev)) return prev;
+        const { [sessionId]: _cleared, ...rest } = prev;
+        return rest;
+      });
+    },
+    [childQueue],
+  );
   const backgroundTurnSinceRef = useRef(new Map<string, number>());
   const backgroundTurnCancelRef = useRef(new Set<string>());
   const backgroundTurnTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -438,6 +462,9 @@ export function useAcpEngine({
     return true;
   };
 
+  const updateChildChat = (sessionId: string, childId: string, change: (prev: ChatMessage[]) => ChatMessage[]) =>
+    childQueue.update(JSON.stringify([sessionId, childId]), change);
+
   const updateRuntime = (sessionId: string, update: unknown, childSessionId?: string) => {
     const now = Date.now();
     setV2Runtime((prev) => {
@@ -465,6 +492,7 @@ export function useAcpEngine({
           updateRuntime(sessionId, history, childSessionId);
         } else {
           updateRuntime(sessionId, update, childSessionId);
+          if (childSessionId) updateChildChat(sessionId, childSessionId, (prev) => withV2Child(prev, update, ctx(sessionId)));
         }
         if (childSessionId) return;
         if (record.sessionUpdate === 'state_update' && typeof record.state === 'string') {
@@ -568,6 +596,8 @@ export function useAcpEngine({
     onChildUpdate: unlessStopped((sessionId, childUpdate: unknown) => {
       if (takeCommandChildUpdate(sessionId, childUpdate)) return;
       const now = Date.now();
+      const childId = childIdOf(childUpdate);
+      if (childId !== undefined) updateChildChat(sessionId, childId, (prev) => withOpenCodeChild(prev, childUpdate, ctx(sessionId)));
       setChildTasks((prev) => {
         const current = prev[sessionId]?.tasks ?? [];
         const next = applyChildSessionUpdate(current, childUpdate, now);
@@ -582,7 +612,11 @@ export function useAcpEngine({
       const v2 = protocolRef.current.get(sessionId) === 'v2';
       if (v2 && request.childSessionId) {
         const patch = permissionToolUpdate(request);
-        if (patch) updateRuntime(sessionId, patch, request.childSessionId);
+        const childId = request.childSessionId;
+        if (patch) {
+          updateRuntime(sessionId, patch, childId);
+          updateChildChat(sessionId, childId, (prev) => withV2Child(prev, patch, ctx(sessionId)));
+        }
       }
       const apply = v2 ? applyV2PermissionRequest : applyPermissionRequest;
       updateNow(sessionId, (prev) => apply(prev, request, ctx(sessionId)));
@@ -613,6 +647,7 @@ export function useAcpEngine({
       commandTurnsRef.current.delete(sessionId);
       clearChildTasks(sessionId);
       clearV2Runtime(sessionId);
+      clearChildChats(sessionId);
       markPreparing(sessionId, false);
       agentFailures.clear(sessionId);
       forgetStopAsked(sessionId);
@@ -976,6 +1011,7 @@ export function useAcpEngine({
     picksRef.current.set(session.id, options.choices);
     // A resumed parent discards the child sessions and background snapshot it held.
     clearV2Runtime(session.id);
+    clearChildChats(session.id);
     if (protocolRef.current.get(session.id) === 'v2' && transcriptOf(session.id)) {
       updateNow(session.id, (prev) => settlePermissionCards(clearPendingPrompts(prev)));
     }
@@ -1006,6 +1042,7 @@ export function useAcpEngine({
         // Stopped, or a newer launch owns the session now: this failure is not its failure.
         if (isStopped(session.id) || !isCurrentLaunch(session.id, gen)) return endUnsent();
         clearV2Runtime(session.id);
+        clearChildChats(session.id);
         unsettledTurn.current.delete(session.id);
         if (protocolRef.current.get(session.id) === 'v2') updateNow(session.id, settlePermissionCards);
         if (message) updateNow(session.id, (prev) => withoutMessage(prev, message.id));
@@ -1293,6 +1330,7 @@ export function useAcpEngine({
     commandTurnsRef.current.delete(sessionId);
     clearChildTasks(sessionId);
     clearV2Runtime(sessionId);
+    clearChildChats(sessionId);
     markPreparing(sessionId, false);
     agentFailures.clear(sessionId);
     forgetStopAsked(sessionId);
@@ -1551,6 +1589,7 @@ export function useAcpEngine({
     /** The failed requests in a row the session's agent reported, if any. */
     failuresOf: (sessionId: string) => agentFailures.failures[sessionId],
     childTasks,
+    childChats,
     v2Runtime,
     hasBackgroundWork: (sessionId: string) => hasV2BackgroundWork(v2Runtime[sessionId]),
     cancelWork,

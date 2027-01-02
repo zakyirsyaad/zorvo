@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { TasksPanel, type TasksPanelProps } from "../components/tasks/TasksPanel";
 import { findShellTask, shellToolFor, type BackgroundTask } from "../lib/background-tasks";
 import type { TaskTab, TaskTabs } from "../hooks/useTaskTabs";
+import type { AgentTask } from "../lib/agent-tasks";
 import type { ChatMessage, TerminalState, ToolExecution } from "../types";
 
 const tool = (id: string, extra: Partial<ToolExecution> = {}): ToolExecution => ({ id, name: id, status: "completed", ...extra });
@@ -440,5 +441,77 @@ describe("ShellTaskPanel with ACP v2 cancel capability", () => {
     const task: BackgroundTask = { ...shellTask, pid: undefined };
     renderPanel(SHELL, { tasks: [task], messages: [{ id: "m", role: "agent", content: "", timestamp: 1, tools: [dev] }] });
     expect(screen.queryByRole("button", { name: "Stop pnpm tauri dev" })).toBeNull();
+  });
+});
+
+describe("a background agent's tab", () => {
+  const BG: TaskTab = { kind: "agent", taskId: "ses_kid" };
+  const kid = (over: Partial<AgentTask> = {}): AgentTask => ({
+    id: "ses_kid", label: "Review the router", description: "", status: "working", startedAt: Date.now() - 65_000,
+    isBackground: true, activities: [], agentType: "Subagent", ...over,
+  });
+  const chat: ChatMessage[] = [
+    {
+      id: "k1", role: "agent", content: "The guard runs twice.", timestamp: 1, thinking: "Start with the router.",
+      tools: [tool("ses_kid:1", { name: "src/router.ts", kind: "read", status: "completed", details: [{ kind: "text", text: "export const router" }] })],
+      parts: [{ kind: "tools", toolIds: ["ses_kid:1"] }, { kind: "text", text: "The guard runs twice." }],
+    },
+  ];
+  const show = (over: Partial<TasksPanelProps> = {}) => {
+    const tabs: TaskTabs = { tabs: [BG], selected: BG, open: vi.fn(), select: vi.fn(), close: vi.fn() };
+    return renderPanel(BG, { tabs, agentName: "OpenCode", agentTasks: [kid()], childChats: { ses_kid: chat }, ...over });
+  };
+
+  it("shows its steps and its text in full while it works", () => {
+    show();
+    expect(screen.getByRole("heading", { name: "Review the router" })).toBeInTheDocument();
+    expect(screen.getByText("The guard runs twice.")).toBeInTheDocument();
+    expect(screen.getByText(/router\.ts/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("The subagent is working");
+    // It runs beside the chat's turn: stopping the turn would not end it.
+    expect(screen.queryByText(/Stop OpenCode to stop it/)).toBeNull();
+  });
+
+  it("says what it told the agent once it is done, and how long Zorvo keeps it", () => {
+    show({ agentTasks: [kid({ status: "done", endedAt: Date.now() })] });
+    expect(within(screen.getByRole("region", { name: "What it told OpenCode" })).getByText("The guard runs twice.")).toBeInTheDocument();
+    expect(screen.getByText(/Zorvo keeps it until OpenCode ends/)).toBeInTheDocument();
+  });
+
+  it("stops the one that lets itself be stopped", () => {
+    const onCancelAgentTask = vi.fn(async () => true);
+    const stoppable = kid({ cancel: { kind: "subagent", id: "ses_kid" } });
+    show({ agentTasks: [stoppable], onCancelAgentTask });
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onCancelAgentTask).toHaveBeenCalledWith(stoppable);
+  });
+
+  it("lists the newest steps of an agent that reports nothing more, and says so", () => {
+    show({
+      agentName: "Qwen Code",
+      childChats: {},
+      agentTasks: [kid({ description: "Find the flaky test", activities: [{ name: "grep", description: "retry" }, { name: "read_file", description: "a.ts" }] })],
+    });
+    expect(screen.getByText("Find the flaky test")).toBeInTheDocument();
+    const steps = within(screen.getByRole("list", { name: "Newest steps" })).getAllByRole("listitem");
+    expect(steps.map((step) => step.textContent)).toEqual(["grep: retry", "read_file: a.ts"]);
+    expect(screen.getByText("Qwen Code reports only the newest steps of this subagent.")).toBeInTheDocument();
+  });
+
+  it("says nothing has been reported yet for one that just started", () => {
+    show({ childChats: {} });
+    expect(screen.getByText("No steps reported yet.")).toBeInTheDocument();
+  });
+
+  it("names the kind of subagent under its title when that is all the agent says of it", () => {
+    show({ agentTasks: [kid({ description: "Explore", agentType: undefined })] });
+    expect(screen.getByText(/^Explore · subagent of OpenCode/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Explore is working");
+    expect(screen.queryByText("Explore")).toBeNull();
+  });
+
+  it("gives no step count for a finished agent that reported only its newest steps", () => {
+    show({ agentName: "Qwen Code", childChats: {}, agentTasks: [kid({ status: "done", activities: [{ name: "grep", description: "" }] })] });
+    expect(screen.queryByText(/1 step/)).toBeNull();
   });
 });

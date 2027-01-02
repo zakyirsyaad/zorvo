@@ -1,4 +1,5 @@
 import type { AgentActivity, AgentTask, AgentTaskStatus, AgentTasks } from './agent-tasks';
+import { capTasks } from './child-session-tasks';
 
 /** The foreground or mirrored state a v2 agent reports for a session. */
 export interface V2WorkState {
@@ -334,7 +335,7 @@ function taskStatusOf(state: V2WorkState | undefined): AgentTaskStatus {
   }
 }
 
-/** Child sessions as background agent tasks: working children and those listed in `background`. */
+/** Child sessions as background agent tasks: working and ended children, and those listed in `background`. One known only from a replayed history has no state and is left out. */
 export function v2ChildTasks(runtime: V2SessionRuntime | undefined): AgentTasks | null {
   if (!runtime) return null;
   const listed = new Set(
@@ -342,10 +343,11 @@ export function v2ChildTasks(runtime: V2SessionRuntime | undefined): AgentTasks 
       ? runtime.background.items.flatMap((item) => (item.type === 'subagent' ? [item.sessionId] : []))
       : [],
   );
-  const tasks: AgentTask[] = Object.values(runtime.children)
+  const children = Object.values(runtime.children)
     .filter(
       (child) =>
         isWorkingState(child.state) ||
+        child.state?.state === 'idle' ||
         childHasBackgroundWork(child) ||
         listed.has(child.sessionId),
     )
@@ -374,6 +376,7 @@ export function v2ChildTasks(runtime: V2SessionRuntime | undefined): AgentTasks 
           : {}),
       };
     });
+  const tasks = capTasks(children);
   if (tasks.length === 0) return null;
   return { asOf: Math.max(...tasks.map((task) => task.lastActivityAt ?? 0)), tasks, more: 0 };
 }

@@ -235,4 +235,75 @@ describe("OpenCode child session updates in App", () => {
     expect(screen.queryByText("Comprehensive code review")).toBeNull();
     expect(screen.queryByText(/in the background/)).toBeNull();
   });
+
+  const session = (id: string, over: Record<string, unknown> = {}) => ({
+    id, name: id, profileId: "opencode", cwd: "/Users/test/developer/ai-perpetual-trading", status: "running",
+    createdAt: 100, transport: "acp", acpSessionId: `acp-${id}`, ...over,
+  });
+  const chat = [
+    { id: "m-1", role: "user", content: "hi", timestamp: 100 },
+    { id: "m-2", role: "agent", content: "ok", timestamp: 120, isComplete: true, endedNormally: true },
+  ];
+
+  it("opens a running background subagent beside the chat with its text and its tools", async () => {
+    const store = fakeStore();
+    store.state.sessions = [session("s-oc")] as never;
+    store.transcripts["s-oc"] = chat as never;
+    await act(async () => {
+      render(<App />);
+    });
+    const child = (body: Record<string, unknown>) =>
+      emitAcp({
+        sessionId: "s-oc",
+        kind: "child-update",
+        childUpdate: { rootSessionId: "acp-s-oc", childSessionId: "ses_kid", parentSessionId: "acp-s-oc", depth: 1, title: "Review router", ...body },
+      });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
+    await act(async () => {
+      child({ type: "status", status: "running" });
+      child({ type: "update", update: { sessionUpdate: "agent_message_chunk", messageId: "m", content: { type: "text", text: "The guard runs twice." } } });
+      await settle();
+    });
+
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId("background-tasks-line")).getByRole("button", { name: "View" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Open Review router\./ }));
+    });
+    const steps = screen.getByTestId("subagent-steps");
+    expect(within(steps).getByText("The guard runs twice.")).toBeInTheDocument();
+
+    // What comes next arrives while the tab is open, and its end keeps it readable.
+    await act(async () => {
+      child({ type: "update", update: { sessionUpdate: "agent_message_chunk", messageId: "m", content: { type: "text", text: " Remove one." } } });
+      child({ type: "status", status: "completed" });
+      await settle();
+    });
+    expect(within(screen.getByTestId("subagent-steps")).getByText("The guard runs twice. Remove one.")).toBeInTheDocument();
+  });
+
+  it("lists a delegated session at work in the Running section of the session that started it", async () => {
+    const store = fakeStore();
+    store.state.sessions = [
+      session("s-oc", { createdAt: 200 }),
+      session("s-worker", { name: "Gate the pull request", profileId: "claude", delegatedFrom: { sessionId: "s-oc", task: "gate", startedAt: 110, handle: "worker-1" } }),
+    ] as never;
+    store.transcripts["s-oc"] = chat as never;
+    store.transcripts["s-worker"] = chat as never;
+    await act(async () => {
+      render(<App />);
+    });
+    await act(async () => {
+      emitAcp({
+        sessionId: "s-worker",
+        kind: "update",
+        update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read a.ts", kind: "read", status: "in_progress" },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+
+    const running = within(screen.getByRole("region", { name: "Session overview" })).getByRole("region", { name: /^Running/ });
+    expect(within(running).getByRole("button", { name: /^Open Gate the pull request\./ })).toBeInTheDocument();
+  });
 });

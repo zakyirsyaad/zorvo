@@ -1,5 +1,5 @@
 import { OPENCODE_ID } from './agent-ids';
-import { childStatusOf, stripTitlePrefix } from './child-session-tasks';
+import { childStatusOf, childUpdateOf } from './child-session-tasks';
 import { backgroundTurnSettleMs, isLiveWorkUpdate, TEXT_IDLE_SETTLE_MS } from './session-activity';
 import type { ChatMessage } from '../types';
 
@@ -41,15 +41,6 @@ export function withAgentUpdate(turn: CommandTurn, update: unknown): CommandTurn
   return turn.hasWork || !isLiveWorkUpdate(update) ? turn : { ...turn, hasWork: true };
 }
 
-/** The `session/update` a command's child sent, with its tool titles as the agent's own read. */
-function updateOf(raw: Record<string, unknown>): unknown {
-  const { update, title } = raw;
-  if (typeof update !== 'object' || update === null || Array.isArray(update)) return undefined;
-  const toolTitle = (update as Record<string, unknown>).title;
-  if (typeof toolTitle !== 'string' || typeof title !== 'string') return update;
-  return { ...update, title: stripTitlePrefix(toolTitle, title) };
-}
-
 /**
  * Reads one `child_update` for a command's turn. Undefined when it belongs to another child, which is
  * then a background agent. The command's own child is the first one created directly under the session
@@ -74,7 +65,7 @@ export function withChildUpdate(
     if (!status) return { turn };
     return { turn: { ...turn, isChildWorking: status === 'working' }, hasFailed: status === 'failed' || status === 'stopped' };
   }
-  return { turn, ...(payload.type === 'update' ? { update: updateOf(payload) } : {}) };
+  return { turn, ...(payload.type === 'update' ? { update: childUpdateOf(payload) } : {}) };
 }
 
 /** The child ended: a tool it never closed would read as running, and keep the turn open, for good. */

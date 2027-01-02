@@ -24,7 +24,10 @@ function startNetworks(part) {
   const text = part.querySelector("[data-text]");
   const list = part.querySelector(".nets");
   const board = createBoard(canvas, part.querySelector("h2"));
-  if (!board) return undefined;
+  if (!board) {
+    canvas.remove();
+    return undefined;
+  }
 
   let chosen = -1;
   let scrolledTo = 0;
@@ -79,7 +82,10 @@ function startNetworks(part) {
 function startNews(part) {
   const canvas = part.querySelector(".board");
   const board = createBoard(canvas, part.querySelector("h2"));
-  if (!board) return undefined;
+  if (!board) {
+    canvas.remove();
+    return undefined;
+  }
 
   const posts = [...part.querySelectorAll("[data-cells]")];
   let chosen = -1;

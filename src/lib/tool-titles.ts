@@ -88,6 +88,8 @@ const PLAIN_EDITS: ReadonlyMap<string, string> = new Map([
   ['write', 'Wrote a file'],
   ['writefile', 'Wrote a file'],
 ]);
+/** Titles of a command the agent did not name: Claude Code's own, and Zorvo's word for no title. */
+const UNNAMED_COMMANDS: ReadonlySet<string> = new Set(['terminal', 'tool']);
 
 /** Qwen Code's titles of tools whose input says nothing to you: "ToolSearch: select:agent". */
 const NAME_AND_INPUT = /^(ToolSearch|AskUserQuestion|TaskStop): /;
@@ -102,6 +104,7 @@ export function plainTitle(tool: ToolExecution): string {
   const isUntitled = tool.name === 'Tool' && Boolean(tool.providerToolName);
   const name = isUntitled ? tool.providerToolName! : tool.name;
   const key = (NAME_AND_INPUT.exec(name)?.[1] ?? name).toLowerCase().replaceAll('_', '');
+  if (tool.kind === 'execute' && UNNAMED_COMMANDS.has(key)) return 'Ran a command';
   const edit = isUntitled || tool.kind === 'edit' ? PLAIN_EDITS.get(key) : undefined;
   return PLAIN_NAMES.get(key) ?? edit ?? name;
 }

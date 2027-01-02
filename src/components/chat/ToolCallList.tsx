@@ -17,6 +17,7 @@ import { countChanges } from "../../lib/diff-rows";
 import { formatLineCount, MINUS } from "../../lib/diff-stats";
 import { toolRow, toolStatusWord } from "../../lib/tool-summary";
 import { commandOfTool } from "../../lib/tool-titles";
+import { escapeVisibleLines } from "../../lib/visible-text";
 import { PathText } from "../ui/PathText";
 import { ToolDetails } from "./ToolDetails";
 
@@ -80,7 +81,7 @@ function ToolRow({ tool, isTurnOver, isOpen }: { tool: ToolExecution; isTurnOver
   // Diffing is the costly part, and the agent's diff objects stay the same between streamed frames.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what editCounts reads
   const counts = useMemo(() => editCounts(tool), [tool.kind, tool.details]);
-  const hover = isFile ? tool.locations?.join("\n") : tool.command || tool.name;
+  const hover = isFile ? tool.locations?.join("\n") : escapeVisibleLines(tool.command || tool.name);
   // A status is claimed only once the agent said so; a tool still running says so in words, by a turning arc.
   const word = toolStatusWord(tool, isTurnOver);
   return (
@@ -97,14 +98,14 @@ function ToolRow({ tool, isTurnOver, isOpen }: { tool: ToolExecution; isTurnOver
             <PathText path={target} title={hover} className={`flex-1 text-caption ${tool.kind === "edit" ? "text-fg" : ""}`} />
           ) : (
             <span className="min-w-0 flex-1 truncate font-mono text-caption" title={hover}>
-              {target}
+              {escapeVisibleLines(target)}
             </span>
           )}
         </>
       ) : (
         // Without a file or a command, the agent's own title is the whole row.
         <span className="min-w-0 flex-1 truncate" title={hover}>
-          {verb}
+          {escapeVisibleLines(verb)}
         </span>
       )}
       {counts?.isNew && <span className="shrink-0 text-caption text-fg-subtle">New</span>}

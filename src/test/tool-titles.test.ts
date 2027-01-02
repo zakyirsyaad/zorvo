@@ -80,6 +80,9 @@ describe("toolRow, per agent", () => {
     ["AskUserQuestion: Ask user 1 question", "think", "Asked you a question"],
     ["TaskStop: Stop background task bg_1", "other", "Stopped a background task"],
     ["run_shell_command", "execute", "Ran a command"],
+    // Claude Code's title before it knows the command, and Zorvo's own word for no title.
+    ["Terminal", "execute", "Ran a command"],
+    ["Tool", "execute", "Ran a command"],
   ])("turns the bare name %s into words", (name, kind, words) => {
     expect(toolRow(tool(name, { kind }))).toEqual({ verb: words });
   });

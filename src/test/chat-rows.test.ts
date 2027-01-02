@@ -96,6 +96,21 @@ describe("chatRowsOf", () => {
     expect(chatRowsOf([user("u"), thought("a1")])[1].isThoughtDone).toBe(false);
   });
 
+  it("does not take a terminal, which is complete from its start, for the end of the turn", () => {
+    const rows = chatRowsOf([user("u"), textReply("a1", "One."), terminal("x1", "t1"), toolReply("a2", run("t1")), terminal("x2", "free"), textReply("a3", "Two.")]);
+    expect(rows.map((row) => row.isContinued)).toEqual([false, false, true, true]);
+    expect(rows[3].turnText).toBe("One.\n\nTwo.");
+  });
+
+  it("draws a terminal's new output in a reply that is otherwise unchanged", () => {
+    const messages = [user("u"), textReply("a1", "One."), toolReply("a2", run("t1")), terminal("x1", "t1")];
+    const before = chatRowsOf(messages)[1];
+    const grown = { ...messages[3], terminal: { ...messages[3].terminal!, output: "bmV3" } };
+    const after = chatRowsOf([...messages.slice(0, 3), grown])[1];
+    expect(after.message).not.toBe(before.message);
+    expect(after.message.tools?.[0].terminal?.output).toBe("bmV3");
+  });
+
   it("keeps a terminal no tool names as a row of its own", () => {
     const rows = chatRowsOf([user("u"), toolReply("a1", run("t1")), terminal("x1", "other")]);
     expect(rows.map((row) => row.message.id)).toEqual(["u", "a1", "x1"]);

@@ -76,6 +76,16 @@ describe("an ACP v2 turn in the chat", () => {
     expect(screen.getByLabelText("Output").textContent).toContain("line 1\n");
   });
 
+  it("shows the characters that hide or reorder a command, in its row and its tooltip", () => {
+    const messages: ChatMessage[] = [
+      { id: "u", role: "user", content: "go", timestamp: 1 },
+      { id: "a", role: "agent", content: "", timestamp: 2, isComplete: true, tools: [{ id: "t", name: "x", kind: "execute", command: "ls \u202Etxt.sh", status: "completed" }] },
+    ];
+    render(<ChatCanvas messages={messages} agentName="Codex" />);
+    fireEvent.click(screen.getByRole("button", { name: /^Ran a command/ }));
+    expect(screen.getByText("ls \\u202Etxt.sh")).toHaveAttribute("title", "ls \\u202Etxt.sh");
+  });
+
   it("opens a command that does not fit its row even when it printed nothing", () => {
     const long = `git log ${"--stat ".repeat(20)}`.trim();
     const messages: ChatMessage[] = [

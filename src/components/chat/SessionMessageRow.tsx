@@ -21,7 +21,11 @@ function firstLineOf(content: string): string {
  * you, so the chat keeps one line of it, as it does for tool calls, and opens the rest in place.
  */
 export function SessionMessageRow({ meta, content }: { meta: SessionMessage; content: string }) {
-  const label = labelOf(meta);
+  return <MessageLine label={labelOf(meta)} content={content} />;
+}
+
+/** A message in one line, named by who it is from or for, that opens in place. */
+export function MessageLine({ label, content }: { label: string; content: string }) {
   return (
     <div role="note" aria-label={label} className="w-full min-w-0 text-ui-sm">
       {content.trim() ? (

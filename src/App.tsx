@@ -28,7 +28,7 @@ import { useReviewComments } from "./hooks/useReviewComments";
 import { useReviewWiring } from "./hooks/useReviewWiring";
 import { useTurnsEnded } from "./hooks/useTurnsEnded";
 import { usePullRequestsWiring } from "./hooks/usePullRequestsWiring";
-import { overviewOf, type OverviewTask } from "./lib/session-overview";
+import { agentTaskTitle, overviewOf, sessionsAtWorkOf, type OverviewTask, type SessionAtWork } from "./lib/session-overview";
 import { useOverviewCollapse } from "./hooks/useOverviewCollapse";
 import { OverviewCard } from "./components/overview/OverviewCard";
 import { useAgentWork } from "./hooks/useAgentWork";
@@ -53,8 +53,9 @@ import {
 } from "./lib/session-helpers";
 import { useAppearance } from "./hooks/useAppearance";
 import { usePersistedState } from "./hooks/usePersistedState";
+import { useAgentTaskChat } from "./hooks/useAgentTaskChat";
 import { useAllAgentTasks } from "./hooks/useAgentTasks";
-import { isWorkingTask } from "./lib/agent-tasks";
+import { isWorkingTask, REPORTS_TASKS, type AgentTask } from "./lib/agent-tasks";
 import { mergeAgentTasks } from "./lib/child-session-tasks";
 import { v2ChildTasks } from "./lib/acp-v2-state";
 import { useBackgroundTasks } from "./hooks/useBackgroundTasks";
@@ -160,6 +161,8 @@ const ArtifactGallery = lazyComponent(() => import("./components/artifacts/Artif
 const AppInspectorPane = lazyComponent(() => import("./components/AppInspectorPane").then((m) => m.AppInspectorPane));
 const CompareRunPanel = lazyComponent(() => import("./components/compare/CompareRunPanel").then((m) => m.CompareRunPanel));
 const DiffView = lazyComponent(() => import("./components/changes/DiffView").then((m) => m.DiffView));
+
+const NO_AGENT_TASKS: readonly AgentTask[] = [];
 
 const NO_FOLDER_NOTICE = "Open a project folder first: choose one from the folder chip by the message box.";
 
@@ -647,7 +650,6 @@ export default function App() {
     onError: reportError,
   });
   const overviewCollapse = useOverviewCollapse();
-  const taskTabs = useSessionTaskTabs({ sessionId: activeSessionId ?? null, transcripts, tasks: backgroundTasks.tasks });
   const activeInfo = activeSession ? acp.info[activeSession.id] : undefined;
   const agentTaskTurnKeys = useMemo(() => {
     const keys: Record<string, number> = {};
@@ -676,6 +678,12 @@ export default function App() {
         : null,
     [activeSession, allAgentTasks, acp.childTasks, acp.v2Runtime],
   );
+  const taskTabs = useSessionTaskTabs({
+    sessionId: activeSessionId ?? null,
+    transcripts,
+    tasks: backgroundTasks.tasks,
+    agentTasks: agentTasks?.tasks ?? NO_AGENT_TASKS,
+  });
   const isSessionStarting = (sessionId: string) => acp.isStarting(sessionId) || isRestarting(sessionId);
   const hasBackgroundTasks = (sessionId: string) =>
     acp.hasBackgroundWork(sessionId) ||
@@ -705,6 +713,20 @@ export default function App() {
   const fileMarkers = useMemo(() => markersOf(inspector.headStats, inspector.filesPrefix), [inspector.headStats, inspector.filesPrefix]);
   // A tab that no longer applies (another folder, a draft) does not show.
   const inspectorTab = inspector.tab && inspectorTabs.includes(inspector.tab) ? inspector.tab : null;
+  // Qwen Code lists a background agent's newest steps only: the rest is read while its tab shows.
+  const shownAgentTask =
+    inspectorTab === "tasks" && taskTabs.selected?.kind === "agent" && REPORTS_TASKS.has(activeSession?.profileId ?? "")
+      ? agentTasks?.tasks.find((task) => taskTabs.selected?.kind === "agent" && task.id === taskTabs.selected.taskId)
+      : undefined;
+  const agentTaskChat = useAgentTaskChat({
+    sessionId: activeSessionId ?? null,
+    taskId: shownAgentTask?.id ?? null,
+    isWorking: shownAgentTask !== undefined && isWorkingTask(shownAgentTask),
+  });
+  const shownChildChats = useMemo(() => {
+    const chats = activeSessionId ? acp.childChats[activeSessionId] : undefined;
+    return shownAgentTask && agentTaskChat ? { ...chats, [shownAgentTask.id]: agentTaskChat } : chats;
+  }, [activeSessionId, acp.childChats, shownAgentTask, agentTaskChat]);
   // The Browser tab's Expand: the inspector takes the whole stage, the main sheet hidden, and the page's native view
   // only moves (its box grows), so the page keeps what it holds.
   const isBrowserExpanded = inspector.isBrowserExpanded && inspectorTab === "browser" && activeSession !== undefined;
@@ -758,7 +780,7 @@ export default function App() {
     taskTabs.open(sessionId, tab);
     inspector.show("tasks");
   };
-  const cancelAgentTask = async (sessionId: string, task: OverviewTask): Promise<boolean> => {
+  const cancelAgentTask = async (sessionId: string, task: Pick<OverviewTask, "title" | "cancel">): Promise<boolean> => {
     if (!task.cancel) return false;
     try {
       await acp.cancelWork(sessionId, task.cancel.kind, task.cancel.id);
@@ -1338,6 +1360,18 @@ export default function App() {
     onStopAgent: activeSession && isActiveSessionBusy ? () => void handleInterrupt(activeSession.id) : undefined,
     onToggleInspector: inspectorTabs.length > 0 ? () => inspector.toggle(inspectorTabs) : undefined,
   });
+  // By value: busy and waiting are asked on every render, and the overview below is drawn again only when they change.
+  const sessionsAtWorkKey = JSON.stringify(
+    activeSession
+      ? sessionsAtWorkOf(activeSession.id, sessions, {
+          isBusy: isSessionBusy,
+          isWaiting: isSessionWaiting,
+          busySince: acp.busySinceOf,
+          agentNameOf: (profileId) => agents.find((agent) => agent.id === profileId)?.name ?? profileId,
+        })
+      : [],
+  );
+  const sessionsAtWork = useMemo(() => JSON.parse(sessionsAtWorkKey) as SessionAtWork[], [sessionsAtWorkKey]);
   const sessionOverview = useMemo(
     () =>
       activeSession
@@ -1350,9 +1384,10 @@ export default function App() {
             pullRequests,
             agentTasks: agentTasks?.tasks,
             agentTasksAsOf: agentTasks?.asOf,
+            sessionsAtWork,
           })
         : null,
-    [activeSession, activeTranscript, isActiveSessionBusy, sessionShellTasks, sessionArtifacts, createdFiles, pullRequests, agentTasks],
+    [activeSession, activeTranscript, isActiveSessionBusy, sessionShellTasks, sessionArtifacts, createdFiles, pullRequests, agentTasks, sessionsAtWork],
   );
   const canShowOverview = Boolean(activeSession && sessionOverview && !activeRun && !isArtifactExpanded && !isDiffOpen);
   const isOverviewOpen = Boolean(
@@ -2058,6 +2093,7 @@ export default function App() {
                   returnFocusTo={overviewButtonRef}
                   onShowTab={(tab) => inspector.show(tab)}
                   onOpenTask={(tab) => openTask(activeSession.id, tab)}
+                  onOpenSession={(sessionId) => handleSelectSession(sessionId)}
                   onCancelTask={cancelAgentTask}
                   onOpenPage={(artifactId) => {
                     inspector.viewArtifact({ artifactId, version: null });
@@ -2147,6 +2183,11 @@ export default function App() {
                 diffStats={diffStats}
                 review={review}
                 taskTabs={taskTabs}
+                agentTasks={agentTasks?.tasks}
+                childChats={shownChildChats}
+                onCancelAgentTask={async (task) =>
+                  activeSession ? cancelAgentTask(activeSession.id, { title: agentTaskTitle(task), cancel: task.cancel }) : false
+                }
                 backgroundTasks={backgroundTasks}
                 onJumpToMessage={(messageId) => setChatJump((prev) => ({ messageId, nonce: (prev?.nonce ?? 0) + 1 }))}
                 onInsertPaths={(paths) => insertPaths(paths)}

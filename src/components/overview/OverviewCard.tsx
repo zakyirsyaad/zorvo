@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import {
   Check,
   ChevronDown,
@@ -16,6 +16,7 @@ import {
   GitPullRequestDraft,
   Image as ImageIcon,
   LoaderCircle,
+  MessageSquare,
   PanelsTopLeft,
   Terminal,
   Users,
@@ -28,7 +29,6 @@ import type { TaskTab } from "../../hooks/useTaskTabs";
 import { fileNameOf } from "../../lib/attachments";
 import { formatElapsed } from "../../lib/background-tasks";
 import { fileNameAndFolder, pathInFolder, type CreatedFile } from "../../lib/created-files";
-import { escapeVisible } from "../../lib/visible-text";
 import {
   LOOK_STYLE,
   pullRequestChecksSummary,
@@ -68,6 +68,8 @@ export interface OverviewCardProps {
   returnFocusTo?: RefObject<HTMLButtonElement | null>;
   onShowTab: (tab: "changes" | "files") => void;
   onOpenTask: (tab: TaskTab) => void;
+  /** Shows the chat of a session this one started. */
+  onOpenSession?: (sessionId: string) => void;
   /** Stops a background agent that advertises cancel; receives the card's session id and resolves false after reporting failure. */
   onCancelTask?: (sessionId: string, task: OverviewTask) => Promise<boolean>;
   onOpenPage: (artifactId: string) => void;
@@ -137,7 +139,9 @@ function Section({ id, title, count, children, aside, footer }: { id: string; ti
   );
 }
 
-const TASK_ICON = { subagent: Users, shell: Terminal, tool: Wrench } as const;
+const TASK_ICON = { subagent: Users, shell: Terminal, tool: Wrench, session: MessageSquare } as const;
+/** What a screen reader hears a row is. */
+const TASK_WORD = { subagent: "Subagent", shell: "Shell command", tool: "Tool", session: "Session" } as const;
 
 /** The mark at a task's start: work in progress spins, a question waits, the end says how it went. */
 function TaskState({ task }: { task: OverviewTask }) {
@@ -187,24 +191,19 @@ function StopAgentTask({
 function TaskRowOf({
   task,
   onOpen,
+  onOpenSession,
   onCancelTask,
 }: {
   task: OverviewTask;
   onOpen: (tab: TaskTab) => void;
+  onOpenSession?: (sessionId: string) => void;
   onCancelTask?: (task: OverviewTask) => Promise<boolean>;
 }) {
   const isLive = task.state === "running" || task.state === "needs-you";
-  const [isOpen, setIsOpen] = useState(false);
-  const detailsId = useId();
   const now = useNow(1000, isLive && task.startedAt !== undefined);
   const elapsed = isLive && task.startedAt !== undefined ? formatElapsed(now - task.startedAt) : undefined;
   const Kind = TASK_ICON[task.kind];
   const statusWord = task.state === "failed" ? "Failed" : task.state === "needs-you" ? "Needs you" : task.status === "Quiet" ? "Quiet" : undefined;
-  // A visible status word is read anyway; only a row without one spells the status out for a reader.
-  const spokenKind = task.kind === "tool" ? "Tool" : task.kind === "shell" ? "Shell command" : "Subagent";
-  const spokenStatus = statusWord === undefined ? (
-    <span className="sr-only">{`${spokenKind}, ${task.status.toLowerCase()}.`}</span>
-  ) : null;
   const label = (
     <>
       <TaskState task={task} />
@@ -218,65 +217,33 @@ function TaskRowOf({
       )}
     </>
   );
-  const { tab } = task;
-  const activities = task.activities ?? [];
-  // A background agent has no tab to open: its row opens its recent activity in place, rather than
-  // offering a control that does nothing.
-  if (tab === undefined) {
-    const action = <StopAgentTask task={task} onCancelTask={onCancelTask} />;
-    if (activities.length === 0) {
-      return (
-        <div className={STILL_ROW} title={task.detail ? `${task.title}: ${task.detail}` : task.title}>
-          {label}
-          {spokenStatus}
-          {action}
-        </div>
-      );
-    }
+  const { tab, sessionId } = task;
+  const open = tab ? () => onOpen(tab) : sessionId !== undefined && onOpenSession ? () => onOpenSession(sessionId) : undefined;
+  const action = <StopAgentTask task={task} onCancelTask={onCancelTask} />;
+  // The row cuts its second line to fit: a background agent's says what it did last, a session's which agent runs it.
+  const tooltip = task.fullTitle ?? (tab?.kind !== "subagent" && tab?.kind !== "shell" ? `${task.title}: ${task.detail}` : undefined);
+  if (!open) {
     return (
-      <div className="flex w-full flex-col">
-        <div className="flex w-full items-center gap-2">
-          <button
-            type="button"
-            aria-expanded={isOpen}
-            aria-controls={detailsId}
-            onClick={() => setIsOpen((open) => !open)}
-            title={task.detail ? `${task.title}: ${task.detail}` : task.title}
-            className={`${ROW} min-w-0 flex-1`}
-          >
-            {label}
-            {isOpen ? <ChevronDown aria-hidden="true" className={ICON} /> : <ChevronRight aria-hidden="true" className={ICON} />}
-            {spokenStatus}
-          </button>
-          {action}
-        </div>
-        {isOpen && (
-          <ul
-            id={detailsId}
-            aria-label={`Recent activity of ${task.title}`}
-            className="mb-1 ml-8 flex flex-col gap-1 border-l border-border pl-3 text-caption text-fg-subtle"
-          >
-            {[...activities].reverse().map((activity, index) => (
-              <li key={`${activity.name}-${index}`} className="min-w-0 break-words">
-                <span className="text-fg-muted">{escapeVisible(activity.name)}</span>
-                {activity.description && <span>: {escapeVisible(activity.description)}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
+      <div className={STILL_ROW} title={tooltip}>
+        {label}
+        <span className="sr-only">{statusWord === undefined ? `${TASK_WORD[task.kind]}, ${task.status.toLowerCase()}.` : ""}</span>
+        {action}
       </div>
     );
   }
   return (
-    <button
-      type="button"
-      aria-label={`Open ${task.title}. ${task.kind === "subagent" ? "Subagent" : "Shell command"}, ${task.status.toLowerCase()}.`}
-      onClick={() => onOpen(tab)}
-      title={task.fullTitle}
-      className={ROW}
-    >
-      {label}
-    </button>
+    <div className="flex w-full items-center gap-2">
+      <button
+        type="button"
+        aria-label={`Open ${task.title}. ${TASK_WORD[task.kind]}, ${task.status.toLowerCase()}.`}
+        onClick={open}
+        title={tooltip}
+        className={`${ROW} min-w-0 flex-1`}
+      >
+        {label}
+      </button>
+      {action}
+    </div>
   );
 }
 
@@ -284,17 +251,19 @@ function TaskRowOf({
 function RunningSection({
   overview,
   onOpenTask,
+  onOpenSession,
   onCancelTask,
 }: {
   overview: Overview;
   onOpenTask: (tab: TaskTab) => void;
+  onOpenSession?: (sessionId: string) => void;
   onCancelTask?: (task: OverviewTask) => Promise<boolean>;
 }) {
   const [isFinishedOpen, setIsFinishedOpen] = useState(false);
   const { tasks, finished } = overview;
   if (tasks.length === 0 && finished.length === 0) return null;
   const rowOf = (task: OverviewTask) => (
-    <TaskRowOf key={task.key} task={task} onOpen={onOpenTask} onCancelTask={onCancelTask} />
+    <TaskRowOf key={task.key} task={task} onOpen={onOpenTask} onOpenSession={onOpenSession} onCancelTask={onCancelTask} />
   );
   // With nothing at work or failed, the finished ones are the section.
   if (tasks.length === 0) {
@@ -417,6 +386,7 @@ export function OverviewCard({
   returnFocusTo,
   onShowTab,
   onOpenTask,
+  onOpenSession,
   onCancelTask,
   onOpenPage,
   onOpenFile,
@@ -536,6 +506,7 @@ export function OverviewCard({
         <RunningSection
           overview={overview}
           onOpenTask={onOpenTask}
+          onOpenSession={onOpenSession}
           onCancelTask={onCancelTask ? (task) => onCancelTask(sessionId, task) : undefined}
         />
         {overview.sources.length > 0 && (

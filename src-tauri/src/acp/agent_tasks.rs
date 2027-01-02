@@ -81,6 +81,15 @@ pub fn parse(answer: &Value) -> Result<AgentTasks, String> {
     Ok(AgentTasks { as_of, tasks, more })
 }
 
+/// The file Qwen Code says it records the agent `id` in. Read by the backend only.
+pub fn output_file<'a>(answer: &'a Value, id: &str) -> Option<&'a str> {
+    answer["tasks"]
+        .as_array()?
+        .iter()
+        .find(|entry| entry["kind"] == "agent" && entry["id"] == id)?["outputFile"]
+        .as_str()
+}
+
 fn task_of(entry: &Value) -> Option<AgentTask> {
     if entry.get("kind").and_then(Value::as_str) != Some("agent") {
         return None;
@@ -228,6 +237,18 @@ mod tests {
         ] {
             assert!(!text.contains(secret), "{secret} leaked: {text}");
         }
+    }
+
+    #[test]
+    fn finds_the_file_of_an_agent_and_of_nothing_else() {
+        let answer = fixture();
+        assert_eq!(
+            output_file(&answer, "agent-bbb222"),
+            Some("/tmp/qwen/agent-bbb222.jsonl")
+        );
+        assert_eq!(output_file(&answer, "shell-ddd444"), None);
+        assert_eq!(output_file(&answer, "nope"), None);
+        assert_eq!(output_file(&json!("x"), "nope"), None);
     }
 
     #[test]

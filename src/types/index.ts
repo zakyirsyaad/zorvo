@@ -404,6 +404,10 @@ export interface ToolExecution {
   locations?: string[];
   /** The command it runs, when the agent gives one in its input. */
   command?: string;
+  /** What its input asks for (a search's pattern, a page's address, a skill's name), when it runs no command. */
+  subject?: string;
+  /** The ACP v2 terminal it ran in. The chat adds it while drawing (`lib/chat-rows.ts`); it is never saved. */
+  terminal?: TerminalState;
   /** The tool call that started the subagent this tool belongs to, when the agent says so. */
   parentId?: string;
   /** On a subagent's own tool call: its type as the agent names it ("Explore"), when reported. */

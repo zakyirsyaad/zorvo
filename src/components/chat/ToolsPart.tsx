@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { stillRunning, summarizeTools } from "../../lib/tool-summary";
+import { describeTools, stillRunning, summarizeTools } from "../../lib/tool-summary";
 import type { ToolExecution } from "../../types";
 import { ToolCallList } from "./ToolCallList";
 
@@ -29,7 +29,7 @@ export const ToolsPart = memo(function ToolsPart({ tools, isCurrentTurn, isTurnO
 
   const running = stillRunning(tools, isTurnOver);
   const failed = tools.filter((tool) => tool.status === "failed").length;
-  const label = summarizeTools(tools);
+  const label = describeTools(tools);
 
   return (
     <div data-tools-part="" className="flex flex-col">
@@ -37,7 +37,7 @@ export const ToolsPart = memo(function ToolsPart({ tools, isCurrentTurn, isTurnO
         type="button"
         aria-expanded={isOpen}
         onClick={() => setUserOpen(!isOpen)}
-        title={label}
+        title={summarizeTools(tools)}
         className="focus-ring -ml-1 flex h-7 max-w-full items-center gap-2 self-start rounded-md pl-1 pr-2 text-left text-ui-sm text-fg-secondary transition-colors hover:bg-surface-hover"
       >
         <ChevronRight

@@ -16,6 +16,7 @@ import { useReadAloud } from "../hooks/useReadAloud";
 import { useStickToBottom } from "../hooks/useStickToBottom";
 import { useChatSelection } from "../hooks/useChatSelection";
 import { replyQuote } from "../lib/reply-quote";
+import { chatRowsOf, type ChatRow } from "../lib/chat-rows";
 import { isAwaitingUser } from "../lib/acp-elicitation";
 import type { ArtifactCard, ChatMessage, ElicitationAnswer } from "../types";
 import type { ContinuedFromView } from "./chat/ContinuedFromLine";
@@ -124,9 +125,17 @@ function cardKeyOf(message: ChatMessage): string | undefined {
   return undefined;
 }
 
-function appearKeysOf(message: ChatMessage): string[] {
+function appearKeysOf({ key, message }: ChatRow): string[] {
   const card = cardKeyOf(message);
-  return card ? [message.id, card] : [message.id];
+  return card ? [key, card] : [key];
+}
+
+/** Where a message is drawn: its own row, or the part of a folded reply it became. */
+function elementOfMessage(messageId: string, rows: readonly ChatRow[]): HTMLElement | null {
+  const row = rows.find((candidate) => candidate.messageIds.includes(messageId));
+  const element = document.getElementById(`message-${row?.message.id ?? messageId}`);
+  const parts = Array.from(element?.querySelectorAll<HTMLElement>("[data-message-ids]") ?? []);
+  return parts.find((part) => part.dataset.messageIds?.split(" ").includes(messageId)) ?? element;
 }
 
 export function ChatCanvas({
@@ -168,9 +177,10 @@ export function ChatCanvas({
 }: ChatCanvasProps) {
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const readAloud = useReadAloud();
-  const visibleMessages = useMemo(() => messages.filter(hasSomethingToShow), [messages]);
+  const rows = useMemo(() => chatRowsOf(messages.filter(hasSomethingToShow)), [messages]);
+  const visibleMessages = useMemo(() => rows.map((row) => row.message), [rows]);
   // What arrived while this chat is on screen fades in once: a message, and a card that came after its message.
-  const appearKeys = useMemo(() => visibleMessages.flatMap(appearKeysOf), [visibleMessages]);
+  const appearKeys = useMemo(() => rows.flatMap(appearKeysOf), [rows]);
   const arrived = useArrivedKeys(conversationId, appearKeys);
   const lastMessage = visibleMessages[visibleMessages.length - 1];
   // While a turn runs, its replies (one or more, after the last user message)
@@ -201,8 +211,9 @@ export function ChatCanvas({
   const stickToBottom = useStickToBottom();
   const { stopFollowing } = stickToBottom;
   const onJumpedRef = useLatest(onJumped);
+  const rowsRef = useLatest(rows);
   useEffect(() => {
-    const target = jumpTo ? document.getElementById(`message-${jumpTo.messageId}`) : null;
+    const target = jumpTo ? elementOfMessage(jumpTo.messageId, rowsRef.current) : null;
     if (!target) return;
     stopFollowing();
     target.scrollIntoView({ block: "center" });
@@ -211,7 +222,7 @@ export function ChatCanvas({
     target.addEventListener("blur", () => delete target.dataset.jumped, { once: true });
     target.focus({ preventScroll: true });
     onJumpedRef.current?.();
-  }, [jumpTo, stopFollowing, onJumpedRef]);
+  }, [jumpTo, stopFollowing, onJumpedRef, rowsRef]);
   // A message the user just sent, or another conversation opened, always
   // brings the view down to the newest output. The view itself stays mounted,
   // so switching conversations does not stop Read aloud.
@@ -329,10 +340,15 @@ export function ChatCanvas({
         <div ref={stickToBottom.contentRef} className="space-y-8">
           {header && <div className="mx-auto w-full max-w-chat">{header}</div>}
           {delegatedFrom && <div className="mx-auto w-full max-w-chat">{delegatedFrom}</div>}
-          {visibleMessages.map((msg, index) => (
+          {rows.map(({ key, message: msg, messageIds, partMessageIds, isContinued, isThoughtDone, isFollowed, turnText }, index) => (
             <MessageRow
-              key={msg.id}
+              key={key}
               message={msg}
+              isContinued={isContinued}
+              isThoughtDone={isThoughtDone}
+              isFollowed={isFollowed}
+              turnText={turnText}
+              partMessageIds={partMessageIds}
               agentName={agentName}
               agentProfileId={agentProfileId}
               visualSessionId={visualSessionId}
@@ -357,9 +373,9 @@ export function ChatCanvas({
               artifactIds={artifactIds}
               onOpenArtifact={onOpenArtifact ? handleOpenArtifact : undefined}
               showSubagentSteps={showSubagentSteps}
-              appears={arrived.has(msg.id)}
-              cardAppears={!arrived.has(msg.id) && arrived.has(cardKeyOf(msg) ?? "")}
-              deferLayout={index < visibleMessages.length - 12 && jumpTo?.messageId !== msg.id}
+              appears={arrived.has(key)}
+              cardAppears={!arrived.has(key) && arrived.has(cardKeyOf(msg) ?? "")}
+              deferLayout={index < rows.length - 12 && !(jumpTo && messageIds.includes(jumpTo.messageId))}
             />
           ))}
           {delegationStatus}

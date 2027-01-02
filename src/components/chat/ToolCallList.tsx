@@ -16,6 +16,8 @@ import type { ToolExecution } from "../../types";
 import { countChanges } from "../../lib/diff-rows";
 import { formatLineCount, MINUS } from "../../lib/diff-stats";
 import { toolRow, toolStatusWord } from "../../lib/tool-summary";
+import { commandOfTool } from "../../lib/tool-titles";
+import { escapeVisibleLines } from "../../lib/visible-text";
 import { PathText } from "../ui/PathText";
 import { ToolDetails } from "./ToolDetails";
 
@@ -27,6 +29,15 @@ const KIND_ICONS: Readonly<Record<string, LucideIcon>> = {
   search: Search,
   fetch: Globe,
 };
+
+/** The longest command a row shows whole at the chat's width; a longer one is repeated over its output. */
+const MAX_ROW_COMMAND = 72;
+
+/** The command of a row that cannot show all of it. */
+function cutCommandOf(tool: ToolExecution): string | undefined {
+  const command = commandOfTool(tool);
+  return command && (command.length > MAX_ROW_COMMAND || command.includes("\n")) ? command : undefined;
+}
 
 /** Done is quiet, as the canvas draws it; only a failure is coloured. */
 const STATUS_CLASSES = {
@@ -66,11 +77,11 @@ function ToolRow({ tool, isTurnOver, isOpen }: { tool: ToolExecution; isTurnOver
   const { verb, target } = toolRow(tool);
   // A file's path is cut at its start, so its name stays in sight however long the path;
   // a command reads from its start, so it is cut at its end.
-  const isFile = Boolean(target) && tool.kind !== "execute";
+  const isFile = target !== undefined && target === tool.locations?.[0];
   // Diffing is the costly part, and the agent's diff objects stay the same between streamed frames.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what editCounts reads
   const counts = useMemo(() => editCounts(tool), [tool.kind, tool.details]);
-  const hover = tool.locations?.length ? tool.locations.join("\n") : tool.name;
+  const hover = isFile ? tool.locations?.join("\n") : escapeVisibleLines(tool.command || tool.name);
   // A status is claimed only once the agent said so; a tool still running says so in words, by a turning arc.
   const word = toolStatusWord(tool, isTurnOver);
   return (
@@ -87,14 +98,14 @@ function ToolRow({ tool, isTurnOver, isOpen }: { tool: ToolExecution; isTurnOver
             <PathText path={target} title={hover} className={`flex-1 text-caption ${tool.kind === "edit" ? "text-fg" : ""}`} />
           ) : (
             <span className="min-w-0 flex-1 truncate font-mono text-caption" title={hover}>
-              {target}
+              {escapeVisibleLines(target)}
             </span>
           )}
         </>
       ) : (
         // Without a file or a command, the agent's own title is the whole row.
         <span className="min-w-0 flex-1 truncate" title={hover}>
-          {verb}
+          {escapeVisibleLines(verb)}
         </span>
       )}
       {counts?.isNew && <span className="shrink-0 text-caption text-fg-subtle">New</span>}
@@ -144,7 +155,11 @@ const ToolCallRow = memo(function ToolCallRow({ tool, defaultOpenDiffs, isTurnOv
       {isOpen && (
         // Indented 36px, under the step's verb, as the canvas draws a command's output.
         <div data-tool-output="" className="mb-2 ml-9 mr-2">
-          <ToolDetails details={tool.details ?? []} />
+          <ToolDetails
+            details={tool.details ?? []}
+            command={cutCommandOf(tool)}
+            terminal={tool.terminal}
+          />
         </div>
       )}
     </div>
@@ -170,7 +185,7 @@ export const ToolCallList = memo(function ToolCallList({
   return (
     <div>
       {tools.map((tool) =>
-        tool.details?.length ? (
+        tool.details?.length || tool.terminal || cutCommandOf(tool) ? (
           <ToolCallRow key={tool.id} tool={tool} defaultOpenDiffs={defaultOpenDiffs} isTurnOver={isTurnOver} />
         ) : (
           <div key={tool.id} data-tool-row="" className={ROW}>

@@ -2,7 +2,14 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { ChatCanvas, type ChatMessage } from "../components/ChatCanvas";
 
-const message = (id: string, content: string): ChatMessage => ({ id, role: "agent", content, timestamp: 1 });
+const message = (id: string, content: string): ChatMessage => ({
+  id,
+  role: "agent",
+  content,
+  timestamp: 1,
+  // Ended turns, each a row of its own; a jump into a folded reply is in chat-canvas-turn.test.tsx.
+  isComplete: true,
+});
 const MESSAGES = [message("m-1", "first"), message("m-2", "second")];
 
 describe("jumping to a message", () => {

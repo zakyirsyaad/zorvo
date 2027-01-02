@@ -19,6 +19,7 @@ import {
   textOf,
   toDetails,
   toLocations,
+  toolSubjectOf,
   withNote,
   withOpenReply,
   type AcpReducerContext,
@@ -394,6 +395,7 @@ function patchTool(tool: ToolExecution, update: Json): ToolExecution {
   }
   if (has(update, 'rawInput')) {
     next.command = update.rawInput === null ? undefined : commandOf(update.rawInput);
+    next.subject = update.rawInput === null ? undefined : toolSubjectOf(update.rawInput);
   }
   if (has(update, 'capabilities')) {
     if (

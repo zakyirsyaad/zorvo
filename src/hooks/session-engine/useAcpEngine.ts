@@ -639,6 +639,8 @@ export function useAcpEngine({
       holdCommandTurn(sessionId, command);
       return;
     }
+    // A command that failed runs nowhere: a subagent that starts later is not its own.
+    if (error) commandTurnsRef.current.delete(sessionId);
     unsettledTurn.current.delete(sessionId);
     agentFailures.clear(sessionId);
     forgetStopAsked(sessionId);
@@ -836,6 +838,7 @@ export function useAcpEngine({
           markPreparing(sessionId, false);
           unsettledTurn.current.delete(sessionId);
           lastPromptRef.current.delete(sessionId);
+          commandTurnsRef.current.delete(sessionId);
         }
         takeBack(sessionId, message, isSuperseded && !isStopped(sessionId) ? undefined : context);
         // Last, since a queued message can go out from here. An ended session sends nothing.

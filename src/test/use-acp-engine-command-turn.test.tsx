@@ -248,6 +248,31 @@ describe("a command OpenCode answers before it works on it", () => {
     expect(t.replyText()).not.toContain("Background words.");
   });
 
+  it("still knows the command's subagent when a title or a retry comes before it", async () => {
+    const t = renderEngine();
+    await t.start("/code-review");
+    await update({ sessionUpdate: "session_info_update", title: "Code review" });
+    await endTurn();
+    await update({ sessionUpdate: "session_info_update", _meta: { "opencode/retry": { attempt: 2, error: { message: "busy" } } } });
+    await childStatus("created");
+    await childUpdate(text("One problem found."));
+    await wait(100);
+
+    expect(t.childTasks()).toEqual([]);
+    expect(t.replyText()).toBe("One problem found.");
+  });
+
+  it("gives no later subagent to a command that failed", async () => {
+    const t = renderEngine();
+    await t.start("/code-review");
+    await emit({ kind: "turn-end", error: "request failed" });
+    await childStatus("created");
+    await wait(100);
+
+    expect(t.isBusy()).toBe(false);
+    expect(t.childTasks().map((task) => task.id)).toEqual([CHILD]);
+  });
+
   it("keeps a subagent started under a plain message as a background agent", async () => {
     const t = renderEngine();
     await t.start("review this");

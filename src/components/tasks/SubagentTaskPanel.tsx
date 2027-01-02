@@ -1,39 +1,50 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Users } from "lucide-react";
 import { MarkdownRenderer } from "../MarkdownRenderer";
 import { ThinkingBlock } from "../chat/ReplyExtras";
+import { MessageLine } from "../chat/SessionMessageRow";
 import { ToolCallList } from "../chat/ToolCallList";
 import { ToolDetails } from "../chat/ToolDetails";
 import { useNow } from "../../hooks/useNow";
 import { STICK_TO_BOTTOM_PX } from "../../hooks/useStickToBottom";
 import { formatElapsed } from "../../lib/background-tasks";
+import type { ChildWorkPart } from "../../lib/child-chat";
 import { formatRelativeTime } from "../../lib/relative-time";
 import { stepsLabel, type SubagentTask } from "../../lib/task-view";
-import type { ChatMessagePart, ToolDetail, ToolExecution } from "../../types";
+import type { ToolDetail, ToolExecution } from "../../types";
 import { TaskHeader, TaskNote } from "./TaskHeader";
 
 export interface SubagentTaskPanelProps {
   task: SubagentTask;
-  parts: readonly ChatMessagePart[];
+  parts: readonly ChildWorkPart[];
   tools: readonly ToolExecution[];
   thinking?: string;
   isTextCut?: boolean;
   /** What the subagent's own tool call returned to the agent, when the agent sends it. */
   details?: readonly ToolDetail[];
   agentName: string;
+  /** Set for a subagent that runs in the background: the chat's turn neither holds it nor ends it. */
+  background?: {
+    /** What the agent says it is for, when that is not its name. */
+    brief?: string;
+    /** The newest steps, oldest first, of an agent that reports nothing else. */
+    newestSteps: readonly string[];
+    /** Stop, when it can be stopped on its own. */
+    action?: ReactNode;
+  };
 }
 
-function detailOf(task: SubagentTask, agentName: string, isLive: boolean): string {
+function detailOf(task: SubagentTask, agentName: string, isLive: boolean, hasAllSteps: boolean): string {
   const who = [task.agentType, `subagent of ${agentName}`].filter(Boolean);
   if (isLive) {
     const started = task.startedAt === undefined ? undefined : formatRelativeTime(task.startedAt);
     return [...who, started && `started ${started === "Just now" ? "just now" : started}`].filter(Boolean).join(" · ");
   }
-  return [...who, stepsLabel(task.stepCount)].join(" · ");
+  return [...who, ...(hasAllSteps ? [stepsLabel(task.stepCount)] : [])].join(" · ");
 }
 
 /** What a subagent did, as its agent reported it: its steps in order, followed live while it works. */
-export function SubagentTaskPanel({ task, parts, tools, thinking, isTextCut, details, agentName }: SubagentTaskPanelProps) {
+export function SubagentTaskPanel({ task, parts, tools, thinking, isTextCut, details, agentName, background }: SubagentTaskPanelProps) {
   const isLive = task.status === "Working" || task.status === "Needs you";
   const now = useNow(1000, isLive && task.startedAt !== undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -58,8 +69,20 @@ export function SubagentTaskPanel({ task, parts, tools, thinking, isTextCut, det
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <TaskHeader icon={<Users size={14} />} title={task.title} detail={detailOf(task, agentName, isLive)} />
+      <TaskHeader icon={<Users size={14} />} title={task.title} detail={detailOf(task, agentName, isLive, !background?.newestSteps.length)} action={background?.action} />
       <div ref={scrollRef} onScroll={onScroll} data-testid="subagent-steps" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3.5 pb-3.5 select-text">
+        {background?.brief && <p className="text-ui text-fg-secondary">{background.brief}</p>}
+        {background && background.newestSteps.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <ul aria-label="Newest steps" className="ml-[7px] flex flex-col gap-1.5 border-l border-border pl-3.5 text-ui-sm text-fg-secondary">
+              {background.newestSteps.map((step, index) => (
+                <li key={`${index}-${step}`} className="min-w-0 break-words">{step}</li>
+              ))}
+            </ul>
+            <TaskNote>{agentName} reports only the newest steps of this subagent.</TaskNote>
+          </section>
+        )}
+        {background && parts.length === 0 && !thinking && background.newestSteps.length === 0 && <TaskNote>No steps reported yet.</TaskNote>}
         {thinking && <ThinkingBlock text={thinking} isDone={!isLive} />}
         {steps.map((part, index) =>
           part.kind === "text" ? (
@@ -74,6 +97,10 @@ export function SubagentTaskPanel({ task, parts, tools, thinking, isTextCut, det
                 isTurnOver={!isLive}
               />
             </div>
+          ) : part.kind === "asked" ? (
+            <MessageLine key={index} label={`${agentName} asked`} content={part.text} />
+          ) : part.kind === "note" ? (
+            <TaskNote key={index}>{part.text}</TaskNote>
           ) : null,
         )}
         {isTextCut && <TaskNote>The rest of its text was left out.</TaskNote>}
@@ -92,7 +119,10 @@ export function SubagentTaskPanel({ task, parts, tools, thinking, isTextCut, det
           </section>
         )}
         {!isLive && (
-          <TaskNote>This is {agentName}'s own report of what its subagent did. Rewinding the chat removes it too.</TaskNote>
+          <TaskNote>
+            This is {agentName}'s own report of what its subagent did.{" "}
+            {background ? `Zorvo keeps it until ${agentName} ends.` : "Rewinding the chat removes it too."}
+          </TaskNote>
         )}
       </div>
       {isLive && (
@@ -106,7 +136,7 @@ export function SubagentTaskPanel({ task, parts, tools, thinking, isTextCut, det
               <span className="shrink-0 font-mono text-caption tabular-nums text-fg-subtle">{formatElapsed(now - task.startedAt)}</span>
             )}
           </p>
-          <span className="shrink-0 text-caption text-fg-subtle">Stop {agentName} to stop it</span>
+          {!background && <span className="shrink-0 text-caption text-fg-subtle">Stop {agentName} to stop it</span>}
         </div>
       )}
     </div>

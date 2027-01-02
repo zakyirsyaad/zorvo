@@ -1,4 +1,5 @@
 import type { AgentActivity, AgentTask, AgentTaskStatus, AgentTasks } from './agent-tasks';
+import { capTasks } from './child-session-tasks';
 
 /** The foreground or mirrored state a v2 agent reports for a session. */
 export interface V2WorkState {
@@ -134,7 +135,7 @@ function applySubagentUpdate(
     const state = workStateOf(update.state);
     if (state === undefined) return runtime;
     if (state === null) delete child.state;
-    else child.state = state;
+    else child.state = settled(child.state, state);
   }
   return { ...runtime, children: { ...runtime.children, [sessionId]: child } };
 }
@@ -207,7 +208,7 @@ function applyChildUpdate(
       if (!state && !has(update, 'background')) return runtime;
       if (state) {
         const stopReason = str(update.stopReason);
-        child.state = { state, ...(stopReason ? { stopReason } : {}) };
+        child.state = settled(child.state, { state, ...(stopReason ? { stopReason } : {}) });
       }
       child.background = backgroundStateOf(update.background);
       break;
@@ -315,6 +316,11 @@ function isWorkingState(state: V2WorkState | undefined): boolean {
   return state?.state === 'running' || state?.state === 'requires_action';
 }
 
+/** Codex lets go of a subagent once it ended and then calls its state unknown: how it ended still holds. */
+function settled(previous: V2WorkState | undefined, next: V2WorkState): V2WorkState {
+  return next.state === 'unknown' && previous?.state === 'idle' ? previous : next;
+}
+
 function childHasBackgroundWork(child: V2ChildSession): boolean {
   return child.background.reported && child.background.items.length > 0;
 }
@@ -334,7 +340,7 @@ function taskStatusOf(state: V2WorkState | undefined): AgentTaskStatus {
   }
 }
 
-/** Child sessions as background agent tasks: working children and those listed in `background`. */
+/** Child sessions as background agent tasks: working and ended children, and those listed in `background`. One known only from a replayed history has no state and is left out. */
 export function v2ChildTasks(runtime: V2SessionRuntime | undefined): AgentTasks | null {
   if (!runtime) return null;
   const listed = new Set(
@@ -342,10 +348,11 @@ export function v2ChildTasks(runtime: V2SessionRuntime | undefined): AgentTasks 
       ? runtime.background.items.flatMap((item) => (item.type === 'subagent' ? [item.sessionId] : []))
       : [],
   );
-  const tasks: AgentTask[] = Object.values(runtime.children)
+  const children = Object.values(runtime.children)
     .filter(
       (child) =>
         isWorkingState(child.state) ||
+        child.state?.state === 'idle' ||
         childHasBackgroundWork(child) ||
         listed.has(child.sessionId),
     )
@@ -374,6 +381,7 @@ export function v2ChildTasks(runtime: V2SessionRuntime | undefined): AgentTasks 
           : {}),
       };
     });
+  const tasks = capTasks(children);
   if (tasks.length === 0) return null;
   return { asOf: Math.max(...tasks.map((task) => task.lastActivityAt ?? 0)), tasks, more: 0 };
 }

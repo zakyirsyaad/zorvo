@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyChildSessionUpdate, mergeAgentTasks } from "../lib/child-session-tasks";
+import { MAX_CHILD_TASKS, applyChildSessionUpdate, capTasks, mergeAgentTasks } from "../lib/child-session-tasks";
 import type { AgentTask, AgentTasks } from "../lib/agent-tasks";
 
 describe("applyChildSessionUpdate", () => {
@@ -133,5 +133,14 @@ describe("mergeAgentTasks", () => {
     const merged = mergeAgentTasks(polled, live);
     expect(merged?.asOf).toBe(2_000);
     expect(merged?.tasks.map((t) => t.id)).toEqual(["q-1", "oc-1"]);
+  });
+});
+
+describe("capTasks", () => {
+  const task = (id: string, status: AgentTask["status"]): AgentTask => ({ id, label: id, description: "", status, isBackground: true, activities: [] });
+
+  it("keeps a working task over a finished one when there is no room for both", () => {
+    const working = Array.from({ length: MAX_CHILD_TASKS }, (_, index) => task(`working-${index}`, "working"));
+    expect(capTasks([...working, task("finished", "done")]).map((kept) => kept.id)).toEqual(working.map((kept) => kept.id));
   });
 });

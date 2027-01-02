@@ -760,6 +760,8 @@ const handlers = {
           ...(process.env.FAKE_ACP_LIST ? { list: {} } : {}),
         },
         ...(authStatus ? { _meta: { authStatus: {} } } : {}),
+        // FAKE_ACP_CHILD_UPDATES: reports its subagents as OpenCode does, and loads one as a session.
+        ...(process.env.FAKE_ACP_CHILD_UPDATES ? { _meta: { "opencode/child-session-updates": true } } : {}),
       },
       // FAKE_ACP_NO_AUTH_METHODS: offers no way to sign in.
       authMethods: process.env.FAKE_ACP_NO_AUTH_METHODS ? [] : [

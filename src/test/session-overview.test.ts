@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { overviewOf, pillRunning, type OverviewInputs } from "../lib/session-overview";
+import { overviewOf, pillRunning, sessionsAtWorkOf, type OverviewInputs, type SessionAtWork } from "../lib/session-overview";
 import type { BackgroundTask } from "../lib/background-tasks";
 import type { AgentTask } from "../lib/agent-tasks";
-import type { ChatMessage, ToolExecution } from "../types";
+import type { ChatMessage, Session, ToolExecution } from "../types";
 
 function subagent(id: string, status: ToolExecution["status"], startedAt: number): ToolExecution {
   return { id, name: `Explore ${id}`, title: `Agent: explore ${id}`, kind: "other", status, startedAt, steps: [], agentType: "Explore" } as ToolExecution;
@@ -200,7 +200,8 @@ describe("overviewOf with Qwen Code's background agents", () => {
     expect(overview.tasks.map((task) => task.key)).toEqual(["agent-task:new", "agent-task:old", "subagent:fg"]);
     expect(overview.runningCount).toBe(3);
     expect(overview.tasks[0]).toMatchObject({ kind: "subagent", state: "running", status: "Working", title: "Agent new" });
-    expect(overview.tasks[0].tab).toBeUndefined();
+    // A click opens what it did beside the chat, as it does for every other subagent.
+    expect(overview.tasks[0].tab).toEqual({ kind: "agent", taskId: "new" });
   });
 
   it("carries a background agent's cancel capability onto its overview row", () => {
@@ -295,9 +296,6 @@ describe("overviewOf with Qwen Code's background agents", () => {
       ],
     });
     expect(overview.tasks.map((task) => task.detail)).toEqual(["grep: foo", "Explore", "think", "Subagent"]);
-    // The row carries the whole short list, which the card opens in place.
-    const row = overview.tasks.find((task) => task.key === "agent-task:a");
-    expect(row?.activities?.map((activity) => activity.name)).toEqual(["read_file", "grep"]);
   });
 
   it("leaves out a task a foreground subagent with steps already shows", () => {
@@ -329,5 +327,72 @@ describe("overviewOf with Qwen Code's background agents", () => {
     });
     expect(overview.tasks[0].title).toBe("Fix\\u000Ait \\u202Eevil");
     expect(overview.tasks[0].detail).toBe("run\\u000D: a\\u200Bb");
+  });
+});
+
+describe("overviewOf with sessions this one started", () => {
+  const worker = (sessionId: string, over: Partial<SessionAtWork> = {}): SessionAtWork => ({
+    sessionId,
+    title: "Gate PR 470",
+    agentName: "Claude Code",
+    isWaiting: false,
+    startedAt: 30,
+    ...over,
+  });
+
+  it("lists the ones at work in Running and counts them, each opening its own chat", () => {
+    const overview = overviewOf({
+      ...base,
+      agentTasks: [bgTask("bg", { startedAt: 10 })],
+      sessionsAtWork: [worker("s-2"), worker("s-3", { isWaiting: true, startedAt: 20 })],
+    });
+
+    expect(overview.tasks.map((task) => [task.key, task.state, task.status])).toEqual([
+      ["session:s-2", "running", "Working"],
+      ["session:s-3", "needs-you", "Needs you"],
+      ["agent-task:bg", "running", "Working"],
+    ]);
+    expect(overview.tasks[0]).toMatchObject({ kind: "session", title: "Gate PR 470", detail: "Session · Claude Code", sessionId: "s-2" });
+    expect(overview.runningCount).toBe(3);
+  });
+
+  it("spells out a control character in an agent's name", () => {
+    const overview = overviewOf({ ...base, sessionsAtWork: [worker("s-2", { agentName: "Claude\u202eCode" })] });
+    expect(overview.tasks[0].detail).toBe("Session · Claude\\u202ECode");
+  });
+});
+
+describe("sessionsAtWorkOf", () => {
+  const session = (id: string, over: Partial<Session> = {}): Session => ({
+    id, name: `Session ${id}`, profileId: "claude-acp", cwd: "/w", status: "running", createdAt: 1, transport: "acp", ...over,
+  });
+  const link = (sessionId: string, endedAt?: number) => ({ sessionId, agentId: "claude-acp", task: "t", ...(endedAt ? { endedAt } : {}) }) as unknown as Session["delegatedFrom"];
+  const find = (sessions: Session[], busy: string[], waiting: string[] = []) =>
+    sessionsAtWorkOf("s-1", sessions, {
+      isBusy: (id) => busy.includes(id),
+      isWaiting: (id) => waiting.includes(id),
+      busySince: () => 7,
+      agentNameOf: () => "Claude Code",
+    });
+
+  it("finds the session's own workers and the sessions it opened while they work or wait for the user", () => {
+    const sessions = [
+      session("s-1"),
+      session("w-busy", { delegatedFrom: link("s-1") }),
+      session("w-asks", { delegatedFrom: link("s-1") }),
+      session("w-idle", { delegatedFrom: link("s-1") }),
+      session("w-other", { delegatedFrom: link("s-9") }),
+      session("opened", { openedBy: { sessionId: "s-1", at: 2 } }),
+      session("plain"),
+    ];
+    expect(find(sessions, ["w-busy", "w-other", "opened", "plain"], ["w-asks"]).map((row) => [row.sessionId, row.isWaiting])).toEqual([
+      ["w-busy", false],
+      ["w-asks", true],
+      ["opened", false],
+    ]);
+  });
+
+  it("leaves out an archived one", () => {
+    expect(find([session("w", { delegatedFrom: link("s-1"), archivedAt: 5 })], ["w"])).toEqual([]);
   });
 });

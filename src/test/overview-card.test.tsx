@@ -127,29 +127,27 @@ describe("OverviewCard", () => {
     expect(stop).toBeDisabled();
   });
 
-  it("re-enables Stop after a failed stop and keeps the activity row usable", async () => {
+  it("re-enables Stop after a failed stop, and the row still opens its task", async () => {
     const onCancelTask = vi.fn(async () => false);
     const cancelable = task("bg-c", "running", {
-      tab: undefined,
+      tab: { kind: "agent", taskId: "bg-c" },
       title: "Audit ACP",
       detail: "read: newest.rs",
-      activities: [{ name: "read", description: "newest.rs" }],
       cancel: { kind: "subagent", id: "bg-c" },
     });
-    const { card } = show({ tasks: [cancelable], runningCount: 1 }, { onCancelTask });
+    const { card, onOpenTask } = show({ tasks: [cancelable], runningCount: 1 }, { onCancelTask });
     const running = section(card, /^Running/);
     const stop = within(running).getByRole("button", { name: "Stop Audit ACP" });
-    const toggle = within(running).getByRole("button", { name: /^Audit ACP/ });
 
     fireEvent.click(stop);
 
     expect(onCancelTask).toHaveBeenCalledWith("s-1", cancelable);
     await waitFor(() => expect(stop).not.toBeDisabled());
     expect(stop).toHaveTextContent("Stop");
+    expect(onOpenTask).not.toHaveBeenCalled();
 
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(within(running).getByRole("list", { name: "Recent activity of Audit ACP" })).toHaveTextContent("newest.rs");
+    fireEvent.click(within(running).getByRole("button", { name: "Open Audit ACP. Subagent, working." }));
+    expect(onOpenTask).toHaveBeenCalledWith({ kind: "agent", taskId: "bg-c" });
   });
 
   it("stops a running background tool from its row", () => {
@@ -184,32 +182,23 @@ describe("OverviewCard", () => {
     expect(within(running).queryByRole("button", { name: "Stop Approve deploy" })).toBeNull();
   });
 
-  it("opens a background agent's recent activity in place, with no tab to open", () => {
-    const live = task("bg-1", "running", {
-      tab: undefined,
-      title: "Audit ACP",
-      detail: "read: newest.rs",
-      activities: [
-        { name: "grep", description: "old.rs" },
-        { name: "read", description: "newest.rs" },
-      ],
-    });
-    const { card, onOpenTask } = show({ tasks: [live], runningCount: 1 });
+  it("opens the chat of a session this one started", () => {
+    const onOpenSession = vi.fn();
+    const worker = task("w", "running", { kind: "session", tab: undefined, sessionId: "s-2", title: "Gate PR 470", detail: "Session · Claude Code" });
+    const { card, onOpenTask } = show({ tasks: [worker], runningCount: 1 }, { onOpenSession });
     const running = section(card, /^Running/);
-    const toggle = within(running).getByRole("button", { name: /Audit ACP/ });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(within(running).queryByText(/old\.rs/)).toBeNull();
 
-    fireEvent.click(toggle);
+    fireEvent.click(within(running).getByRole("button", { name: "Open Gate PR 470. Session, working." }));
 
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(within(running).getByText(/old\.rs/)).toBeTruthy();
+    expect(onOpenSession).toHaveBeenCalledWith("s-2");
+    // Two sessions can have the same title: hovering, and a screen reader, also get the agent.
+    expect(within(running).getByRole("button", { name: /^Open Gate PR 470/ })).toHaveAccessibleDescription("Gate PR 470: Session · Claude Code");
     expect(onOpenTask).not.toHaveBeenCalled();
   });
 
   it("marks a quiet background agent in the warning tone, with how long, and still lists it as running", () => {
     const quiet = task("bg-q", "running", {
-      tab: undefined,
+      tab: { kind: "agent", taskId: "bg-q" },
       title: "Explore auth",
       detail: "No activity for 55 min. Last: run_shell_command",
       status: "Quiet",
@@ -223,7 +212,7 @@ describe("OverviewCard", () => {
     expect(within(running).getByTitle("Explore auth: No activity for 55 min. Last: run_shell_command")).toBeTruthy();
     // The visible word is read anyway; the status is not spoken a second time.
     expect(within(running).queryByText("Subagent, quiet.")).toBeNull();
-    expect(within(running).queryByRole("button")).toBeNull();
+    expect(within(running).getByRole("button", { name: "Open Explore auth. Subagent, quiet." })).toBeTruthy();
   });
 
   it("opens a task's tab, folds the finished ones, and keeps a failed one in sight", () => {

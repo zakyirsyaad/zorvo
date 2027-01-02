@@ -278,7 +278,8 @@ describe("ACP v2 runtime background snapshots", () => {
       runtime,
     );
     expect(cleared.children["child-bg"].background).toEqual({ reported: false, items: [] });
-    expect(v2ChildTasks(cleared)).toBeNull();
+    // It ended, so it is listed as finished, as every other subagent is, and its tab stays open.
+    expect(v2ChildTasks(cleared)?.tasks.map((task) => [task.id, task.status])).toEqual([["child-bg", "done"]]);
   });
 
   it("turns listed or working children into background agent tasks", () => {
@@ -311,5 +312,29 @@ describe("ACP v2 runtime background snapshots", () => {
     ]);
     expect(tasks?.tasks[0]).toMatchObject({ isBackground: true, lastActivityAt: expect.any(Number) });
     expect(v2ChildTasks(emptyV2Runtime())).toBeNull();
+  });
+
+  it("leaves out a child known only from a replayed history, which has no state", () => {
+    const runtime = fold([{ update: { sessionUpdate: "subagent_update", sessionId: "child-old", title: "Old" } }]);
+    expect(v2ChildTasks(runtime)).toBeNull();
+  });
+
+  it("keeps every working child and only the newest finished ones", () => {
+    const child = (sessionId: string, state: string, now: number) => ({ update: { sessionUpdate: "subagent_update", sessionId, title: sessionId, state: { state } }, now });
+    const runtime = fold([child("working", "running", 1), ...Array.from({ length: 40 }, (_, index) => child(`done-${index}`, "idle", index + 2))]);
+    const ids = v2ChildTasks(runtime)?.tasks.map((task) => task.id) ?? [];
+    expect(ids).toHaveLength(30);
+    expect(ids).toContain("working");
+    expect(ids).toContain("done-39");
+    expect(ids).not.toContain("done-0");
+  });
+
+  it("keeps a child finished when the agent later loses sight of it, as Codex does", () => {
+    const child = (state: Record<string, unknown>) => ({ update: { sessionUpdate: "subagent_update", sessionId: "kid", title: "Read note", state } });
+    const own = (update: Record<string, unknown>) => ({ update: { sessionUpdate: "state_update", ...update }, childSessionId: "kid" });
+    const runtime = fold([child({ state: "running" }), own({ state: "idle", stopReason: "end_turn" }), child({ state: "idle", stopReason: "end_turn" }), own({ state: "unknown" }), child({ state: "unknown" })]);
+    expect(v2ChildTasks(runtime)?.tasks.map((task) => task.status)).toEqual(["done"]);
+    // Continued later, it works again.
+    expect(v2ChildTasks(fold([own({ state: "running" })], runtime))?.tasks.map((task) => task.status)).toEqual(["working"]);
   });
 });

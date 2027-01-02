@@ -1,44 +1,54 @@
 import type { PullRequestStatus } from '../hooks/usePullRequest';
 import type { TaskTab } from '../hooks/useTaskTabs';
-import type { Artifact, ChatMessage } from '../types';
+import type { Artifact, ChatMessage, Session } from '../types';
 import {
   isQuiet,
   isWorkingTask,
   quietMinutes,
   quietMs,
   quietShortText,
-  type AgentActivity,
   type AgentTask,
 } from './agent-tasks';
+import { openedSessionsOf } from './agent-tools';
 import { isImagePath } from './attachments';
 import { portsOf, shortCommand, wholeCommand, type BackgroundTask, type BackgroundTaskCancel } from './background-tasks';
 import type { CreatedFile } from './created-files';
+import { openDelegatesOf } from './delegation';
 import { escapeVisible } from './visible-text';
 import { secondLine, shownTools, subagentTaskOf, waitingToolCallIds, type TaskStatus } from './task-view';
 
 /** Rows a section shows before "Show N more". */
 export const SECTION_CAP = 5;
 
-/** A subagent, shell command, or background tool of the session, as the card lists it. */
+/** A subagent, shell command, background tool, or session this one started, as the card lists it. */
 export interface OverviewTask {
   key: string;
-  kind: 'subagent' | 'shell' | 'tool';
+  kind: 'subagent' | 'shell' | 'tool' | 'session';
   title: string;
   /** The title in full when it was shortened: a shell command with its paths. */
   fullTitle?: string;
-  /** "Subagent · Explore · 8 steps", "Shell · localhost:1420", "Tool". */
+  /** "Subagent · Explore · 8 steps", "Shell · localhost:1420", "Session · Claude Code", "Tool". */
   detail: string;
   /** Running and waiting tasks show above; failed ones stay in sight; done ones fold away. */
   state: 'running' | 'needs-you' | 'failed' | 'done';
   /** The word a screen reader hears and a failed row shows. */
   status: TaskStatus | 'Running' | 'Quiet';
   startedAt?: number;
-  /** What a click opens; a task Zorvo has no tab for (a background agent) has none and opens its activities in place. */
+  /** What a click opens beside the chat; a background tool has none. */
   tab?: TaskTab;
-  /** A background agent's newest activities, shown when its row has no tab. */
-  activities?: readonly AgentActivity[];
+  /** The session a click shows instead, for one this session started. */
+  sessionId?: string;
   /** Work that can be stopped on its own while it advertises cancel. */
   cancel?: BackgroundTaskCancel;
+}
+
+/** A session this one delegated to or opened, while it works or waits for the user. */
+export interface SessionAtWork {
+  sessionId: string;
+  title: string;
+  agentName: string;
+  isWaiting: boolean;
+  startedAt?: number;
 }
 
 export interface OverviewInputs {
@@ -55,6 +65,8 @@ export interface OverviewInputs {
   agentTasks?: readonly AgentTask[];
   /** The agent's clock in that answer, for how long a task has been quiet. */
   agentTasksAsOf?: number;
+  /** The sessions this one started that are at work now. */
+  sessionsAtWork?: readonly SessionAtWork[];
 }
 
 /** What the card shows; a section is left out while it has nothing to show, Artifacts aside. */
@@ -150,6 +162,44 @@ function shellTask(task: BackgroundTask): OverviewTask {
   };
 }
 
+/** The workers and the opened sessions of `sourceId` that work or wait for the user now, oldest first. */
+export function sessionsAtWorkOf(
+  sourceId: string,
+  sessions: readonly Session[],
+  on: {
+    isBusy: (sessionId: string) => boolean;
+    isWaiting: (sessionId: string) => boolean;
+    busySince: (sessionId: string) => number | undefined;
+    agentNameOf: (profileId: string) => string;
+  },
+): SessionAtWork[] {
+  return [...openDelegatesOf(sourceId, sessions), ...openedSessionsOf(sourceId, sessions)].flatMap((session) => {
+    const isWaiting = on.isWaiting(session.id);
+    if (!isWaiting && !on.isBusy(session.id)) return [];
+    const startedAt = on.busySince(session.id);
+    return [{
+      sessionId: session.id,
+      title: session.name,
+      agentName: on.agentNameOf(session.profileId),
+      isWaiting,
+      ...(startedAt === undefined ? {} : { startedAt }),
+    }];
+  });
+}
+
+function sessionTask(session: SessionAtWork): OverviewTask {
+  return {
+    key: `session:${session.sessionId}`,
+    kind: 'session',
+    title: escapeVisible(session.title),
+    detail: `Session · ${escapeVisible(session.agentName)}`,
+    state: session.isWaiting ? 'needs-you' : 'running',
+    status: session.isWaiting ? 'Needs you' : 'Working',
+    ...(session.startedAt === undefined ? {} : { startedAt: session.startedAt }),
+    sessionId: session.sessionId,
+  };
+}
+
 const TASK_STATUS_WORDS: Record<Exclude<AgentTask['status'], 'unknown'>, TaskStatus> = {
   working: 'Working',
   done: 'Done',
@@ -164,10 +214,20 @@ function lastActivityText(task: AgentTask): string | undefined {
   return activity.description ? `${activity.name}: ${activity.description}` : activity.name;
 }
 
+/** How a background agent is doing, in the words every subagent's row uses. */
+export function agentTaskStatus(task: AgentTask): TaskStatus {
+  return task.status === 'unknown' ? (isWorkingTask(task) ? 'Working' : 'Done') : TASK_STATUS_WORDS[task.status];
+}
+
+/** A background agent's name as plain text. */
+export function agentTaskTitle(task: AgentTask): string {
+  return escapeVisible(task.label || task.description || 'Background agent');
+}
+
 /** A background agent as a row. Everything the agent wrote is made visible text first. */
 function agentTaskRow(task: AgentTask, asOf: number | undefined): OverviewTask {
   const isQuietNow = isQuiet(task, asOf);
-  const status: TaskStatus = task.status === 'unknown' ? (isWorkingTask(task) ? 'Working' : 'Done') : TASK_STATUS_WORDS[task.status];
+  const status = agentTaskStatus(task);
   const last = lastActivityText(task);
   const detail = isQuietNow
     ? `No activity for ${quietShortText(quietMinutes(quietMs(task, asOf)))}${last ? `. Last: ${last}` : ''}`
@@ -175,12 +235,12 @@ function agentTaskRow(task: AgentTask, asOf: number | undefined): OverviewTask {
   return {
     key: `agent-task:${task.id}`,
     kind: 'subagent',
-    title: escapeVisible(task.label || task.description || 'Background agent'),
+    title: agentTaskTitle(task),
     detail: escapeVisible(detail),
     state: STATE_OF[status],
     status: isQuietNow ? 'Quiet' : status,
     ...(task.startedAt === undefined ? {} : { startedAt: task.startedAt }),
-    ...(task.activities.length > 0 ? { activities: task.activities } : {}),
+    tab: { kind: 'agent', taskId: task.id },
     ...(task.cancel ? { cancel: task.cancel } : {}),
   };
 }
@@ -220,6 +280,7 @@ export function overviewOf(inputs: OverviewInputs): Overview {
     ...runningToolTasks(inputs.messages, inputs.isBusy),
     ...agentTaskRows(inputs.agentTasks ?? [], inputs.messages, inputs.agentTasksAsOf),
     ...inputs.shellTasks.map(shellTask),
+    ...(inputs.sessionsAtWork ?? []).map(sessionTask),
   ].sort(newestFirst);
   const tasks = all.filter((task) => task.state !== 'done');
   return {

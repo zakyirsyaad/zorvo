@@ -7,7 +7,8 @@ export interface ChildSessionTaskState {
 }
 
 const MAX_ACTIVITIES = 5;
-const MAX_CHILD_TASKS = 30;
+/** Child sessions kept for one session. */
+export const MAX_CHILD_TASKS = 30;
 const MAX_ID_CHARS = 200;
 const MAX_LABEL_CHARS = 120;
 const MAX_ACTIVITY_NAME_CHARS = 80;
@@ -46,10 +47,18 @@ function isTerminalStatus(status: AgentTaskStatus): boolean {
 }
 
 /** A child's tool title without the child's own title, which OpenCode puts before it. */
-export function stripTitlePrefix(toolTitle: string, childTitle: string | undefined): string {
+function stripTitlePrefix(toolTitle: string, childTitle: string | undefined): string {
   if (!childTitle) return toolTitle;
   const prefix = `${childTitle}: `;
   return toolTitle.startsWith(prefix) ? toolTitle.slice(prefix.length).trim() || toolTitle : toolTitle;
+}
+
+/** The `session/update` a child sent, with its tool titles as the agent's own read. */
+export function childUpdateOf(raw: Readonly<Record<string, unknown>>): unknown {
+  const { update, title } = raw;
+  if (!isObject(update)) return undefined;
+  if (typeof update.title !== 'string' || typeof title !== 'string') return update;
+  return { ...update, title: stripTitlePrefix(update.title, title) };
 }
 
 function activityFromUpdate(update: unknown, childTitle: string | undefined, now: number): AgentActivity | null {
@@ -70,14 +79,24 @@ function appendActivity(activities: readonly AgentActivity[], next: AgentActivit
   return [...activities, next].slice(-MAX_ACTIVITIES);
 }
 
-function capTasks(tasks: readonly AgentTask[]): AgentTask[] {
+/** At most `MAX_CHILD_TASKS`: the working ones, and the newest of the finished ones. */
+export function capTasks(tasks: readonly AgentTask[]): AgentTask[] {
   if (tasks.length <= MAX_CHILD_TASKS) return [...tasks];
   // Keep working tasks first, then the newest finished ones within the cap.
   const working = tasks.filter((task) => !isTerminalStatus(task.status));
   const finished = tasks.filter((task) => isTerminalStatus(task.status));
-  const keptFinished = finished.slice(-Math.max(0, MAX_CHILD_TASKS - working.length));
+  const room = Math.max(0, MAX_CHILD_TASKS - working.length);
+  const keptFinished = finished.slice(finished.length - Math.min(room, finished.length));
   const keptIds = new Set([...working, ...keptFinished].map((task) => task.id));
   return tasks.filter((task) => keptIds.has(task.id)).slice(-MAX_CHILD_TASKS);
+}
+
+/** The child session a payload is about, or undefined when it names none Zorvo can keep. */
+export function childIdOf(raw: unknown): string | undefined {
+  if (!isObject(raw) || typeof raw.childSessionId !== 'string') return undefined;
+  const id = raw.childSessionId.trim();
+  const length = Array.from(id).length;
+  return length >= 1 && length <= MAX_ID_CHARS ? id : undefined;
 }
 
 /**
@@ -90,9 +109,8 @@ export function applyChildSessionUpdate(
   now: number,
 ): AgentTask[] {
   if (!isObject(raw)) return tasks as AgentTask[];
-  const id = typeof raw.childSessionId === 'string' ? raw.childSessionId.trim() : '';
-  const idLen = Array.from(id).length;
-  if (idLen < 1 || idLen > MAX_ID_CHARS) return tasks as AgentTask[];
+  const id = childIdOf(raw);
+  if (id === undefined) return tasks as AgentTask[];
 
   const title = boundedText(raw.title, MAX_LABEL_CHARS);
   const existingIndex = tasks.findIndex((task) => task.id === id);

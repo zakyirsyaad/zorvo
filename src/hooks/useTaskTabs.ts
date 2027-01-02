@@ -1,7 +1,13 @@
 import { useCallback, useMemo, useState } from 'react';
 
-/** A task open in the inspector: a subagent by its tool call, a shell command by its background task id. */
-export type TaskTab = { kind: 'subagent'; toolId: string } | { kind: 'shell'; taskId: string };
+/**
+ * A task open in the inspector: a subagent by its tool call, a background agent by its own id, a shell
+ * command by its background task id.
+ */
+export type TaskTab =
+  | { kind: 'subagent'; toolId: string }
+  | { kind: 'agent'; taskId: string }
+  | { kind: 'shell'; taskId: string };
 
 export interface TaskTabs {
   /** The open task tabs of the session on screen, in the order they were opened. */
@@ -22,7 +28,7 @@ interface SessionTabs {
 const NONE: SessionTabs = { tabs: [], selectedKey: null };
 
 export function taskTabKey(tab: TaskTab): string {
-  return tab.kind === 'subagent' ? `subagent:${tab.toolId}` : `shell:${tab.taskId}`;
+  return tab.kind === 'subagent' ? `subagent:${tab.toolId}` : `${tab.kind}:${tab.taskId}`;
 }
 
 function withTab(current: SessionTabs, tab: TaskTab): SessionTabs {

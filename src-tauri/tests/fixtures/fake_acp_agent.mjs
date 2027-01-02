@@ -28,6 +28,9 @@
 //   FAKE_ACP_SUBAGENT=qwen|claude -> a prompt "subagent" announces an "agent" tool call and sends one
 //                         child tool call and one child text chunk, each marked with its parent
 //                         in that agent's `_meta` shape, then ends the turn
+//   FAKE_ACP_SUGGEST=acp|qwen|qwen-list -> after an echoed prompt is answered, suggests "run the tests"
+//                         as ACP's prompt_suggestions_update, or as Qwen Code's own notification with
+//                         the text in `suggestion`, or only in its `suggestions` list
 //   FAKE_ACP_RESUME   -> advertises sessionCapabilities.resume and answers session/resume
 //   FAKE_ACP_LIST     -> advertises sessionCapabilities.list and answers session/list
 //   FAKE_ACP_LIST_PAGES -> names a JSON file of pages (arrays of SessionInfo); without it
@@ -665,6 +668,21 @@ function handlePrompt(id, params) {
   }
   say(params.sessionId, `echo: ${text}`);
   reply(id, { stopReason: "end_turn" });
+  if (process.env.FAKE_ACP_SUGGEST) setTimeout(() => suggestNextPrompt(params.sessionId), 15);
+}
+
+/** FAKE_ACP_SUGGEST: predicts the user's next message once the turn has been answered. */
+function suggestNextPrompt(sessionId) {
+  const text = "run the tests";
+  if (process.env.FAKE_ACP_SUGGEST === "acp") {
+    update(sessionId, { sessionUpdate: "prompt_suggestions_update", suggestions: [{ prompt: [{ type: "text", text }] }] });
+    return;
+  }
+  const isList = process.env.FAKE_ACP_SUGGEST === "qwen-list";
+  send({
+    method: "qwen/notify/session/prompt-suggestion",
+    params: { v: 1, sessionId, suggestion: isList ? "" : text, suggestions: isList ? [text, "commit it"] : [], promptId: "p-1" },
+  });
 }
 
 const permissionFor = (sessionId) => ({

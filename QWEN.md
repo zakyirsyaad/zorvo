@@ -148,7 +148,9 @@ shells (`useTaskTabs`), a live Context breakdown tab (`ContextPanel`), a
 session Overview panel toggled from the top bar (`OverviewCard`, with inline PR
 check badges), a right-click/hover folder context menu in the sidebar, and a
 post-turn Next step box (`wrap_up` with `push` and up to three custom replies,
-`useNextStep`).
+`useNextStep`), and a suggested next message in the empty composer that Tab
+accepts (`lib/prompt-suggestion.ts`; from the agent's own prediction, else
+`wrap_up`'s `suggestion`).
 
 **Agent profiles and CLI launch (trust boundary).** Registry data is fetched by
 the Rust backend, never the webview. The UI sends only an agent id (and a

@@ -63,6 +63,8 @@ import {
   withChildUpdate,
   type CommandTurn,
 } from '../../lib/command-turns';
+import { asksUserNext } from '../../lib/next-step';
+import { suggestionOfUpdate } from '../../lib/prompt-suggestion';
 import { isSlashCommand } from '../../lib/slash-commands';
 import { writeConversationHandoff } from '../../lib/session-handoff';
 import { applyElicitation, completeElicitation, dismissPendingElicitations, ELICITATION_GONE, isAwaitingUser } from '../../lib/acp-elicitation';
@@ -224,6 +226,15 @@ export function useAcpEngine({
       if (!(sessionId in prev)) return prev;
       const { [sessionId]: _cleared, ...rest } = prev;
       return rest;
+    });
+  }, []);
+  // The message each session's agent predicts next, until work starts again. In memory only: it answers this turn.
+  const [promptSuggestions, setPromptSuggestions] = useState<Readonly<Record<string, string>>>({});
+  const suggestPrompt = useCallback((sessionId: string, text: string | null) => {
+    setPromptSuggestions((prev) => {
+      if ((prev[sessionId] ?? null) === text) return prev;
+      const { [sessionId]: _old, ...rest } = prev;
+      return text === null ? rest : { ...rest, [sessionId]: text };
     });
   }, []);
   const backgroundTurnSinceRef = useRef(new Map<string, number>());
@@ -397,6 +408,7 @@ export function useAcpEngine({
   const openBackgroundTurn = (sessionId: string) => {
     unsettledTurn.current.add(sessionId);
     settledByExit.current.delete(sessionId);
+    suggestPrompt(sessionId, null);
     markBackgroundTurn(sessionId, true);
   };
 
@@ -451,6 +463,13 @@ export function useAcpEngine({
     onUpdate: unlessStopped((sessionId, update: unknown, protocol?: 'v1' | 'v2', childSessionId?: string) => {
       if (protocol) protocolRef.current.set(sessionId, protocol);
       const version = protocol ?? protocolRef.current.get(sessionId) ?? 'v1';
+      const suggestion = suggestionOfUpdate(update);
+      if (suggestion !== undefined) {
+        // One that comes during a turn answers the turn before it.
+        const isCurrent = !childSessionId && !replayingRef.current.has(sessionId) && !unsettledTurn.current.has(sessionId);
+        if (isCurrent) suggestPrompt(sessionId, suggestion);
+        return;
+      }
       if (version === 'v2' || childSessionId) {
         const record = typeof update === 'object' && update !== null ? update as Record<string, unknown> : {};
         const markers = childMarkers.current.get(sessionId);
@@ -472,6 +491,7 @@ export function useAcpEngine({
             // Lost observability is not a completion. Retain pending prompts and questions.
             unsettledTurn.current.delete(sessionId);
           } else if (record.state !== 'idle') {
+            suggestPrompt(sessionId, null);
             unsettledTurn.current.add(sessionId);
             settledByExit.current.delete(sessionId);
           }
@@ -614,6 +634,7 @@ export function useAcpEngine({
       clearChildTasks(sessionId);
       clearV2Runtime(sessionId);
       markPreparing(sessionId, false);
+      suggestPrompt(sessionId, null);
       agentFailures.clear(sessionId);
       forgetStopAsked(sessionId);
       updateNow(sessionId, (prev) => closeTurn(clearPendingPrompts(prev)));
@@ -814,6 +835,7 @@ export function useAcpEngine({
     // What a command cannot carry waits for the next message.
     if (asTyped && context) unsentContextRef.current.set(sessionId, context);
     onPromptStarted?.(sessionId);
+    suggestPrompt(sessionId, null);
     unsettledTurn.current.add(sessionId);
     settledByExit.current.delete(sessionId);
     const cwd = sessionsRef.current.find((session) => session.id === sessionId)?.cwd;
@@ -1072,7 +1094,7 @@ export function useAcpEngine({
 
   const start = async (session: Session, first?: FirstMessage, choices: AcpChoices = NO_CHOICES): Promise<boolean> => {
     const end: { why?: NotStarted } = {};
-    const isTaken = await launch(session, () => acp.start(session.id, session.cwd, session.profileId, toolsRoleOf(session, sessions)), {
+    const isTaken = await launch(session, () => acp.start(session.id, session.cwd, session.profileId, toolsRoleOf(session, sessions), asksUserNext(session)), {
       first,
       choices,
       applySafeMode: true,
@@ -1090,7 +1112,7 @@ export function useAcpEngine({
 
   /** Continues an ended session in a fresh agent process through the agent's own session/resume or session/load. */
   const resume = (session: Session, acpSessionId: string, first?: FirstMessage, choices: AcpChoices = NO_CHOICES, onStopped?: () => void) =>
-    launch(session, () => acp.reopen(session.id, session.cwd, session.profileId, acpSessionId, toolsRoleOf(session, sessions)), {
+    launch(session, () => acp.reopen(session.id, session.cwd, session.profileId, acpSessionId, toolsRoleOf(session, sessions), asksUserNext(session)), {
       first,
       choices,
       applySafeMode: true,
@@ -1226,13 +1248,13 @@ export function useAcpEngine({
     const openNew = async () => {
       const context = hidden ? undefined : await handoffFor(session);
       if (context) unsentContextRef.current.set(sessionId, context);
-      return acp.start(session.id, session.cwd, session.profileId, toolsRoleOf(session, sessions)).catch((error: unknown) => {
+      return acp.start(session.id, session.cwd, session.profileId, toolsRoleOf(session, sessions), asksUserNext(session)).catch((error: unknown) => {
         if (context) unsentContextRef.current.delete(sessionId);
         throw error;
       });
     };
     const reopenSession = () =>
-      acp.reopen(session.id, session.cwd, session.profileId, acpSessionId, toolsRoleOf(session, sessions));
+      acp.reopen(session.id, session.cwd, session.profileId, acpSessionId, toolsRoleOf(session, sessions), asksUserNext(session));
     // A session refused at a prompt may have had no turn the agent kept: when the agent does not know it,
     // it starts anew. Any other failure keeps the session, whose conversation the agent may still have.
     const reopen = wasTerminated
@@ -1293,6 +1315,7 @@ export function useAcpEngine({
     commandTurnsRef.current.delete(sessionId);
     clearChildTasks(sessionId);
     clearV2Runtime(sessionId);
+    suggestPrompt(sessionId, null);
     markPreparing(sessionId, false);
     agentFailures.clear(sessionId);
     forgetStopAsked(sessionId);
@@ -1551,6 +1574,8 @@ export function useAcpEngine({
     /** The failed requests in a row the session's agent reported, if any. */
     failuresOf: (sessionId: string) => agentFailures.failures[sessionId],
     childTasks,
+    /** The message each session's agent predicts the user will write next, while no turn runs. */
+    promptSuggestions,
     v2Runtime,
     hasBackgroundWork: (sessionId: string) => hasV2BackgroundWork(v2Runtime[sessionId]),
     cancelWork,

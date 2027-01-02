@@ -1676,6 +1676,7 @@ fn rejects_bad_starts_and_unknown_sessions() {
         args: vec![],
         env: vec![],
         workflows: None,
+        no_suggestions: false,
         protocol: AcpVersion::V1,
         protocol_cache_key: None,
     };
@@ -2471,6 +2472,7 @@ fn agent_copied_under(tag: &str) -> (AgentDir, AcpLaunch) {
         args: vec![],
         env: vec![],
         workflows: None,
+        no_suggestions: false,
         protocol: AcpVersion::V1,
         protocol_cache_key: None,
     };
@@ -3722,6 +3724,7 @@ fn agent_setup_runs_the_setup_launch_as_given_when_the_agent_offers_a_setup() {
         args: vec!["setup.mjs".to_string()],
         env: vec![("A".to_string(), "1".to_string())],
         workflows: None,
+        no_suggestions: false,
         protocol: AcpVersion::V1,
         protocol_cache_key: None,
     };
@@ -3745,6 +3748,7 @@ fn agent_setup_is_refused_for_an_agent_that_offers_none() {
         args: vec![],
         env: vec![],
         workflows: None,
+        no_suggestions: false,
         protocol: AcpVersion::V1,
         protocol_cache_key: None,
     };

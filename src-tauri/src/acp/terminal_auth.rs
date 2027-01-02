@@ -152,6 +152,7 @@ pub fn login_command(launch: &AcpLaunch, method: &TerminalMethod) -> AcpLaunch {
         args,
         env,
         workflows: None,
+        no_suggestions: false,
         protocol: launch.protocol,
         protocol_cache_key: launch.protocol_cache_key.clone(),
     }
@@ -416,6 +417,7 @@ mod tests {
             args: vec!["-y".into(), "pkg@1".into()],
             env: vec![("A".into(), "base".into()), ("B".into(), "keep".into())],
             workflows: None,
+            no_suggestions: false,
             protocol: AcpVersion::V1,
             protocol_cache_key: None,
         };

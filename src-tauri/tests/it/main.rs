@@ -16,6 +16,7 @@ mod acp_prompt_blocks_test;
 mod acp_session_list_test;
 mod acp_session_reopen_test;
 mod acp_subagent_test;
+mod acp_suggestion_test;
 mod acp_v2_auth_test;
 mod acp_v2_lifecycle_test;
 mod agent_tools_cli_test;

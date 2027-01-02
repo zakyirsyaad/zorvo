@@ -43,6 +43,7 @@ pub const MAX_RECAP_CHARS: usize = 300;
 pub const MAX_ASK_CHARS: usize = 100;
 pub const MAX_REPLIES: usize = 3;
 pub const MAX_REPLY_CHARS: usize = 40;
+pub const MAX_SUGGESTION_CHARS: usize = 200;
 pub const WRAP_UP_ACTIONS: [&str; 7] = [
     "commit",
     "push",
@@ -183,14 +184,15 @@ pub fn tool_list() -> Value {
         json!({"name":"browser_guide","description":"List browser operations, parameters, engine limits and permission rules.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}}),
         json!({
             "name": "wrap_up",
-            "description": "Call once at the end of a turn that changed files or leaves the user a decision. recap: two or three short sentences on what is now true and what is not done. ask: the one decision that is the user's, as a question. pick: the action you recommend, if Zorvo offers it. replies: up to three short answers the user may give. Then end your turn.",
+            "description": "Call once at the end of a turn that changed files or leaves the user a decision. recap: two or three short sentences on what is now true and what is not done. ask: the one decision that is the user's, as a question. pick: the action you recommend, if Zorvo offers it. replies: up to three short answers the user may give. suggestion: the message the user will most likely write to you next, in their words and language, when you can tell; Zorvo shows it in the empty input for them to accept or ignore, so do not repeat ask, pick or a reply. Then end your turn.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "recap": { "type": "string", "maxLength": MAX_RECAP_CHARS },
                     "ask": { "type": "string", "maxLength": MAX_ASK_CHARS },
                     "pick": { "type": "string", "enum": WRAP_UP_ACTIONS },
-                    "replies": { "type": "array", "maxItems": MAX_REPLIES, "items": { "type": "string", "maxLength": MAX_REPLY_CHARS } }
+                    "replies": { "type": "array", "maxItems": MAX_REPLIES, "items": { "type": "string", "maxLength": MAX_REPLY_CHARS } },
+                    "suggestion": { "type": "string", "maxLength": MAX_SUGGESTION_CHARS }
                 },
                 "required": ["recap"],
                 "additionalProperties": false
@@ -322,7 +324,7 @@ pub fn validate(tool: &str, args: &Value) -> Result<Value, String> {
         "read_session" => &["handle", "max_chars"],
         "stop_session" => &["handle"],
         "done" => &["outcome", "summary", "files"],
-        "wrap_up" => &["recap", "ask", "pick", "replies"],
+        "wrap_up" => &["recap", "ask", "pick", "replies", "suggestion"],
         "render_motion" => &["motion", "formats", "frames"],
         "render_status" => &["job", "wait"],
         "read_terminal" => &["terminal", "lines"],
@@ -378,6 +380,13 @@ pub fn validate(tool: &str, args: &Value) -> Result<Value, String> {
             put_bounded(&mut clean, object, "ask", MAX_ASK_CHARS, false)?;
             put_pick(&mut clean, object)?;
             put_replies(&mut clean, object)?;
+            put_bounded(
+                &mut clean,
+                object,
+                "suggestion",
+                MAX_SUGGESTION_CHARS,
+                false,
+            )?;
         }
         "render_motion" => {
             put_path_named(&mut clean, object, "motion")?;
@@ -1399,6 +1408,7 @@ mod tests {
             json!({"recap": "Done.", "replies": ["a", "b", "c", "d"]}),
             json!({"recap": "Done.", "replies": ["x".repeat(41)]}),
             json!({"recap": "Done.", "pick": "deploy"}),
+            json!({"recap": "Done.", "suggestion": "s".repeat(201)}),
         ];
         for case in cases {
             let error = validate("wrap_up", &case).unwrap_err();
@@ -1406,6 +1416,7 @@ mod tests {
                 !error.contains("rrrr")
                     && !error.contains("aaaa")
                     && !error.contains("xxxx")
+                    && !error.contains("ssss")
                     && !error.contains("deploy"),
                 "{error}"
             );
@@ -1416,12 +1427,13 @@ mod tests {
     fn wrap_up_trims_and_keeps_its_fields() {
         let clean = validate(
             "wrap_up",
-            &json!({"recap": " Done. ", "ask": "Push?", "pick": "push", "replies": ["Not yet", "Open PR instead", "Keep local"]}),
+            &json!({"recap": " Done. ", "ask": "Push?", "pick": "push", "replies": ["Not yet", "Open PR instead", "Keep local"], "suggestion": " now add a test for the empty file "}),
         )
         .unwrap();
         assert_eq!(clean["recap"], "Done.");
         assert_eq!(clean["ask"], "Push?");
         assert_eq!(clean["pick"], "push");
+        assert_eq!(clean["suggestion"], "now add a test for the empty file");
         assert_eq!(
             clean["replies"],
             json!(["Not yet", "Open PR instead", "Keep local"])

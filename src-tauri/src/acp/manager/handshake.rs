@@ -206,8 +206,9 @@ pub(in crate::acp) fn initialize(
                 "terminal": false,
                 "auth": { "terminal": true },
                 "elicitation": { "form": {}, "url": {} },
-                // OpenCode's compaction updates, with their summary and failure states.
-                "session": { "compaction": {} },
+                // OpenCode's compaction updates, with their summary and failure states, and the
+                // message an agent predicts next, which it may send only when asked.
+                "session": { "compaction": {}, "promptSuggestions": {} },
                 "_meta": { "opencode/child-session-updates": true },
             },
             "clientInfo": { "name": "zorvo", "version": env!("CARGO_PKG_VERSION") },
@@ -218,6 +219,7 @@ pub(in crate::acp) fn initialize(
             "capabilities": {
                 "auth": { "terminal": {} },
                 "elicitation": { "form": {}, "url": {} },
+                "session": { "promptSuggestions": {} },
                 // OpenCode's child-session updates remain an extension in v2.
                 "_meta": { "opencode/child-session-updates": true },
             },

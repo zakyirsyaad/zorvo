@@ -492,6 +492,8 @@ export function useAcpSessions(handlers: AcpHandlers) {
       cwd: string,
       profileId: string,
       tools: ToolsRole | null,
+      /** False where a predicted next message has no place to show: each one costs the user a model request. */
+      takesSuggestions = true,
     ) =>
       open(
         sessionId,
@@ -501,6 +503,7 @@ export function useAcpSessions(handlers: AcpHandlers) {
           profileId,
           agentTools: tools !== null,
           workerTools: tools === 'worker',
+          ...(takesSuggestions ? {} : { noSuggestions: true }),
         }),
       ),
     [open],
@@ -513,6 +516,8 @@ export function useAcpSessions(handlers: AcpHandlers) {
       profileId: string,
       acpSessionId: string,
       tools: ToolsRole | null,
+      /** False where a predicted next message has no place to show: each one costs the user a model request. */
+      takesSuggestions = true,
     ) =>
       open(
         sessionId,
@@ -523,6 +528,7 @@ export function useAcpSessions(handlers: AcpHandlers) {
           acpSessionId,
           agentTools: tools !== null,
           workerTools: tools === 'worker',
+          ...(takesSuggestions ? {} : { noSuggestions: true }),
         }),
       ),
     [open],

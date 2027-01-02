@@ -214,6 +214,12 @@ describe('parseNextStep', () => {
     expect(parseNextStep({ recap: 'Done.', answered: { label: 3, at: 'x' } })).toEqual({ recap: 'Done.' });
   });
 
+  it('keeps a suggestion of up to 200 characters', () => {
+    expect(parseNextStep({ recap: 'Done.', suggestion: ' add a test ' })).toEqual({ recap: 'Done.', suggestion: 'add a test' });
+    expect(parseNextStep({ recap: 'Done.', suggestion: 's'.repeat(201) })).toEqual({ recap: 'Done.' });
+    expect(parseNextStep({ recap: 'Done.', suggestion: '🦀'.repeat(200) })?.suggestion).toBe('🦀'.repeat(200));
+  });
+
   it('returns null when nothing is left', () => {
     expect(parseNextStep({})).toBeNull();
     expect(parseNextStep(null)).toBeNull();

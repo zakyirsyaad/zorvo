@@ -39,6 +39,7 @@ impl Live {
             args: command.collect(),
             env: Vec::new(),
             workflows: None,
+            no_suggestions: false,
             protocol: AcpVersion::V2,
             protocol_cache_key: Some(("live".into(), "installed".into())),
         };

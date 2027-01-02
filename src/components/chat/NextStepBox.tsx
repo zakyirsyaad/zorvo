@@ -2,7 +2,7 @@ import { useId } from "react";
 import { GitBranch, Reply } from "lucide-react";
 import { Button } from "../ui/Button";
 import { ZorvoSymbol } from "../ui/ZorvoSymbol";
-import { buttonsOf, type NextStepButton, type NextStepFacts } from "../../lib/next-step";
+import { buttonsOf, shownFacts, type NextStepButton, type NextStepFacts } from "../../lib/next-step";
 import type { NextStep } from "../../types";
 import { escapeVisible, escapeVisibleLines } from "../../lib/visible-text";
 
@@ -68,11 +68,7 @@ function factChipTone(text: string): string {
 export function NextStepBox({ step, agentName, view }: NextStepBoxProps) {
   const pickId = useId();
   const isActive = view !== null && view !== undefined;
-  const hasAgentStep = Boolean(step?.recap || step?.ask || step?.pick || step?.replies?.length);
-  // The facts are the whole folder's: after a turn that changed nothing and left no step, they are
-  // not this turn's news, and showing them would read as a nudge to commit work the agent did not do.
-  const showsFacts = isActive && (view.turnChanged || hasAgentStep);
-  const facts = showsFacts ? view.facts : {};
+  const facts = isActive ? shownFacts(step, view.facts, view.turnChanged) : {};
   const chips = factChips(facts);
   const buttons = isActive ? buttonsOf(step, facts, { turnChanged: view.turnChanged }) : [];
   const hasAgentPart = Boolean(step?.recap || step?.ask);

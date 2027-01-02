@@ -81,6 +81,9 @@ pub struct AcpLaunch {
     /// reads it through the adapter's `_meta` (see [`with_launch_meta`]); Qwen Code takes the
     /// launch's `QWEN_CODE_ENABLE_WORKFLOWS` or `QWEN_CODE_DISABLE_WORKFLOWS` instead.
     pub workflows: Option<bool>,
+    /// Claude Code spends a model request on predicting the next prompt after most turns: this
+    /// session has no place to show one, so its adapter is told not to (see [`with_launch_meta`]).
+    pub no_suggestions: bool,
     /// The ACP version this launch asks for; the agent selects one at `initialize`.
     pub protocol: AcpVersion,
     /// `(profile id, installed version)` for the in-memory ACP version cache;
@@ -198,14 +201,22 @@ fn delete_agent_session(connection: &AcpConnection, acp_session_id: &str) -> Res
 
 /// The params of a request that opens a session, with the launch's `_meta` when it carries one.
 /// Claude Code's adapter reads `claudeCode.options.settings` as programmatic settings, which is
-/// where [`AcpLaunch::workflows`] sets its workflow setting on or off for that session alone.
+/// where [`AcpLaunch::workflows`] sets its workflow setting on or off for that session alone, and
+/// `claudeCode.options.promptSuggestions`, which [`AcpLaunch::no_suggestions`] sets to false.
 pub(super) fn with_launch_meta(mut params: Value, launch: &AcpLaunch) -> Value {
-    let Some(workflows) = launch.workflows else {
-        return params;
-    };
-    params["_meta"] = json!({
-        "claudeCode": { "options": { "settings": { "enableWorkflows": workflows } } }
-    });
+    let mut options = serde_json::Map::new();
+    if let Some(workflows) = launch.workflows {
+        options.insert(
+            "settings".to_string(),
+            json!({ "enableWorkflows": workflows }),
+        );
+    }
+    if launch.no_suggestions {
+        options.insert("promptSuggestions".to_string(), json!(false));
+    }
+    if !options.is_empty() {
+        params["_meta"] = json!({ "claudeCode": { "options": options } });
+    }
     params
 }
 
@@ -223,6 +234,7 @@ impl std::fmt::Debug for AcpLaunch {
             .field("args", &self.args)
             .field("env", &env)
             .field("workflows", &self.workflows)
+            .field("no_suggestions", &self.no_suggestions)
             .field("protocol", &self.protocol)
             .field("protocol_cache_key", &self.protocol_cache_key)
             .finish()

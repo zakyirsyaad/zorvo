@@ -357,6 +357,7 @@ fn launch_from(
         args: profile.acp_args,
         env: env.into_iter().collect(),
         workflows: None,
+        no_suggestions: false,
         protocol: AcpVersion::V2,
         protocol_cache_key,
     })
@@ -441,6 +442,13 @@ fn with_workflows(mut launch: AcpLaunch, profile_id: &str, is_on: bool) -> AcpLa
     launch
 }
 
+/// Tells Claude Code not to predict the user's next prompt in a session that has no place to show
+/// one: a prediction is one more model request of the user's after most turns.
+fn without_suggestions(mut launch: AcpLaunch, profile_id: &str, is_off: bool) -> AcpLaunch {
+    launch.no_suggestions = is_off && canonical_agent_id(profile_id) == CLAUDE_ACP_ID;
+    launch
+}
+
 /// The ACP launch of `profile_id` in `cwd`, and the same program without the registry entry's own
 /// arguments (`setup_args`), which runs the agent's interactive setup. Both come from the registry
 /// alone; `cwd` must be one of the user's workspaces.
@@ -508,8 +516,10 @@ pub fn acp_start_session(
     profile_id: String,
     agent_tools: bool,
     worker_tools: Option<bool>,
+    no_suggestions: Option<bool>,
 ) -> Result<StartedSession, String> {
     let launch = launch_in_workspace(&store, &cwd, &profile_id)?;
+    let launch = without_suggestions(launch, &profile_id, no_suggestions.unwrap_or(false));
     let is_worker = worker_tools.unwrap_or(false);
     let session_tools = tools_for_session(
         &tools,
@@ -623,6 +633,7 @@ pub fn acp_reopen_session(
     acp_session_id: String,
     agent_tools: bool,
     worker_tools: Option<bool>,
+    no_suggestions: Option<bool>,
 ) -> Result<StartedSession, String> {
     ensure_not_private(&store, &session_id, &acp_session_id)?;
     let is_worker = worker_tools.unwrap_or(false);
@@ -636,6 +647,7 @@ pub fn acp_reopen_session(
     )?;
     let pool_scope = pool_scope_for(is_worker, &session_tools);
     let opened = launch_in_workspace(&store, &cwd, &profile_id).and_then(|launch| {
+        let launch = without_suggestions(launch, &profile_id, no_suggestions.unwrap_or(false));
         manager.reopen_with_pool(
             &session_id,
             &cwd,

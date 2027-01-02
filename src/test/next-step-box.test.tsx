@@ -35,6 +35,14 @@ describe("NextStepBox", () => {
     expect(onPress).toHaveBeenCalledWith({ kind: "reply", label: "Not yet", message: "Not yet" });
   });
 
+  it("leaves the suggested next message to the composer", () => {
+    const { view } = active({ facts: FACTS, turnChanged: false });
+    const { container, rerender } = render(<NextStepBox step={{ suggestion: "add a test" }} agentName="Codex" view={view} />);
+    expect(container.childElementCount).toBe(0);
+    rerender(<NextStepBox step={{ ...STEP, suggestion: "add a test" }} agentName="Codex" view={view} />);
+    expect(container.textContent).not.toContain("add a test");
+  });
+
   it("is Zorvo's alone when the agent left no step", () => {
     const { view } = active();
     render(<NextStepBox agentName="Qwen Code" view={view} />);

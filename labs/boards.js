@@ -39,7 +39,8 @@ function startNetworks(part) {
     button.append(...label.childNodes);
     button.setAttribute("aria-controls", (runs.id = `runs-${index}`));
     label.replaceWith(button);
-    return { name: button.textContent, logo: readLogo(button.querySelector("svg")), button, runs };
+    const svg = button.querySelector("svg");
+    return { name: button.textContent, logo: svg ? readLogo(svg) : undefined, button, runs };
   });
   const choose = (index) => {
     if (index === chosen) return;

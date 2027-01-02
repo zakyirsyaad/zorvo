@@ -1,5 +1,6 @@
 // Ties the camera to the scroll position. Every part of the page has a few stops, each saying where
 // the camera is and what is lit; between two stops everything moves from one to the other.
+import { startBoards } from "./boards.js";
 import { createLens } from "./lens.js";
 import { createWorld, FIELDS, PICTURE, PROJECTS } from "./world.js";
 
@@ -15,6 +16,9 @@ const EVERYWHERE = [-0.2, -0.2, 1.2, 1.2];
 
 const canvas = document.querySelector("#screen");
 const parts = [...document.querySelectorAll("[data-part]")];
+
+/** Parts that slide over the picture instead of standing beside it. */
+const hasOwnGround = (part) => ["also", "board"].includes(part.dataset.part);
 
 const mix = (from, to, amount) => from + (to - from) * amount;
 const ease = (amount) => amount * amount * (3 - 2 * amount);
@@ -103,6 +107,12 @@ function stopsOf(part, world, isPinned, width, height, room) {
       [1, stop({ ...center, cell }, { field: onlyField(index) })],
     ];
   }
+  // These two have a board of their own (boards.js) and a dark ground. The first slides over the lab's
+  // name, which stays lit where it is; behind the second it goes out, before the first field comes on.
+  if (name === "board") {
+    const camera = { x: word.x + word.width / 2, y: word.y + word.height / 2, anchorY: isPinned ? 0.4 : 0.32, cell: width / (word.width * 1.07) };
+    return [[0, stop(camera, { word: part.id === "networks" ? 1 : 0 })]];
+  }
   // A list has no picture. On a wide screen the name of its field glows in the room above it.
   if (name === "also") {
     const index = FIELDS.indexOf(part.dataset.field);
@@ -156,7 +166,7 @@ function measure() {
     const top = part.getBoundingClientRect().top + window.scrollY;
     // Pinned parts hold still while they play. The others play while they come up the screen.
     // A list is as tall as what is in it, and is there once its end has come into the window.
-    const isList = part.dataset.part === "also";
+    const isList = hasOwnGround(part);
     const early = isList ? Math.max(0, height - part.offsetHeight) : 0;
     const from = isPinned || top === 0 ? top - early : top - height * 0.62;
     const to = isPinned ? top + part.offsetHeight - height : top;
@@ -210,7 +220,7 @@ function fadeTexts(view) {
   parts.forEach((part) => {
     const text = part.querySelector("[data-text]");
     // A list has its own dark ground, so it can pass over the picture as it is.
-    if (!view.isPinned || part.dataset.part === "also") {
+    if (!view.isPinned || hasOwnGround(part)) {
       text.style.opacity = "";
       return;
     }
@@ -224,6 +234,8 @@ function fadeTexts(view) {
 function start(lens) {
   // The parts only get their extra height once there is something to play in it.
   document.documentElement.classList.add("is-lit");
+  const boards = startBoards();
+  boards.fit();
   let view = measure();
   let position = window.scrollY;
   let frame = 0;
@@ -253,6 +265,7 @@ function start(lens) {
   };
 
   const remeasure = () => {
+    boards.fit();
     view = measure();
     // The browser scrolls to a part by itself when its address is opened or typed: make it stop where goTo does.
     parts.forEach((part) => {
@@ -270,6 +283,7 @@ function start(lens) {
 
   window.addEventListener("scroll", () => {
     fadeTexts(view);
+    boards.scroll();
     wake();
   }, { passive: true });
   window.addEventListener("resize", () => {

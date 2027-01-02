@@ -13,6 +13,8 @@ const LEFT = 10;
 const CAPITAL = 20;
 /** How much of the canvas's height a text may take up. */
 const FILL = 0.74;
+/** Between a logo and the name after it, in cells. */
+const LOGO_GAP = 7;
 const CURSOR = { gap: 2, width: 8, height: 3 };
 const TYPE_MS = 45;
 const ROLL_MS = 460;
@@ -27,10 +29,21 @@ const settle = (amount) => 1 - (1 - amount) ** 3;
 
 export const fontReady = () => document.fonts.load(`600 40px ${FONT}`).catch(() => undefined);
 
+/** The shapes of an inline SVG of plain paths, as something the board can draw. */
+export function readLogo(svg) {
+  const { x, y, width, height } = svg.viewBox.baseVal;
+  const scale = CAPITAL / height;
+  const shapes = [...svg.querySelectorAll("path")].map((path) => ({
+    path: new Path2D(path.getAttribute("d")),
+    rule: path.getAttribute("fill-rule") ?? "nonzero",
+  }));
+  return { x, y, scale, width: width * scale, shapes };
+}
+
 /**
  * @param {HTMLCanvasElement} canvas
  * @param {Element} aligned the text starts at this element's left edge
- * @returns {{ show: (text: string, how: "type" | "roll" | "open", way?: 1 | -1) => void } | undefined}
+ * @returns {{ show: (text: string, how: "type" | "roll" | "open", way?: 1 | -1, logo?: object) => void } | undefined}
  *   undefined when the browser has no WebGL
  */
 export function createBoard(canvas, aligned) {
@@ -48,18 +61,20 @@ export function createBoard(canvas, aligned) {
   context.font = `600 ${size}px ${FONT}`;
 
   /** A text, where its baseline is, and where the cursor stands after each letter. */
-  const lay = (text, hasCursor) => {
+  const lay = (text, hasCursor, logo) => {
     const box = context.measureText(text);
     const height = box.actualBoundingBoxAscent + box.actualBoundingBoxDescent;
+    const before = logo ? Math.round(logo.width) + LOGO_GAP : 0;
     const ends = [...text].map((_, index) => context.measureText(text.slice(0, index + 1)).width);
     return {
       text,
+      logo,
       hasCursor,
       ends,
       // The empty space a letter brings along on its left, taken off so it stands on the edge.
-      start: LEFT + box.actualBoundingBoxLeft,
+      start: LEFT + before + box.actualBoundingBoxLeft,
       height,
-      width: box.actualBoundingBoxLeft + box.actualBoundingBoxRight + (hasCursor ? CURSOR.gap + CURSOR.width : 0),
+      width: before + box.actualBoundingBoxLeft + box.actualBoundingBoxRight + (hasCursor ? CURSOR.gap + CURSOR.width : 0),
       baseline: Math.round((HEIGHT - height) / 2 + box.actualBoundingBoxAscent),
     };
   };
@@ -82,6 +97,15 @@ export function createBoard(canvas, aligned) {
 
   const drawWord = (word, letters, down, light) => {
     context.fillStyle = `rgba(255, 255, 255, ${light})`;
+    if (word.logo) {
+      const { x, y, scale, shapes } = word.logo;
+      context.save();
+      context.translate(LEFT, word.baseline + down - CAPITAL);
+      context.scale(scale, scale);
+      context.translate(-x, -y);
+      shapes.forEach(({ path, rule }) => context.fill(path, rule));
+      context.restore();
+    }
     context.fillText(word.text.slice(0, letters), word.start, word.baseline + down);
     if (!word.hasCursor) return;
     const end = letters > 0 ? word.ends[letters - 1] + CURSOR.gap : 0;
@@ -149,11 +173,11 @@ export function createBoard(canvas, aligned) {
   new ResizeObserver(wake).observe(canvas);
 
   return {
-    show(text, next, direction = 1) {
+    show(text, next, direction = 1, logo = undefined) {
       if (now?.text === text && how === next) return;
       before = now;
-      cellBefore = before ? view.cell : fit(lay(text, next === "type")).cell;
-      now = lay(text, next === "type");
+      cellBefore = before ? view.cell : fit(lay(text, next === "type", logo)).cell;
+      now = lay(text, next === "type", logo);
       how = next;
       way = direction;
       changed = performance.now();

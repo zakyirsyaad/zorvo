@@ -68,7 +68,9 @@ The owner wants two things visitors can see: the ecosystems we have built on, an
 event. Considered: pages of their own for News, or one timeline on the home page. Chosen: pages, because each
 post then has an address to share and room for photos.
 
-Networks: names, never the networks' logos, since a row of logos reads as partners and nobody has endorsed us.
+Networks: the name with the network's own logo, in one colour (the owner's choice, 2027-01-03; names only before
+that). The line that a name is not a partnership stays for that reason. The logos come from web3icons,
+under MIT (`LICENSE-web3icons.txt`), and 0G's from its own documentation repository. Their shapes are not redrawn.
 Split into main networks and test networks, which says how far the work got without a label on every row. A
 project goes under a main network only when its contract answers there.
 

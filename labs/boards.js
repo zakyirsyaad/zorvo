@@ -1,6 +1,6 @@
 // The two parts of the home page that are about the lab itself. Both are plain lists in the HTML;
 // here each gets a board of cells. In the first you pick a network, in the second the posts pass by.
-import { createBoard } from "./board.js";
+import { createBoard, readLogo } from "./board.js";
 
 const STILL = matchMedia("(prefers-reduced-motion: reduce)");
 const MOUSE = matchMedia("(hover: hover) and (pointer: fine)");
@@ -36,10 +36,10 @@ function startNetworks(part) {
     const runs = row.querySelector(".runs");
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = label.textContent;
+    button.append(...label.childNodes);
     button.setAttribute("aria-controls", (runs.id = `runs-${index}`));
     label.replaceWith(button);
-    return { name: label.textContent, button, runs };
+    return { name: button.textContent, logo: readLogo(button.querySelector("svg")), button, runs };
   });
   const choose = (index) => {
     if (index === chosen) return;
@@ -48,7 +48,7 @@ function startNetworks(part) {
       row.button.setAttribute("aria-expanded", String(other === index));
       row.runs.classList.toggle("is-on", other === index);
     });
-    board.show(rows[index].name, "type");
+    board.show(rows[index].name, "type", 1, rows[index].logo);
   };
   rows.forEach((row, index) => {
     row.button.addEventListener("click", () => choose(index));

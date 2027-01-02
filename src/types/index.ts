@@ -580,6 +580,8 @@ export interface NextStep {
   ask?: string;
   pick?: NextStepAction;
   replies?: string[];
+  /** The message the agent expects next: the empty composer offers it, and the box never shows it. */
+  suggestion?: string;
   answered?: { label: string; at: number };
 }
 

@@ -22,6 +22,7 @@ import { delegationMentionOf } from "../lib/delegation";
 import { AttachmentChips } from "./composer/AttachmentChips";
 import { ContextMeter } from "./composer/ContextMeter";
 import { isRiskyMode, type ComposerControl, type ComposerControls } from "../lib/composer-controls";
+import type { ComposerSuggestion } from "../lib/prompt-suggestion";
 import { matchingCommands, pendingHint, slashQuery } from "../lib/slash-commands";
 import { SlashCommandMenu, commandListId, promptOptionId } from "./composer/SlashCommandMenu";
 import { useDismiss } from "../hooks/useDismiss";
@@ -135,6 +136,11 @@ export interface ComposerDockProps {
    */
   queueing?: boolean;
   placeholder?: string;
+  /**
+   * The message the agent expects next. The empty prompt shows it in the placeholder's place, where it is
+   * not input; Tab or its button makes it text, and Escape dismisses it by its key.
+   */
+  suggestion?: ComposerSuggestion;
   disabled?: boolean;
   /** True when only sending must wait (e.g. for the agent's install): the prompt can still be written. */
   sendDisabled?: boolean;
@@ -232,6 +238,7 @@ export function ComposerDock({
   onStop,
   queueing = false,
   placeholder,
+  suggestion,
   disabled = false,
   sendDisabled = false,
   sendLabel,
@@ -283,6 +290,8 @@ export function ComposerDock({
   };
   const [highlighted, setHighlighted] = useState(0);
   const [isMenuDismissed, setIsMenuDismissed] = useState(false);
+  // By key, as another session's suggestion may show in between.
+  const [dismissedSuggestions, setDismissedSuggestions] = useState<readonly string[]>([]);
   const [openDropdown, setOpenDropdown] = useState<OpenDropdown>(null);
   const containerRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -461,6 +470,51 @@ export function ComposerDock({
   const sendBlockedNoteId = sendDisabled && note ? noteId : undefined;
   const isSendEmpty = !text.trim() && attachments.length === 0;
 
+  const shownSuggestion =
+    suggestion &&
+    !disabled &&
+    !sendDisabled &&
+    text === "" &&
+    attachments.length === 0 &&
+    !dismissedSuggestions.includes(suggestion.key)
+      ? suggestion
+      : undefined;
+  const suggestionId = useId();
+  // A narrow composer needs a third line for a long one: it is read whole before it is accepted.
+  const shownSuggestionText = shownSuggestion?.text;
+  useLayoutEffect(() => {
+    const field = textareaRef.current;
+    if (!field) return;
+    fitToText(field);
+    if (shownSuggestionText === undefined) return;
+    // The inspector or the window can narrow the prompt, and behind Settings it measures nothing until it is back.
+    let width: number | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width === width) return;
+      width = entry.contentRect.width;
+      fitToText(field);
+    });
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [shownSuggestionText]);
+  const acceptSuggestion = (accepted: ComposerSuggestion) => {
+    pendingCaretRef.current = accepted.text.length;
+    shouldFitRef.current = true;
+    setText(accepted.text);
+    // A suggested command is complete: Return sends it, where an open list would take the key.
+    setIsMenuDismissed(true);
+    mentionMenu.close();
+  };
+  /** Tab and Escape answer the suggestion while it shows; with a modifier they stay the browser's. */
+  const handleSuggestionKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (!shownSuggestion || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return false;
+    if (e.key === "Tab") acceptSuggestion(shownSuggestion);
+    else if (e.key === "Escape") setDismissedSuggestions((current) => [...current, shownSuggestion.key]);
+    else return false;
+    e.preventDefault();
+    return true;
+  };
+
   const pickCommand = (command: SlashCommand) => {
     setText(`/${command.name} `);
     mentionMenu.close();
@@ -488,7 +542,7 @@ export function ComposerDock({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    if (handleMenuKey(e)) return;
+    if (handleMenuKey(e) || handleSuggestionKey(e)) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -723,29 +777,47 @@ export function ComposerDock({
         <span aria-live="polite" aria-atomic="true" className="sr-only">
           {listSize}
         </span>
-        <textarea
-          ref={textareaRef}
-          rows={2}
-          value={text}
-          onChange={handleTextChange}
-          onKeyUp={(e) => {
-            if (CARET_KEYS.has(e.key)) followCaret(e.currentTarget);
-          }}
-          onClick={(e) => followCaret(e.currentTarget)}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          disabled={disabled}
-          placeholder={placeholder ?? replyPlaceholder(agentName)}
-          aria-label="Prompt"
-          aria-autocomplete={openMenu ? "list" : undefined}
-          aria-controls={openMenu ? listIds.join(" ") : undefined}
-          aria-activedescendant={openMenu && openMenu.count > 0 ? promptOptionId(listId, activeIndex) : undefined}
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          // Two lines tall to start (44px), as the canvas draws it, growing with the text.
-          className="w-full resize-none bg-transparent px-1 text-body text-fg placeholder-fg-subtle outline-none min-h-11 max-h-[180px]"
-        />
+        {/* Said once when it comes, as Tab then does something new, and again with the prompt. Always mounted, to be read out. */}
+        <span id={suggestionId} aria-live="polite" aria-atomic="true" className="sr-only">
+          {shownSuggestion &&
+            `${agentName ?? "The agent"} suggests "${shownSuggestion.text}". Press Tab to use it, or Escape to dismiss it.`}
+        </span>
+        <div className="flex items-start gap-2">
+          <textarea
+            ref={textareaRef}
+            rows={2}
+            value={text}
+            onChange={handleTextChange}
+            onKeyUp={(e) => {
+              if (CARET_KEYS.has(e.key)) followCaret(e.currentTarget);
+            }}
+            onClick={(e) => followCaret(e.currentTarget)}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            disabled={disabled}
+            placeholder={shownSuggestion?.text ?? placeholder ?? replyPlaceholder(agentName)}
+            aria-label="Prompt"
+            aria-describedby={shownSuggestion ? suggestionId : undefined}
+            aria-autocomplete={openMenu ? "list" : undefined}
+            aria-controls={openMenu ? listIds.join(" ") : undefined}
+            aria-activedescendant={openMenu && openMenu.count > 0 ? promptOptionId(listId, activeIndex) : undefined}
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            // Two lines tall to start (44px), as the canvas draws it, growing with the text.
+            className="min-w-0 flex-1 resize-none bg-transparent px-1 text-body text-fg placeholder-fg-subtle outline-none min-h-11 max-h-[180px]"
+          />
+          {shownSuggestion && (
+            <Button
+              size="sm"
+              aria-label="Use suggestion (Tab)"
+              title="Use suggestion"
+              onClick={() => acceptSuggestion(shownSuggestion)}
+            >
+              Tab
+            </Button>
+          )}
+        </div>
 
         {shownNote && !noteInRow && (
           <p id={noteId} className="text-caption text-fg-muted">

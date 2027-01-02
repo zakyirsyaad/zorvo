@@ -155,6 +155,7 @@ describe("the end of a turn", () => {
   it("tells both paths to call wrap_up", () => {
     for (const note of [COMMAND_PATH_CONTEXT, MCP_PATH_CONTEXT]) {
       expect(note).toContain("call wrap_up");
+      expect(note).toContain("as suggestion the message they will most likely write next");
       expect(note.indexOf("call wrap_up")).toBeLessThan(note.indexOf("Do not mention this note."));
     }
   });

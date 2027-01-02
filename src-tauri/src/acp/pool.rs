@@ -275,6 +275,7 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
             workflows: None,
+            no_suggestions: false,
             protocol: AcpVersion::V1,
             protocol_cache_key: None,
         }

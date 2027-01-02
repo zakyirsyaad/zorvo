@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { NextStepView } from '../components/chat/NextStepBox';
 import type { BackgroundTask } from '../lib/background-tasks';
-import { turnChangedFiles, type NextStepButton } from '../lib/next-step';
+import { asksUserNext, turnChangedFiles, type NextStepButton } from '../lib/next-step';
 import type { ChatMessage, Session } from '../types';
 import type { PullRequestStatus } from './usePullRequest';
 import { useLatest } from './useLatest';
@@ -34,13 +34,11 @@ export interface NextStepArgs {
 }
 
 /**
- * A worker reports to its coordinator, and a compare run's panel replaces its chat: neither gets a
- * box. An ended session keeps its box while a press can continue it, so a restart, which ends every
+ * An ended session keeps its box while a press can continue it, so a restart, which ends every
  * session, does not take the last box away; an archived one does not, as a press would bring it back.
  */
 function isEligible(session: Session, canResume: boolean): boolean {
-  const isWorker = Boolean(session.delegatedFrom && !session.delegatedFrom.endedAt);
-  if (isWorker || session.compareRunId) return false;
+  if (!asksUserNext(session)) return false;
   return session.status === 'running' || (canResume && !session.archivedAt);
 }
 

@@ -4,6 +4,10 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Added
+
+- **The empty composer suggests your next message.** When an agent finishes a turn, the prompt can show in grey what you may want to say next. Press Tab (or click **Tab**) to put it in the box, then edit or send it; press Escape to dismiss it. Nothing is sent until you press Send. Claude Code and Qwen Code predict the message themselves, and other agents that have Zorvo's tools can leave one at the end of a turn. Claude Code's prediction is one more request on your plan after most turns; `"promptSuggestionEnabled": false` in its settings turns it off.
+
 ### Changed
 
 - **Tool calls read the same for every agent.** A row says what was searched, which page was fetched, which skill was loaded and which server's tool was used, where some agents showed a bare `glob` or a title with the tool's whole JSON input. A command row starts at the command instead of the variables set before it, and opens to the whole command.

@@ -126,6 +126,7 @@ fn a_workflows_launch_opens_with_claude_workflows_on_or_off() {
         args: Vec::new(),
         env: Vec::new(),
         workflows: Some(true),
+        no_suggestions: false,
         protocol: AcpVersion::V1,
         protocol_cache_key: None,
     };
@@ -148,6 +149,31 @@ fn a_workflows_launch_opens_with_claude_workflows_on_or_off() {
     assert!(with_launch_meta(json!({ "cwd": "/w" }), &launch)
         .get("_meta")
         .is_none());
+}
+
+#[test]
+fn a_launch_without_suggestions_turns_claudes_prediction_off_for_the_session() {
+    let mut launch = AcpLaunch {
+        program: "npx".to_string(),
+        args: Vec::new(),
+        env: Vec::new(),
+        workflows: None,
+        no_suggestions: true,
+        protocol: AcpVersion::V1,
+        protocol_cache_key: None,
+    };
+    let alone = with_launch_meta(json!({ "cwd": "/w" }), &launch);
+    assert_eq!(
+        alone["_meta"],
+        json!({ "claudeCode": { "options": { "promptSuggestions": false } } })
+    );
+
+    launch.workflows = Some(true);
+    let both = with_launch_meta(json!({ "cwd": "/w" }), &launch);
+    assert_eq!(
+        both["_meta"]["claudeCode"]["options"],
+        json!({ "promptSuggestions": false, "settings": { "enableWorkflows": true } })
+    );
 }
 
 #[test]
@@ -194,6 +220,7 @@ fn a_poisoned_protocol_cache_still_reads_and_writes() {
         args: Vec::new(),
         env: Vec::new(),
         workflows: None,
+        no_suggestions: false,
         protocol: AcpVersion::V1,
         protocol_cache_key: Some(key),
     };
@@ -219,6 +246,7 @@ fn debug_of_a_launch_shows_env_names_only_never_values() {
             ("PATH".to_string(), "/usr/bin".to_string()),
         ],
         workflows: None,
+        no_suggestions: false,
         protocol: AcpVersion::V1,
         protocol_cache_key: None,
     };

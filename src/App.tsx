@@ -59,6 +59,7 @@ import { mergeAgentTasks } from "./lib/child-session-tasks";
 import { v2ChildTasks } from "./lib/acp-v2-state";
 import { useBackgroundTasks } from "./hooks/useBackgroundTasks";
 import { useNextStep } from "./hooks/useNextStep";
+import { composerSuggestion } from "./lib/prompt-suggestion";
 import { requestBrowserOpen } from "./lib/browser";
 import { useSessionTaskTabs } from "./hooks/useSessionTaskTabs";
 import type { TaskTab } from "./hooks/useTaskTabs";
@@ -1455,6 +1456,12 @@ export default function App() {
     openUrl: openPullRequest,
     openPreview: requestBrowserOpen,
   });
+  // The message the agent expects next, in the empty prompt: only where the user could send it to this agent now.
+  const canSuggest =
+    !isComposerHidden && !isComposerDisabled && !isSendBlocked && !switchAgent && queue.queueOf(activeSessionId).length === 0;
+  const suggestion = canSuggest
+    ? composerSuggestion({ sessionId: activeSessionId, view: nextStep, messages: currentMessages, native: acp.promptSuggestions[activeSessionId] })
+    : undefined;
   const composerCommands = composerCommandsFor({
     isRunning: isActiveRunning,
     liveCommands: acp.info[activeSessionId]?.commands,
@@ -1912,6 +1919,7 @@ export default function App() {
                         isEndedSession: Boolean(activeSession),
                         isAwaitingAnswer: isAwaitingUser(currentMessages),
                       })}
+                      suggestion={suggestion}
                       onSendMessage={handleSendMessage}
                       attachAsFiles
                       onAttach={pickFiles}

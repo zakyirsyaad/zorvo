@@ -12,6 +12,31 @@ use super::{AcpEvent, AcpEventSink, ChildRoute, Routes, METHOD_NOT_FOUND};
 use crate::acp::connection::{AcpConnection, ConnectionEvent};
 use crate::acp::protocol::AcpVersion;
 
+/// How Qwen Code sends the message it predicts the user will write next.
+const QWEN_SUGGESTION: &str = "qwen/notify/session/prompt-suggestion";
+
+/// Qwen Code's suggestion as ACP's own `prompt_suggestions_update`, so the UI reads one shape.
+fn qwen_suggestion_as_update(params: &Value) -> Option<Value> {
+    let is_text = |text: &&str| !text.trim().is_empty();
+    let listed = || {
+        params["suggestions"]
+            .as_array()?
+            .iter()
+            .find_map(Value::as_str)
+    };
+    let text = params["suggestion"]
+        .as_str()
+        .filter(is_text)
+        .or_else(listed)?;
+    Some(json!({
+        "sessionId": params["sessionId"],
+        "update": {
+            "sessionUpdate": "prompt_suggestions_update",
+            "suggestions": [{ "prompt": [{ "type": "text", "text": text }] }],
+        },
+    }))
+}
+
 pub(super) fn route_event(
     routes: &Arc<Mutex<Routes>>,
     sink: &Arc<AcpEventSink>,
@@ -75,6 +100,13 @@ pub(super) fn route_event(
                     session_id,
                     child_update: params,
                 });
+            }
+        }
+        ConnectionEvent::Notification { method, params } if method == QWEN_SUGGESTION => {
+            if let Some(params) = qwen_suggestion_as_update(&params) {
+                let method = "session/update".to_string();
+                let event = ConnectionEvent::Notification { method, params };
+                route_event(routes, sink, connection, connection_key, event);
             }
         }
         ConnectionEvent::Notification { method, params } if method == "elicitation/complete" => {

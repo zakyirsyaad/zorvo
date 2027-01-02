@@ -606,6 +606,7 @@ fn plain_launch(env: &[(&str, &str)]) -> AcpLaunch {
             .map(|(key, value)| (key.to_string(), value.to_string()))
             .collect(),
         workflows: None,
+        no_suggestions: false,
         protocol: AcpVersion::V1,
         protocol_cache_key: None,
     }
@@ -662,6 +663,14 @@ fn workflows_on_asks_claude_for_its_workflows_setting() {
 
     assert_eq!(launch.workflows, Some(true));
     assert!(launch.env.is_empty());
+}
+
+#[test]
+fn only_claude_is_told_not_to_suggest_and_only_where_none_can_show() {
+    let launch = |id, is_off| without_suggestions(plain_launch(&[]), id, is_off).no_suggestions;
+    assert!(launch("claude-code", true));
+    assert!(!launch("claude-code", false));
+    assert!(!launch("qwen-code", true));
 }
 
 #[test]

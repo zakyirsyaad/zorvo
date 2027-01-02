@@ -619,6 +619,7 @@ export function useAgentTools(deps: AgentToolsDeps): {
         ...(step.ask ? { ask: step.ask } : {}),
         ...(step.pick ? { pick: step.pick } : {}),
         ...(step.replies ? { replies: step.replies } : {}),
+        ...(step.suggestion ? { suggestion: step.suggestion } : {}),
       };
       // The reply's own text may still wait for its frame: it was sent before this call, so it lands first.
       latest.current.flushUpdates?.();

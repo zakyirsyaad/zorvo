@@ -21,6 +21,7 @@ pub fn fake_agent() -> AcpLaunch {
         )],
         env: vec![],
         workflows: None,
+        no_suggestions: false,
         protocol: AcpVersion::V1,
         protocol_cache_key: None,
     }

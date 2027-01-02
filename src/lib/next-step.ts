@@ -1,4 +1,4 @@
-import type { ChatMessage, NextStep, NextStepAction } from '../types';
+import type { ChatMessage, NextStep, NextStepAction, Session } from '../types';
 import { changesFiles } from './activity';
 
 export type { NextStep, NextStepAction } from '../types';
@@ -59,6 +59,8 @@ export const MAX_RECAP_CHARS = 300;
 export const MAX_ASK_CHARS = 100;
 export const MAX_REPLIES = 3;
 export const MAX_REPLY_CHARS = 40;
+/** A longer one would not fit the empty prompt, and nobody accepts text they cannot read whole. */
+export const MAX_SUGGESTION_CHARS = 200;
 const MAX_BUTTONS = 5;
 
 /** The sentence a button sends as the user's message; none for the two that only open a page. */
@@ -105,6 +107,28 @@ export function offeredActions(facts: NextStepFacts, scope: TurnScope): NextStep
   return offered;
 }
 
+/**
+ * Whether the end of a turn in this session is the user's to answer: a worker reports to its
+ * coordinator, and a compare run's panel replaces its chat, so neither gets a box or a suggestion.
+ */
+export function asksUserNext(session: Pick<Session, 'delegatedFrom' | 'compareRunId'>): boolean {
+  const isWorker = Boolean(session.delegatedFrom && !session.delegatedFrom.endedAt);
+  return !isWorker && !session.compareRunId;
+}
+
+/** The agent left something the box shows; its `suggestion` is the composer's and does not count. */
+function hasAgentStep(step: NextStep | undefined): boolean {
+  return Boolean(step?.recap || step?.ask || step?.pick || step?.replies?.length);
+}
+
+/**
+ * The facts a box shows. They are the whole folder's: after a turn that changed nothing and left no
+ * step, they are not this turn's news, and showing them would read as a nudge to commit work the agent did not do.
+ */
+export function shownFacts(step: NextStep | undefined, facts: NextStepFacts, turnChanged: boolean): NextStepFacts {
+  return turnChanged || hasAgentStep(step) ? facts : {};
+}
+
 /** The box's buttons: the agent's pick first when offered, Zorvo's in order, then the replies; at most five. */
 export function buttonsOf(step: NextStep | undefined, facts: NextStepFacts, turn: Pick<TurnScope, 'turnChanged'>): NextStepButton[] {
   const offered = offeredActions(facts, { turnChanged: turn.turnChanged, ...(step?.pick ? { pick: step.pick } : {}) });
@@ -132,10 +156,11 @@ export function buttonsOf(step: NextStep | undefined, facts: NextStepFacts, turn
   return [...picked, ...rest, ...replies];
 }
 
+/** Counted in characters as the backend counts them, not in UTF-16 halves. */
 function boundedText(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string') return undefined;
   const text = value.trim();
-  return text.length > 0 && text.length <= max ? text : undefined;
+  return text.length > 0 && [...text].length <= max ? text : undefined;
 }
 
 function isAction(value: unknown): value is NextStepAction {
@@ -157,6 +182,7 @@ export function parseNextStep(raw: unknown): NextStep | null {
         .slice(0, MAX_REPLIES)
     : undefined;
   const replies = keptReplies && keptReplies.length > 0 ? keptReplies : undefined;
+  const suggestion = boundedText(input.suggestion, MAX_SUGGESTION_CHARS);
   const answer = input.answered as { label?: unknown; at?: unknown } | undefined;
   const answered =
     typeof answer === 'object' && answer !== null && typeof answer.label === 'string' && answer.label.length > 0 && typeof answer.at === 'number'
@@ -167,6 +193,7 @@ export function parseNextStep(raw: unknown): NextStep | null {
     ...(ask ? { ask } : {}),
     ...(pick ? { pick } : {}),
     ...(replies ? { replies } : {}),
+    ...(suggestion ? { suggestion } : {}),
     ...(answered ? { answered } : {}),
   };
   return Object.keys(step).length > 0 ? step : null;

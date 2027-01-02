@@ -86,6 +86,12 @@ describe("wrap_up", () => {
     expect(messages["s-1"][1].nextStep).toEqual({ recap: "Fixed the parser.", ask: "Commit it?", pick: "commit", replies: ["Not yet"] });
   });
 
+  it("keeps the suggested next message on the reply", async () => {
+    const { call, messages } = setup(() => null);
+    await call("c-1", "wrap_up", { recap: "Fixed the parser.", suggestion: "add a test for it" });
+    expect(messages["s-1"][1].nextStep).toEqual({ recap: "Fixed the parser.", suggestion: "add a test for it" });
+  });
+
   it("replaces an earlier wrap_up of the same turn", async () => {
     const { call, messages } = setup(() => null);
     await call("c-1", "wrap_up", { recap: "First." });

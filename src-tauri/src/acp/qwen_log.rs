@@ -34,7 +34,8 @@ pub fn last_api_error(acp_session_id: &str, since_ms: u64) -> Option<QwenApiErro
     last_api_error_in(&base_dir(&env)?, acp_session_id, since_ms)
 }
 
-fn base_dir(env: &HashMap<String, String>) -> Option<PathBuf> {
+/// Qwen Code's own folder.
+pub(super) fn base_dir(env: &HashMap<String, String>) -> Option<PathBuf> {
     let pick = |key: &str| {
         env.get(key)
             .cloned()

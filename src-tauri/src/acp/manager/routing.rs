@@ -24,6 +24,14 @@ pub(super) fn route_event(
             let Ok(mut routes) = routes.lock() else {
                 return;
             };
+            if let Some(read) = params["sessionId"]
+                .as_str()
+                .map(|id| (connection_key, id.to_string()))
+                .and_then(|key| routes.histories.get_mut(&key))
+            {
+                read.push(params["update"].take());
+                return;
+            }
             if let Some((session_id, protocol, child_session_id)) =
                 session_update_route(&mut routes, connection_key, &mut params)
             {

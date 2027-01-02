@@ -26,6 +26,7 @@ use super::terminal_auth::SignInAttempts;
 use crate::pty_session::validate_cwd;
 
 mod authentication;
+mod child_history;
 mod elicitation_routes;
 mod handshake;
 mod reopen;
@@ -404,6 +405,8 @@ struct Routes {
     /// A v1 import routes updates only. Every v2 resume also routes current
     /// state and reestablished requests before the response.
     replaying: HashMap<(u64, String), ResumeRoute>,
+    /// (connection key, acp session id) of a subagent's history being read.
+    histories: HashMap<(u64, String), child_history::HistoryRead>,
     /// connection key -> app sessions currently being opened on it, for
     /// requests sent before the answer that routes each session.
     opening: HashMap<u64, HashSet<String>>,

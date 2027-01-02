@@ -53,8 +53,9 @@ import {
 } from "./lib/session-helpers";
 import { useAppearance } from "./hooks/useAppearance";
 import { usePersistedState } from "./hooks/usePersistedState";
+import { useAgentTaskChat } from "./hooks/useAgentTaskChat";
 import { useAllAgentTasks } from "./hooks/useAgentTasks";
-import { isWorkingTask, type AgentTask } from "./lib/agent-tasks";
+import { isWorkingTask, REPORTS_TASKS, type AgentTask } from "./lib/agent-tasks";
 import { mergeAgentTasks } from "./lib/child-session-tasks";
 import { v2ChildTasks } from "./lib/acp-v2-state";
 import { useBackgroundTasks } from "./hooks/useBackgroundTasks";
@@ -711,6 +712,20 @@ export default function App() {
   const fileMarkers = useMemo(() => markersOf(inspector.headStats, inspector.filesPrefix), [inspector.headStats, inspector.filesPrefix]);
   // A tab that no longer applies (another folder, a draft) does not show.
   const inspectorTab = inspector.tab && inspectorTabs.includes(inspector.tab) ? inspector.tab : null;
+  // Qwen Code lists a background agent's newest steps only: the rest is read while its tab shows.
+  const shownAgentTask =
+    inspectorTab === "tasks" && taskTabs.selected?.kind === "agent" && REPORTS_TASKS.has(activeSession?.profileId ?? "")
+      ? agentTasks?.tasks.find((task) => taskTabs.selected?.kind === "agent" && task.id === taskTabs.selected.taskId)
+      : undefined;
+  const agentTaskChat = useAgentTaskChat({
+    sessionId: activeSessionId ?? null,
+    taskId: shownAgentTask?.id ?? null,
+    isWorking: shownAgentTask !== undefined && isWorkingTask(shownAgentTask),
+  });
+  const shownChildChats = useMemo(() => {
+    const chats = activeSessionId ? acp.childChats[activeSessionId] : undefined;
+    return shownAgentTask && agentTaskChat ? { ...chats, [shownAgentTask.id]: agentTaskChat } : chats;
+  }, [activeSessionId, acp.childChats, shownAgentTask, agentTaskChat]);
   // The Browser tab's Expand: the inspector takes the whole stage, the main sheet hidden, and the page's native view
   // only moves (its box grows), so the page keeps what it holds.
   const isBrowserExpanded = inspector.isBrowserExpanded && inspectorTab === "browser" && activeSession !== undefined;
@@ -2161,7 +2176,7 @@ export default function App() {
                 review={review}
                 taskTabs={taskTabs}
                 agentTasks={agentTasks?.tasks}
-                childChats={activeSession ? acp.childChats[activeSession.id] : undefined}
+                childChats={shownChildChats}
                 onCancelAgentTask={async (task) =>
                   activeSession ? cancelAgentTask(activeSession.id, { title: agentTaskTitle(task), cancel: task.cancel }) : false
                 }

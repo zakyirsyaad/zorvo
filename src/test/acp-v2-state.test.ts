@@ -328,4 +328,13 @@ describe("ACP v2 runtime background snapshots", () => {
     expect(ids).toContain("done-39");
     expect(ids).not.toContain("done-0");
   });
+
+  it("keeps a child finished when the agent later loses sight of it, as Codex does", () => {
+    const child = (state: Record<string, unknown>) => ({ update: { sessionUpdate: "subagent_update", sessionId: "kid", title: "Read note", state } });
+    const own = (update: Record<string, unknown>) => ({ update: { sessionUpdate: "state_update", ...update }, childSessionId: "kid" });
+    const runtime = fold([child({ state: "running" }), own({ state: "idle", stopReason: "end_turn" }), child({ state: "idle", stopReason: "end_turn" }), own({ state: "unknown" }), child({ state: "unknown" })]);
+    expect(v2ChildTasks(runtime)?.tasks.map((task) => task.status)).toEqual(["done"]);
+    // Continued later, it works again.
+    expect(v2ChildTasks(fold([own({ state: "running" })], runtime))?.tasks.map((task) => task.status)).toEqual(["working"]);
+  });
 });

@@ -192,7 +192,7 @@ function sessionTask(session: SessionAtWork): OverviewTask {
     key: `session:${session.sessionId}`,
     kind: 'session',
     title: escapeVisible(session.title),
-    detail: `Session · ${session.agentName}`,
+    detail: `Session · ${escapeVisible(session.agentName)}`,
     state: session.isWaiting ? 'needs-you' : 'running',
     status: session.isWaiting ? 'Needs you' : 'Working',
     ...(session.startedAt === undefined ? {} : { startedAt: session.startedAt }),

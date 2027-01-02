@@ -355,6 +355,11 @@ describe("overviewOf with sessions this one started", () => {
     expect(overview.tasks[0]).toMatchObject({ kind: "session", title: "Gate PR 470", detail: "Session · Claude Code", sessionId: "s-2" });
     expect(overview.runningCount).toBe(3);
   });
+
+  it("spells out a control character in an agent's name", () => {
+    const overview = overviewOf({ ...base, sessionsAtWork: [worker("s-2", { agentName: "Claude\u202eCode" })] });
+    expect(overview.tasks[0].detail).toBe("Session · Claude\\u202ECode");
+  });
 });
 
 describe("sessionsAtWorkOf", () => {

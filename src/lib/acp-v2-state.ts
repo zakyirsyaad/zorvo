@@ -135,7 +135,7 @@ function applySubagentUpdate(
     const state = workStateOf(update.state);
     if (state === undefined) return runtime;
     if (state === null) delete child.state;
-    else child.state = state;
+    else child.state = settled(child.state, state);
   }
   return { ...runtime, children: { ...runtime.children, [sessionId]: child } };
 }
@@ -208,7 +208,7 @@ function applyChildUpdate(
       if (!state && !has(update, 'background')) return runtime;
       if (state) {
         const stopReason = str(update.stopReason);
-        child.state = { state, ...(stopReason ? { stopReason } : {}) };
+        child.state = settled(child.state, { state, ...(stopReason ? { stopReason } : {}) });
       }
       child.background = backgroundStateOf(update.background);
       break;
@@ -314,6 +314,11 @@ export function hasV2BackgroundWork(runtime: V2SessionRuntime | undefined): bool
 
 function isWorkingState(state: V2WorkState | undefined): boolean {
   return state?.state === 'running' || state?.state === 'requires_action';
+}
+
+/** Codex lets go of a subagent once it ended and then calls its state unknown: how it ended still holds. */
+function settled(previous: V2WorkState | undefined, next: V2WorkState): V2WorkState {
+  return next.state === 'unknown' && previous?.state === 'idle' ? previous : next;
 }
 
 function childHasBackgroundWork(child: V2ChildSession): boolean {

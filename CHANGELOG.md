@@ -8,7 +8,7 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 - **Tool calls read the same for every agent.** A row says what was searched, which page was fetched, which skill was loaded and which server's tool was used, where some agents showed a bare `glob` or a title with the tool's whole JSON input. A command row starts at the command instead of the variables set before it, and opens to the whole command.
 - **What an agent and its subagent tell each other takes one line in the chat.** Open it to read the rest.
-- **A background subagent opens beside the chat.** Click it under Running to read what it was asked, its steps with their output, and its answer, while it works and after. Only the names of its last five steps showed before. Qwen Code reports only the newest steps, and the tab says so.
+- **A background subagent opens beside the chat.** Click it under Running to read what it was asked, its steps with their output, and its answer, while it works and after. Only the names of its last five steps showed before.
 
 ### Fixed
 
@@ -16,6 +16,7 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 - **A failed tool call is counted once** in a group's summary.
 - **A command you run in OpenCode works in the chat, not in the background.** OpenCode says it is done with a command before it starts on it, so Zorvo ended the turn with no reply, listed a command such as `/code-review` as a background task and left out what it found. The turn now goes on until the command is done, and its steps and answer show in the chat.
 - **Sessions an agent hands work to show under Running** in the overview of the session that started them, while they work or wait for you. Click one to open it.
+- **A subagent OpenCode goes on with after a restart shows under Running**, with its steps and answer. OpenCode says nothing about it, so Zorvo reads it every ten seconds.
 - **A finished Claude Code or Codex subagent stays in the overview** under the finished ones instead of disappearing.
 - **Roblox Studio's MCP server is no longer listed as a background task** in an OpenCode session.
 

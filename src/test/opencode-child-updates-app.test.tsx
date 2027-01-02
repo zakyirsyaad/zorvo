@@ -306,4 +306,57 @@ describe("OpenCode child session updates in App", () => {
     const running = within(screen.getByRole("region", { name: "Session overview" })).getByRole("region", { name: /^Running/ });
     expect(within(running).getByRole("button", { name: /^Open Gate the pull request\./ })).toBeInTheDocument();
   });
+
+  it("lists a subagent OpenCode continues without reporting it", async () => {
+    const store = fakeStore();
+    store.state.sessions = [session("s-oc")] as never;
+    store.transcripts["s-oc"] = chat as never;
+    await act(async () => {
+      render(<App />);
+    });
+    await act(async () => {
+      emitAcp({
+        sessionId: "s-oc",
+        kind: "update",
+        update: { sessionUpdate: "tool_call_update", toolCallId: "c1", status: "in_progress", title: "subagent", rawInput: { description: "Slow check", sessionID: "ses_old" } },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    const running = within(screen.getByRole("region", { name: "Session overview" })).getByRole("region", { name: /^Running/ });
+    expect(within(running).getByRole("button", { name: /^Open Slow check\./ })).toBeInTheDocument();
+  });
+
+  it("stops reading a continued subagent once its agent is gone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const store = fakeStore();
+      store.state.sessions = [session("s-oc")] as never;
+      store.transcripts["s-oc"] = chat as never;
+      const reads: unknown[] = [];
+      vi.spyOn((window as unknown as { __TAURI_INTERNALS__: { invoke: typeof fakeTauriInvoke } }).__TAURI_INTERNALS__, "invoke").mockImplementation(
+        async (cmd, args) => {
+          if (cmd !== "acp_child_history") return fakeTauriInvoke(cmd, args);
+          reads.push(args);
+          return [];
+        },
+      );
+      await act(async () => void render(<App />));
+      await act(async () => {
+        emitAcp({
+          sessionId: "s-oc",
+          kind: "update",
+          update: { sessionUpdate: "tool_call_update", toolCallId: "c1", status: "in_progress", title: "subagent", rawInput: { sessionID: "ses_old" } },
+        });
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      expect(reads).toEqual([{ sessionId: "s-oc", childId: "ses_old" }]);
+      await act(async () => {
+        emitAcp({ sessionId: "s-oc", kind: "exit", code: 0 });
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(reads).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -1641,6 +1641,43 @@ fn reads_the_background_agents_an_agent_reports_and_follows_the_file() {
 }
 
 #[test]
+fn reads_a_subagents_history_without_showing_it_in_the_chat() {
+    let (manager, rx) = manager();
+    let launch = with_env(fake_agent(), "FAKE_ACP_CHILD_UPDATES", "1");
+    manager.start("s-1", &cwd(), &launch, json!([])).unwrap();
+    while rx.recv_timeout(Duration::from_millis(200)).is_ok() {}
+
+    // Read twice: reading leaves nothing behind that would refuse the next one.
+    for _ in 0..2 {
+        let history = manager
+            .child_history("s-1", "ses_child_1")
+            .expect("history");
+        let texts: Vec<_> = history
+            .iter()
+            .filter_map(|update| update["content"]["text"].as_str())
+            .collect();
+        assert_eq!(texts, ["earlier question", "replayed history"]);
+    }
+    assert!(
+        rx.recv_timeout(Duration::from_millis(200)).is_err(),
+        "the history reached the chat"
+    );
+    assert!(manager.child_history("s-1", "not an id").is_err());
+    assert!(manager.child_history("nope", "ses_child_1").is_err());
+    manager.stop("s-1");
+}
+
+#[test]
+fn an_agent_that_names_no_file_has_no_subagent_history() {
+    let (manager, _rx) = manager();
+    manager
+        .start("s-1", &cwd(), &fake_agent(), json!([]))
+        .unwrap();
+    assert!(manager.child_history("s-1", "ses_child_1").is_err());
+    manager.stop("s-1");
+}
+
+#[test]
 fn an_agent_without_the_task_list_is_an_error() {
     let (manager, _rx) = manager();
     manager

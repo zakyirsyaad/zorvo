@@ -1062,6 +1062,18 @@ pub fn acp_agent_tasks(
     manager.agent_tasks(&session_id)
 }
 
+/// What a background subagent of the session did so far, for one whose agent
+/// sends little or nothing of it. The webview names it by id only.
+#[tauri::command(async)]
+pub fn acp_child_history(
+    manager: State<'_, AcpManager>,
+    session_id: String,
+    child_id: String,
+) -> Result<Vec<Value>, String> {
+    let history = manager.child_history(&session_id, &child_id)?;
+    Ok(history.iter().map(without_images).collect())
+}
+
 /// The newest API error Qwen Code logged for the session since `since` (Unix
 /// ms), read from Qwen's own log: it reports a failed request over ACP without
 /// the error. `None` when the session is not running or the log has nothing.

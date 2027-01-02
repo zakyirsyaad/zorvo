@@ -12,6 +12,7 @@ import { agentTypeOf, parentToolIdOf, withChildText, withChildThought, withChild
 import { countChanges, diffDetail } from './diff-rows';
 import { parseGitPatch } from './git-patch';
 import { parseUserQuestions } from './user-questions';
+import { firstChars } from './session-helpers';
 import { escapeVisible } from './visible-text';
 
 /**
@@ -324,6 +325,16 @@ export function commandOf(rawInput: unknown): string | undefined {
   return command.length > MAX_COMMAND_LENGTH ? `${command.slice(0, MAX_COMMAND_LENGTH - 1)}…` : command;
 }
 
+/** The longest subject a tool call keeps: a row shows one line of it. */
+const MAX_SUBJECT_LENGTH = 300;
+
+/** What a tool's input asks for, under the names agents use. Bare titles ("glob") say nothing without it. */
+export function toolSubjectOf(rawInput: unknown): string | undefined {
+  if (!isObject(rawInput)) return undefined;
+  const subject = str(rawInput.pattern) || str(rawInput.query) || str(rawInput.url) || str(rawInput.skill) || str(rawInput.name);
+  return subject ? firstChars(subject, MAX_SUBJECT_LENGTH) : undefined;
+}
+
 export function toLocations(locations: unknown): string[] | undefined {
   if (!Array.isArray(locations)) return undefined;
   return locations.filter(isObject).flatMap((location) => {
@@ -353,6 +364,7 @@ function addToolCall(messages: readonly ChatMessage[], update: Json, ctx: AcpRed
     details: toDetails(update.content),
     locations: toLocations(update.locations),
     command: commandOf(update.rawInput),
+    subject: toolSubjectOf(update.rawInput),
   };
   const parentId = parentToolIdOf(update._meta);
   const agentType = agentTypeOf(update._meta);
@@ -416,6 +428,7 @@ function updateToolCall(messages: readonly ChatMessage[], update: Json): ChatMes
   const details = toDetails(update.content);
   const locations = toLocations(update.locations);
   const command = commandOf(update.rawInput);
+  const subject = toolSubjectOf(update.rawInput);
   const providerToolName = providerToolNameOf(update._meta);
   return messages.map((message) => {
     if (!message.tools?.some((t) => t.id === id)) return message;
@@ -432,6 +445,7 @@ function updateToolCall(messages: readonly ChatMessage[], update: Json): ChatMes
               details: details?.length ? details : tool.details,
               locations: locations?.length ? locations : tool.locations,
               command: command ?? tool.command,
+              subject: subject ?? tool.subject,
             }
           : tool,
       ),

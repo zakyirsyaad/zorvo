@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
-import type { DiffRow, ToolDetail } from "../../types";
+import type { DiffRow, TerminalState, ToolDetail } from "../../types";
 import { countChanges, type DiffRowKind } from "../../lib/diff-rows";
+import { terminalOutputText } from "../../lib/terminal-output";
+import { outputText } from "../../lib/tool-titles";
+import { escapeVisible, escapeVisibleLines } from "../../lib/visible-text";
 import { PathText } from "../ui/PathText";
 
 const ROW_STYLE: Record<DiffRowKind, string> = {
@@ -161,18 +164,56 @@ function DiffView({
   );
 }
 
-function TextOutput({ text }: { text: string }) {
+/** How a command ended, when it is worth a line: a clean exit is what the row's Done says. */
+function endingOf(state: TerminalState): string | undefined {
+  const { signal, exitCode } = state.exitStatus ?? {};
+  if (signal) return `Ended by ${escapeVisible(signal)}`;
+  return exitCode ? `Exit ${exitCode}` : undefined;
+}
+
+/** What a command printed in the terminal its agent ran it in. */
+function TerminalOutput({ state }: { state: TerminalState }) {
+  const output = useMemo(() => terminalOutputText(state.output), [state.output]);
+  const ending = endingOf(state);
+  return (
+    <div className="space-y-1">
+      {state.truncated && <p className="text-caption text-fg-subtle">Earlier output was left out.</p>}
+      {output.trim() ? (
+        <TextOutput text={output} keeps="end" />
+      ) : (
+        <p className="text-caption text-fg-subtle">{state.exitStatus ? "No output." : "No output yet."}</p>
+      )}
+      {ending && <p className="text-caption tabular-nums text-danger">{ending}</p>}
+    </div>
+  );
+}
+
+/** A command that does not fit its row, whole, over what it printed. */
+function CommandText({ command }: { command: string }) {
+  return (
+    <pre
+      aria-label="Command"
+      className="max-h-40 select-text overflow-auto whitespace-pre-wrap rounded-md border border-border px-2.5 py-2 font-mono text-caption leading-[17px] text-fg-secondary [overflow-wrap:anywhere]"
+    >
+      {escapeVisibleLines(command)}
+    </pre>
+  );
+}
+
+/** A long output shows its first lines; what a command printed shows its last, where the error or the result is. */
+function TextOutput({ text, keeps = "start" }: { text: string; keeps?: "start" | "end" }) {
   const lines = useMemo(() => {
     const split = text.split("\n");
     if (split[split.length - 1] === "") split.pop();
     return split;
   }, [text]);
   const [showAll, setShowAll] = useState(false);
-  const shown = showAll ? lines : lines.slice(0, MAX_DETAIL_ROWS);
+  const cut = keeps === "end" ? lines.slice(-MAX_DETAIL_ROWS) : lines.slice(0, MAX_DETAIL_ROWS);
+  const shown = showAll ? lines : cut;
   return (
     // No edge: the output sits on the terminal's own dark ground, as the canvas draws it.
     <div className="overflow-hidden rounded-md bg-terminal-bg">
-      <pre className="max-h-60 overflow-auto whitespace-pre-wrap bg-terminal-bg px-2.5 py-2 font-mono text-caption leading-[17px] text-terminal-fg">
+      <pre aria-label="Output" className="max-h-60 select-text overflow-auto whitespace-pre-wrap bg-terminal-bg px-2.5 py-2 font-mono text-caption leading-[17px] text-terminal-fg">
         {shown.join("\n")}
       </pre>
       {lines.length > MAX_DETAIL_ROWS && (
@@ -187,10 +228,18 @@ function TextOutput({ text }: { text: string }) {
   );
 }
 
-/** What a tool produced: file diffs and text output. */
-export function ToolDetails({ details }: { details: ToolDetail[] }) {
+export interface ToolDetailsProps {
+  details: ToolDetail[];
+  /** The command, when its row shows only the start of it. */
+  command?: string;
+  terminal?: TerminalState;
+}
+
+/** What a tool produced: file diffs, text output and what its terminal printed. */
+export function ToolDetails({ details, command, terminal }: ToolDetailsProps) {
   return (
     <div className="space-y-2">
+      {command && <CommandText command={command} />}
       {details.map((detail, index) =>
         detail.kind === "diff" ? (
           <DiffView
@@ -214,9 +263,10 @@ export function ToolDetails({ details }: { details: ToolDetail[] }) {
             fileType={detail.fileType}
           />
         ) : (
-          <TextOutput key={index} text={detail.text} />
+          <TextOutput key={index} text={outputText(detail.text)} />
         ),
       )}
+      {terminal && <TerminalOutput state={terminal} />}
     </div>
   );
 }

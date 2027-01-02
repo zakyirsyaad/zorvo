@@ -4,6 +4,16 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 ## [Unreleased]
 
+### Changed
+
+- **Tool calls read the same for every agent.** A row says what was searched, which page was fetched, which skill was loaded and which server's tool was used, where some agents showed a bare `glob` or a title with the tool's whole JSON input. A command row starts at the command instead of the variables set before it, and opens to the whole command.
+- **What an agent and its subagent tell each other takes one line in the chat.** Open it to read the rest.
+
+### Fixed
+
+- **Claude Code and Codex replies are one reply again.** Each command was shown twice, as an open terminal and as a tool call without output, and a turn was cut into many pieces that each had the agent's name over it. A turn now has one header, its tool calls are grouped, and a command's output opens in its own row. Sessions you already have read the same way.
+- **A failed tool call is counted once** in a group's summary.
+
 ## [0.30.0] - 2026-12-27
 
 ### Changed

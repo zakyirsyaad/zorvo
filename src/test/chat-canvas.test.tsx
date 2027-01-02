@@ -153,6 +153,7 @@ All systems ready for compilation.`,
   /** Two agent messages so read-aloud ownership can be tested. */
   const twoAgentMessages: ChatMessage[] = [
     ...mockMessages,
+    { id: "msg-2b", role: "user", content: "And the tests?", timestamp: Date.now() - 40000 },
     {
       id: "msg-3",
       role: "agent",
@@ -837,8 +838,10 @@ describe("ACP chat content", () => {
     render(<ChatCanvas messages={messages} isWorking={false} onForkBranch={() => {}} />);
 
     expect(within(screen.getByTestId("chat-message-a-1")).getByRole("button", { name: "Copy message" })).toBeDefined();
-    expect(within(screen.getByTestId("chat-message-a-2")).queryByRole("button", { name: "Copy message" })).toBeNull();
-    expect(within(screen.getByTestId("chat-message-a-3")).queryByRole("button", { name: "Copy message" })).toBeNull();
+    // The card's message goes on the reply before it: one row, with the half answer and no actions.
+    const open = within(screen.getByTestId("chat-message-a-3"));
+    expect(open.getByText("half an answer")).toBeDefined();
+    expect(open.queryByRole("button", { name: "Copy message" })).toBeNull();
   });
 
   it("marks reasoning done once a later message follows, even without isComplete", () => {
@@ -846,6 +849,7 @@ describe("ACP chat content", () => {
       <ChatCanvas
         messages={[
           { id: "a-1", role: "agent", content: "first part", timestamp: 1, thinking: "plan" },
+          { id: "u-1", role: "user", content: "go on", timestamp: 2 },
           { id: "a-2", role: "agent", content: "second part", timestamp: 2, thinking: "more" },
         ]}
       />

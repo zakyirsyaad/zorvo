@@ -32,6 +32,7 @@ import { ContinuedFromLine, type ContinuedFromView } from "./ContinuedFromLine";
 import { CompactedLine } from "./CompactedLine";
 import { AgentNoteLine } from "./AgentNoteLine";
 import { TerminalBlock } from "./TerminalBlock";
+import { SessionMessageRow } from "./SessionMessageRow";
 import type { SwitchTarget } from "../../lib/agent-switch";
 import { NextStepBox, type NextStepView } from "./NextStepBox";
 
@@ -80,6 +81,16 @@ export interface MessageRowProps {
   cardAppears?: boolean;
   /** The active next-step box (drawn under the reply it names), null when none is active, undefined in a popout. */
   nextStep?: NextStepView | null;
+  /** An earlier row of the same turn has the agent's header: this one goes on under it. */
+  isContinued?: boolean;
+  /** Text or a tool call came after the newest reasoning of a folded reply. */
+  isThoughtDone?: boolean;
+  /** The turn goes on in a later row, which has its actions. */
+  isFollowed?: boolean;
+  /** The text of the whole turn, when it is drawn in several rows: what Copy and Read aloud take. */
+  turnText?: string;
+  /** For a reply folded from several messages, the ids that start in each part, so a jump can land there. */
+  partMessageIds?: readonly (readonly string[])[];
   /** Defers offscreen WebKit layout/paint for older rows in long sessions. */
   deferLayout?: boolean;
 }
@@ -103,6 +114,15 @@ function SubagentSteps({ tool, message, isTurnOver }: { tool: ToolExecution; mes
       {tool.details && tool.details.length > 0 && <ToolDetails details={tool.details} />}
     </div>
   );
+}
+
+/** The outline of what a jump from the Activity tab landed on, until focus leaves it. */
+const JUMPED =
+  "data-[jumped]:outline data-[jumped]:outline-1 data-[jumped]:outline-offset-1 data-[jumped]:outline-focus-ring";
+
+/** Marks a part as the place of the messages folded into it. Focusable, as a whole row is, for a jump to it. */
+function anchorOf(messageIds: readonly string[] | undefined) {
+  return messageIds?.length ? { "data-message-ids": messageIds.join(" "), tabIndex: -1 } : {};
 }
 
 /** In the place of a message that threw while it was drawn. */
@@ -168,8 +188,15 @@ function DrawnMessage({
   cardAppears = false,
   nextStep,
   deferLayout = false,
+  isContinued = false,
+  isThoughtDone = false,
+  isFollowed = false,
+  turnText = message.content,
+  partMessageIds,
 }: MessageRowProps) {
   const isUser = message.role === "user";
+  // The chat puts 32px between rows; the rows of one turn stand closer.
+  const pull = isContinued ? "-mt-4" : "";
   const timeLabel = timeLabelOf(message);
   const toolsById = useMemo(() => new Map((message.tools ?? []).map((tool) => [tool.id, tool])), [message.tools]);
   // Older transcripts have no parts; render them with the same tool rows as a
@@ -183,7 +210,7 @@ function DrawnMessage({
         id={`message-${message.id}`}
         tabIndex={-1}
         data-testid={`chat-message-${message.id}`}
-        className="focus-ring flex w-full max-w-chat mx-auto"
+        className={`focus-ring flex w-full max-w-chat mx-auto ${pull}`}
       >
         <CompactedLine
           status={message.compaction.status}
@@ -201,7 +228,7 @@ function DrawnMessage({
         id={`message-${message.id}`}
         tabIndex={-1}
         data-testid={`chat-message-${message.id}`}
-        className="focus-ring flex w-full max-w-chat mx-auto"
+        className={`focus-ring flex w-full max-w-chat mx-auto ${pull}`}
       >
         <AgentNoteLine text={message.note.text} tone={message.note.tone} />
       </div>
@@ -215,7 +242,7 @@ function DrawnMessage({
         id={`message-${message.id}`}
         tabIndex={-1}
         data-testid={`chat-message-${message.id}`}
-        className="focus-ring flex w-full max-w-chat mx-auto"
+        className={`focus-ring flex w-full max-w-chat mx-auto ${pull}`}
       >
         <TerminalBlock state={message.terminal} />
       </div>
@@ -224,34 +251,14 @@ function DrawnMessage({
 
   // A message between sessions is not a user message or an agent reply.
   if (message.sessionMessage) {
-    const meta = message.sessionMessage;
-    const label =
-      meta.senderSessionId && meta.recipientSessionId
-        ? "Message between sessions"
-        : meta.senderSessionId
-          ? "Message from another session"
-          : meta.recipientSessionId
-            ? "Message to another session"
-            : "Message between sessions";
     return (
       <div
         id={`message-${message.id}`}
         tabIndex={-1}
         data-testid={`chat-message-${message.id}`}
-        className="focus-ring flex w-full max-w-chat mx-auto"
+        className={`focus-ring flex w-full max-w-chat mx-auto ${pull}`}
       >
-        <div
-          role="note"
-          aria-label={label}
-          className="my-2 w-full rounded-md border border-border bg-surface-2 px-3 py-2"
-        >
-          <p className="text-caption text-fg-subtle">{label}</p>
-          {message.content && (
-            <div className="text-ui-sm text-fg-secondary">
-              <MarkdownRenderer content={message.content} />
-            </div>
-          )}
-        </div>
+        <SessionMessageRow meta={message.sessionMessage} content={message.content} />
       </div>
     );
   }
@@ -271,7 +278,7 @@ function DrawnMessage({
     >
       {message.thinking && (
         // A reply is done once its turn ended or anything came after it.
-        <ThinkingBlock text={message.thinking} isDone={Boolean(message.isComplete) || !isLast} />
+        <ThinkingBlock text={message.thinking} isDone={Boolean(message.isComplete) || !isLast || isThoughtDone} />
       )}
       {message.plan && message.plan.length > 0 && <PlanUpdatedRow entries={message.plan} />}
       {message.attachments && message.attachments.length > 0 && (
@@ -282,7 +289,13 @@ function DrawnMessage({
       {parts.length > 0 && (
         <div className="space-y-4">
           {parts.map((part, index) => {
-            if (part.kind === "text") return <MarkdownRenderer key={index} content={part.text} />;
+            if (part.kind === "text") {
+              return (
+                <div key={index} {...anchorOf(partMessageIds?.[index])} className={`focus-ring rounded ${JUMPED}`}>
+                  <MarkdownRenderer content={part.text} />
+                </div>
+              );
+            }
             if (part.kind === "visual") {
               return <VisualBlock key={part.id} sessionId={visualSessionId} part={part} agentName={agentName} isArriving={isCurrentTurn && !message.isComplete} />;
             }
@@ -293,7 +306,7 @@ function DrawnMessage({
             // subagent's steps show under the list.
             const subagents = showSubagentSteps ? listed.filter((tool) => tool.steps !== undefined) : [];
             return (
-              <div key={index} className="flex flex-col gap-2">
+              <div key={index} {...anchorOf(partMessageIds?.[index])} className={`focus-ring flex flex-col gap-2 rounded ${JUMPED}`}>
                 <ToolsPart tools={listed} isCurrentTurn={isCurrentTurn} isTurnOver={showActions} />
                 {subagents.map((tool) => (
                   <SubagentSteps key={tool.id} tool={tool} message={message} isTurnOver={showActions} />
@@ -354,7 +367,7 @@ function DrawnMessage({
       tabIndex={-1}
       data-testid={`chat-message-${message.id}`}
       style={deferLayout ? OFFSCREEN_ROW_STYLE : undefined}
-      className={`group focus-ring data-[jumped]:outline data-[jumped]:outline-1 data-[jumped]:outline-offset-1 data-[jumped]:outline-focus-ring flex flex-col ${isUser ? "items-end" : "items-start"} w-full max-w-chat mx-auto ${appears ? APPEAR : ""}`}
+      className={`group focus-ring ${JUMPED} flex flex-col ${isUser ? "items-end" : "items-start"} w-full max-w-chat mx-auto ${pull} ${appears ? APPEAR : ""}`}
     >
       {isUser ? (
         <>
@@ -421,18 +434,20 @@ function DrawnMessage({
         // The reply sits on the chat itself: no box and no fill under the pointer. Its actions show
         // on hover or focus, through opacity alone, so nothing under the text changes.
         <div data-message-body="" className="min-w-0 self-stretch">
-          {/* The agent's reply is headed by its tile, name and time; your own message only when a delegate wrote it. */}
-          <div data-message-header="" className="mb-2 flex min-w-0 max-w-full items-center gap-2">
-            <AgentTile profileId={agentProfileId ?? ""} name="" size={22} />
-            <span className="min-w-0 truncate text-ui-sm font-medium text-fg">{agentName}</span>
-            {timeLabel && <span className="shrink-0 text-caption text-fg-subtle">{timeLabel}</span>}
-          </div>
+          {/* The agent's reply is headed by its tile, name and time, once a turn; your own message only when a delegate wrote it. */}
+          {!isContinued && (
+            <div data-message-header="" className="mb-2 flex min-w-0 max-w-full items-center gap-2">
+              <AgentTile profileId={agentProfileId ?? ""} name="" size={22} />
+              <span className="min-w-0 truncate text-ui-sm font-medium text-fg">{agentName}</span>
+              {timeLabel && <span className="shrink-0 text-caption text-fg-subtle">{timeLabel}</span>}
+            </div>
+          )}
           {text}
           {/* The reply's actions, once its turn has ended */}
-          {showActions && (
+          {showActions && !isFollowed && (
             <MessageActionBar
               copied={copied}
-              onCopy={() => onCopy(message.id, message.content)}
+              onCopy={() => onCopy(message.id, turnText)}
               fork={
                 onFork
                   ? {
@@ -443,7 +458,7 @@ function DrawnMessage({
               }
               readAloud={
                 readAloudSupported
-                  ? { speaking, onToggle: () => onToggleReadAloud(message.id, message.content) }
+                  ? { speaking, onToggle: () => onToggleReadAloud(message.id, turnText) }
                   : undefined
               }
             />

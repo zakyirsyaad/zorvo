@@ -1,3 +1,4 @@
+import { commandLead, commandOfTool, isWebSearch, mcpToolOf, plainTitle, ranToolOf, searchedFor, skillOf, subjectOf } from './tool-titles';
 import type { ToolExecution } from '../types';
 
 /** How a kind of work reads in a summary row. */
@@ -22,15 +23,21 @@ const PHRASES: Readonly<Record<string, KindPhrase>> = {
   fetch: { one: 'Fetched a page', many: (n) => `Fetched ${n} pages` },
 };
 
+const WEB_SEARCH: KindPhrase = { one: 'Searched the web', many: () => 'Searched the web' };
 const OTHER: KindPhrase = { one: 'Used a tool', many: (n) => `Used ${n} tools` };
 
-/** The summary's key for a tool kind; null kinds, inherited names and the rest share one phrase. */
+/**
+ * The summary's key for a tool kind; null kinds, inherited names and the rest share one phrase. Codex
+ * files an MCP call under `execute`, and Qwen Code a skill under `read`: neither is a command or a file.
+ */
 function phraseOf(tool: ToolExecution): KindPhrase {
+  if (mcpToolOf(tool) !== undefined || skillOf(tool) !== undefined) return OTHER;
+  if (isWebSearch(tool)) return WEB_SEARCH;
   return tool.kind && Object.prototype.hasOwnProperty.call(PHRASES, tool.kind) ? PHRASES[tool.kind] : OTHER;
 }
 
-/** "Ran 2 commands · 1 failed" for a part of a reply, in the order the kinds first appear. */
-export function summarizeTools(tools: readonly ToolExecution[]): string {
+/** "Read 2 files, ran a command" for a part of a reply, in the order the kinds first appear. */
+export function describeTools(tools: readonly ToolExecution[]): string {
   const counts = new Map<KindPhrase, number>();
   for (const tool of tools) {
     const phrase = phraseOf(tool);
@@ -40,8 +47,13 @@ export function summarizeTools(tools: readonly ToolExecution[]): string {
     const text = count === 1 ? phrase.one : phrase.many(count);
     return index === 0 ? text : text.charAt(0).toLowerCase() + text.slice(1);
   });
+  return parts.join(', ');
+}
+
+/** The same with the failures, "Ran 2 commands · 1 failed", where no count stands beside it. */
+export function summarizeTools(tools: readonly ToolExecution[]): string {
   const failed = tools.filter((tool) => tool.status === 'failed').length;
-  const label = parts.join(', ');
+  const label = describeTools(tools);
   return failed > 0 ? `${label} · ${failed} failed` : label;
 }
 
@@ -56,14 +68,29 @@ const FILE_VERBS: Readonly<Record<string, string>> = {
 };
 
 /**
- * One tool's row: what it did, and on what. A command names itself, a file
- * kind its first file; without either, the agent's own title is the whole row.
+ * One tool's row: what it did, and on what, in the same words whichever agent ran it. A command names
+ * itself, a file kind its first file, a search what it looked for; without any, the agent's own title
+ * is the whole row.
  */
 export function toolRow(tool: ToolExecution): { verb: string; target?: string } {
-  if (tool.kind === 'execute' && tool.command) return { verb: 'Ran', target: tool.command };
+  const command = commandOfTool(tool);
+  if (command) return { verb: 'Ran', target: commandLead(command) };
+  const usedTool = mcpToolOf(tool) ?? ranToolOf(tool);
+  if (usedTool) return { verb: 'Used', target: usedTool };
+  const skill = skillOf(tool);
+  if (skill) return { verb: 'Loaded', target: skill };
+  const title = plainTitle(tool);
+  if (tool.kind === 'search' || isWebSearch(tool)) {
+    const words = searchedFor(tool);
+    if (words) return { verb: 'Searched', target: words };
+  }
+  if (tool.kind === 'fetch') {
+    const address = subjectOf(tool);
+    if (address) return { verb: 'Fetched', target: address };
+  }
   const verb = tool.kind && Object.prototype.hasOwnProperty.call(FILE_VERBS, tool.kind) ? FILE_VERBS[tool.kind] : undefined;
   const target = tool.locations?.[0];
-  return verb && target ? { verb, target } : { verb: tool.name };
+  return verb && target ? { verb, target } : { verb: title };
 }
 
 /**

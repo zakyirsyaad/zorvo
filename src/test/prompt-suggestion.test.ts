@@ -69,19 +69,19 @@ describe("composerSuggestion", () => {
 
   it("prefers the agent's own prediction to its wrap_up", () => {
     const messages = [user, reply({ recap: "Fixed.", suggestion: "add a test" })];
-    expect(composerSuggestion({ view: view(), messages, native: "run the tests" })?.text).toBe("run the tests");
-    expect(composerSuggestion({ view: view(), messages, native: undefined })?.text).toBe("add a test");
+    expect(composerSuggestion({ sessionId: "s-1", view: view(), messages, native: "run the tests" })?.text).toBe("run the tests");
+    expect(composerSuggestion({ sessionId: "s-1", view: view(), messages, native: undefined })?.text).toBe("add a test");
   });
 
   it("has none while no turn has just ended, or without a source", () => {
-    expect(composerSuggestion({ view: null, messages: [user, reply()], native: "run the tests" })).toBeUndefined();
-    expect(composerSuggestion({ view: view(), messages: [user, reply({ recap: "Fixed." })], native: undefined })).toBeUndefined();
+    expect(composerSuggestion({ sessionId: "s-1", view: null, messages: [user, reply()], native: "run the tests" })).toBeUndefined();
+    expect(composerSuggestion({ sessionId: "s-1", view: view(), messages: [user, reply({ recap: "Fixed." })], native: undefined })).toBeUndefined();
   });
 
   it("does not say what a button of the next-step box already says", () => {
     const messages = [user, reply({ recap: "Fixed.", replies: ["Not yet"], suggestion: "add a test" })];
     const facts = { changes: { files: 1, added: 2, removed: 0 } };
-    const at = (native: string) => composerSuggestion({ view: view({ facts, turnChanged: true }), messages, native })?.text;
+    const at = (native: string) => composerSuggestion({ sessionId: "s-1", view: view({ facts, turnChanged: true }), messages, native })?.text;
     expect(at("commit")).toBe("add a test");
     expect(at("Commit the changes you made")).toBe("add a test");
     expect(at("not yet.")).toBe("add a test");
@@ -90,13 +90,20 @@ describe("composerSuggestion", () => {
 
   it("has one key per turn, so a dismissed one can come back after the next", () => {
     const key = (id: string) =>
-      composerSuggestion({ view: view({ messageId: id }), messages: [{ ...reply(), id }], native: "run the tests" })?.key;
+      composerSuggestion({ sessionId: "s-1", view: view({ messageId: id }), messages: [{ ...reply(), id }], native: "run the tests" })?.key;
     expect(key("m-2")).toBe(key("m-2"));
     expect(key("m-2")).not.toBe(key("m-4"));
   });
 
   it("drops a saved suggestion that holds a hidden character", () => {
     const messages = [user, reply({ recap: "Fixed.", suggestion: "run\u202E it" })];
-    expect(composerSuggestion({ view: view(), messages, native: undefined })).toBeUndefined();
+    expect(composerSuggestion({ sessionId: "s-1", view: view(), messages, native: undefined })).toBeUndefined();
+  });
+
+  it("has its own key in a fork, whose messages keep their source's ids", () => {
+    const keyIn = (sessionId: string) =>
+      composerSuggestion({ sessionId, view: view(), messages: [user, reply()], native: "run the tests" })?.key;
+    expect(keyIn("s-1")).toBe(keyIn("s-1"));
+    expect(keyIn("s-2")).not.toBe(keyIn("s-1"));
   });
 });

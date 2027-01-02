@@ -1460,7 +1460,7 @@ export default function App() {
   const canSuggest =
     !isComposerHidden && !isComposerDisabled && !isSendBlocked && !switchAgent && queue.queueOf(activeSessionId).length === 0;
   const suggestion = canSuggest
-    ? composerSuggestion({ view: nextStep, messages: currentMessages, native: acp.promptSuggestions[activeSessionId] })
+    ? composerSuggestion({ sessionId: activeSessionId, view: nextStep, messages: currentMessages, native: acp.promptSuggestions[activeSessionId] })
     : undefined;
   const composerCommands = composerCommandsFor({
     isRunning: isActiveRunning,

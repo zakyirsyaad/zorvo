@@ -78,6 +78,13 @@ describe("a suggested message in the composer", () => {
     expect(prompt()).toHaveAttribute("placeholder", "Reply to Codex");
   });
 
+  it("is not shown while Send is blocked", () => {
+    setup({ sendDisabled: true, note: "Codex needs a sign-in." });
+    expect(prompt()).toHaveAttribute("placeholder", "Reply to Codex");
+    expect(press("Tab")).toBe(false);
+    expect(prompt()).toHaveValue("");
+  });
+
   it("gives way to what the user types", () => {
     setup();
     fireEvent.change(prompt(), { target: { value: "no" } });

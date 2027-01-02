@@ -471,7 +471,12 @@ export function ComposerDock({
   const isSendEmpty = !text.trim() && attachments.length === 0;
 
   const shownSuggestion =
-    suggestion && !disabled && text === "" && attachments.length === 0 && !dismissedSuggestions.includes(suggestion.key)
+    suggestion &&
+    !disabled &&
+    !sendDisabled &&
+    text === "" &&
+    attachments.length === 0 &&
+    !dismissedSuggestions.includes(suggestion.key)
       ? suggestion
       : undefined;
   const suggestionId = useId();

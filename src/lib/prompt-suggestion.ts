@@ -57,10 +57,12 @@ const wordsOf = (text: string) => text.toLowerCase().replace(/[.!?]+$/, '');
  * (`native`), else the one in its `wrap_up`. One that a button of the box already sends is left out.
  */
 export function composerSuggestion({
+  sessionId,
   view,
   messages,
   native,
 }: {
+  sessionId: string;
   view: FinishedTurn | null;
   messages: readonly ChatMessage[];
   native: string | undefined;
@@ -72,5 +74,6 @@ export function composerSuggestion({
   const buttons = buttonsOf(step, shownFacts(step, view.facts, view.turnChanged), { turnChanged: view.turnChanged });
   const taken = new Set(buttons.flatMap((button) => [button.label, button.message ?? button.label]).map(wordsOf));
   const text = offered.find((candidate) => !taken.has(wordsOf(candidate)));
-  return text === undefined ? undefined : { key: `${view.messageId}:${text}`, text };
+  // A fork keeps its source's message ids, so the reply alone would not tell the two apart.
+  return text === undefined ? undefined : { key: `${sessionId}:${view.messageId}:${text}`, text };
 }

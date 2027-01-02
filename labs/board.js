@@ -85,7 +85,7 @@ export function createBoard(canvas, aligned) {
   let way = 1;
   let changed = 0;
   let cellBefore = 0;
-  let view = { cell: 1, edge: 0 };
+  let view = { cell: 0, edge: 0 };
   let trail = [];
   let frame = 0;
 
@@ -113,6 +113,9 @@ export function createBoard(canvas, aligned) {
   };
 
   const paint = (time) => {
+    const place = fit(now);
+    // A canvas that isn't on the page yet has no size. The observer below paints it once it has one.
+    if (place.cell <= 0) return false;
     const passed = STILL.matches ? Infinity : time - changed;
     const typed = how === "type" ? Math.min(now.text.length, Math.floor(passed / TYPE_MS)) : now.text.length;
     const rolled = how === "roll" && before ? settle(clamp(passed / ROLL_MS)) : 1;
@@ -131,10 +134,9 @@ export function createBoard(canvas, aligned) {
     });
     context.globalCompositeOperation = "source-over";
 
-    const place = fit(now);
     const isOpening = how === "open";
     const moved = settle(clamp(passed / (isOpening ? STEP_BACK.ms : ZOOM_MS)));
-    const start = isOpening ? place.cell * STEP_BACK.tooClose : cellBefore;
+    const start = isOpening ? place.cell * STEP_BACK.tooClose : cellBefore || place.cell;
     view = { edge: place.edge, cell: start * (place.cell / start) ** moved };
 
     const scale = Math.min(window.devicePixelRatio || 1, 2);
@@ -153,7 +155,7 @@ export function createBoard(canvas, aligned) {
 
   let last;
   canvas.addEventListener("pointermove", (event) => {
-    if (STILL.matches || !now) return;
+    if (STILL.matches || !view.cell) return;
     const x = LEFT + (event.offsetX - view.edge) / view.cell;
     const y = HEIGHT / 2 + (event.offsetY - canvas.clientHeight / 2) / view.cell;
     // A fast pointer skips cells, so the ones on the way are lit as well.
@@ -176,7 +178,8 @@ export function createBoard(canvas, aligned) {
     show(text, next, direction = 1, logo = undefined) {
       if (now?.text === text && how === next) return;
       before = now;
-      cellBefore = before ? view.cell : fit(lay(text, next === "type", logo)).cell;
+      // Nothing to zoom from the first time.
+      cellBefore = before ? view.cell : 0;
       now = lay(text, next === "type", logo);
       how = next;
       way = direction;

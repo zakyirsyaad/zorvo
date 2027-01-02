@@ -24,7 +24,8 @@ function boundedText(value: unknown, max: number): string | undefined {
   return Array.from(trimmed).slice(0, max).join('');
 }
 
-function mapChildStatus(raw: unknown): AgentTaskStatus | undefined {
+/** A child session's status in Zorvo's words. */
+export function childStatusOf(raw: unknown): AgentTaskStatus | undefined {
   switch (raw) {
     case 'created':
     case 'running':
@@ -44,7 +45,8 @@ function isTerminalStatus(status: AgentTaskStatus): boolean {
   return status === 'done' || status === 'failed' || status === 'stopped';
 }
 
-function stripTitlePrefix(toolTitle: string, childTitle: string | undefined): string {
+/** A child's tool title without the child's own title, which OpenCode puts before it. */
+export function stripTitlePrefix(toolTitle: string, childTitle: string | undefined): string {
   if (!childTitle) return toolTitle;
   const prefix = `${childTitle}: `;
   return toolTitle.startsWith(prefix) ? toolTitle.slice(prefix.length).trim() || toolTitle : toolTitle;
@@ -97,7 +99,7 @@ export function applyChildSessionUpdate(
   const existing = existingIndex >= 0 ? tasks[existingIndex] : undefined;
 
   if (raw.type === 'status') {
-    const status = mapChildStatus(raw.status);
+    const status = childStatusOf(raw.status);
     if (!status) return tasks as AgentTask[];
     const next: AgentTask = {
       id,

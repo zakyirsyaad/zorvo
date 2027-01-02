@@ -178,4 +178,61 @@ describe("OpenCode child session updates in App", () => {
     });
     expect(screen.queryByTestId("background-tasks-line")).toBeNull();
   });
+
+  it("shows a command's subagent as the session's own turn, not as a background task", async () => {
+    const store = fakeStore();
+    store.state.sessions = [
+      {
+        id: "s-oc",
+        name: "Review",
+        profileId: "opencode",
+        cwd: "/Users/test/developer/ai-perpetual-trading",
+        status: "running",
+        createdAt: 100,
+        transport: "acp",
+        acpSessionId: "ses_parent",
+      },
+    ];
+    store.transcripts["s-oc"] = [
+      { id: "m-1", role: "user", content: "hi", timestamp: 100 },
+      { id: "m-2", role: "agent", content: "ok", timestamp: 120, isComplete: true, endedNormally: true },
+    ];
+    await act(async () => {
+      render(<App />);
+    });
+    const box = screen.getByRole("textbox", { name: /message|prompt/i });
+    await act(async () => {
+      fireEvent.change(box, { target: { value: "/code-review" } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^send/i }));
+    });
+
+    const child = {
+      rootSessionId: "ses_parent",
+      childSessionId: "ses_review",
+      parentSessionId: "ses_parent",
+      depth: 1,
+      title: "Comprehensive code review",
+    };
+    await act(async () => {
+      emitAcp({ sessionId: "s-oc", kind: "turn-end", stopReason: "end_turn" });
+      emitAcp({ sessionId: "s-oc", kind: "child-update", childUpdate: { ...child, type: "status", status: "created" } });
+      emitAcp({
+        sessionId: "s-oc",
+        kind: "child-update",
+        childUpdate: {
+          ...child,
+          type: "update",
+          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Two problems found." } },
+        },
+      });
+    });
+
+    expect(await screen.findByText("Two problems found.")).toBeInTheDocument();
+    expect(screen.getByText(/ is working$/)).toBeInTheDocument();
+    expect(screen.queryByTestId("background-tasks-line")).toBeNull();
+    expect(screen.queryByText("Comprehensive code review")).toBeNull();
+    expect(screen.queryByText(/in the background/)).toBeNull();
+  });
 });

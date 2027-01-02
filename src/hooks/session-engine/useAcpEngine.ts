@@ -30,6 +30,7 @@ import { findCard, titleFromPrompt, titleSourceFor, userMessage, withoutMessage 
 import {
   backgroundTurnSettleMs,
   CANCEL_SETTLE_MS,
+  TOOL_IDLE_SETTLE_MS,
   isBackgroundTurnStartUpdate,
   isLiveWorkUpdate,
   isOpenTurnToolUpdate,
@@ -53,6 +54,15 @@ import { parseAuthRequired, type AuthMethod } from '../../lib/acp-auth';
 import { isSessionGoneError, isUnknownSessionError, SESSION_ENDED } from '../../lib/acp-load-error';
 import { toolsRoleOf } from '../../lib/workers';
 import { isToolsContextTitle, withToolsContext, type ToolsNote } from '../../lib/agent-tools-context';
+import {
+  commandTurnFor,
+  commandTurnSettleMs,
+  isUnfinished,
+  withAgentUpdate,
+  withChildToolsEnded,
+  withChildUpdate,
+  type CommandTurn,
+} from '../../lib/command-turns';
 import { isSlashCommand } from '../../lib/slash-commands';
 import { writeConversationHandoff } from '../../lib/session-handoff';
 import { applyElicitation, completeElicitation, dismissPendingElicitations, ELICITATION_GONE, isAwaitingUser } from '../../lib/acp-elicitation';
@@ -220,6 +230,8 @@ export function useAcpEngine({
   const backgroundTurnCancelRef = useRef(new Set<string>());
   const backgroundTurnTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const pendingBgUpdatesRef = useRef(new Map<string, unknown[]>());
+  // The last command of each session whose agent answers the prompt before it works on it.
+  const commandTurnsRef = useRef(new Map<string, CommandTurn>());
   const clearBackgroundTimer = useCallback((sessionId: string) => {
     const timer = backgroundTurnTimersRef.current.get(sessionId);
     if (timer !== undefined) {
@@ -279,12 +291,20 @@ export function useAcpEngine({
       return kind === 'tool_call_update' ? isOpenTurnToolUpdate(next, u) : true;
     });
     if (relevant.length === 0) return;
+    const command = commandTurnsRef.current.get(sessionId);
+    // Its subagent works until OpenCode says it ended, whatever Stop was pressed meanwhile.
+    if (command?.isChildWorking) {
+      clearBackgroundTimer(sessionId);
+      return;
+    }
     if (backgroundTurnCancelRef.current.has(sessionId)) {
       if (relevant.some(isLiveWorkUpdate)) armBackgroundSettle(sessionId, CANCEL_SETTLE_MS, 'cancelled');
       return;
     }
     const last = relevant[relevant.length - 1];
-    const delay = backgroundTurnSettleMs(next, last, isAwaitingUser(next));
+    const delay = command
+      ? commandTurnSettleMs(command, next, last, isAwaitingUser(next))
+      : backgroundTurnSettleMs(next, last, isAwaitingUser(next));
     if (delay === null) clearBackgroundTimer(sessionId);
     else armBackgroundSettle(sessionId, delay, 'finished');
   });
@@ -373,6 +393,51 @@ export function useAcpEngine({
     markBackgroundTurn(sessionId, false);
   };
 
+  /** A turn outside any prompt begins. */
+  const openBackgroundTurn = (sessionId: string) => {
+    unsettledTurn.current.add(sessionId);
+    settledByExit.current.delete(sessionId);
+    markBackgroundTurn(sessionId, true);
+  };
+
+  /** Keeps an update until its batch lands, when the turn's settle timer is set from it. */
+  const noteBackgroundUpdate = (sessionId: string, update: unknown) => {
+    const list = pendingBgUpdatesRef.current.get(sessionId);
+    if (list) list.push(update);
+    else pendingBgUpdatesRef.current.set(sessionId, [update]);
+  };
+
+  /**
+   * Takes an update of the child session that runs the user's command: its work is the command's reply,
+   * so it goes into the chat. False for any other child, which is a background agent.
+   */
+  const takeCommandChildUpdate = (sessionId: string, childUpdate: unknown): boolean => {
+    const command = commandTurnsRef.current.get(sessionId);
+    const taken = command && withChildUpdate(command, childUpdate);
+    if (!taken) return false;
+    const { turn, update, hasFailed = false } = taken;
+    const { childId } = turn;
+    if (command.isChildWorking && !turn.isChildWorking && childId) {
+      // Its last words land first, and do not set how long the turn waits: the agent's own report is next.
+      updateNow(sessionId, (prev) => withChildToolsEnded(prev, childId, hasFailed));
+      pendingBgUpdatesRef.current.delete(sessionId);
+    }
+    commandTurnsRef.current.set(sessionId, turn);
+    const isIdle = !acp.isBusy(sessionId) && !preparingRef.current.has(sessionId);
+    if (isIdle && turn.isChildWorking && !backgroundTurnsRef.current.has(sessionId)) openBackgroundTurn(sessionId);
+    if (update !== undefined) {
+      agentFailures.observe(sessionId, update);
+      if (backgroundTurnsRef.current.has(sessionId)) noteBackgroundUpdate(sessionId, update);
+      queued.update(sessionId, (prev) => applyAcpUpdate(prev, update, ctx(sessionId)));
+    } else if (backgroundTurnsRef.current.has(sessionId)) {
+      if (turn.isChildWorking) clearBackgroundTimer(sessionId);
+      // The agent reports on the child's result next.
+      else if (backgroundTurnCancelRef.current.has(sessionId)) armBackgroundSettle(sessionId, CANCEL_SETTLE_MS, 'cancelled');
+      else armBackgroundSettle(sessionId, TOOL_IDLE_SETTLE_MS, 'finished');
+    }
+    return true;
+  };
+
   const updateRuntime = (sessionId: string, update: unknown, childSessionId?: string) => {
     const now = Date.now();
     setV2Runtime((prev) => {
@@ -444,22 +509,17 @@ export function useAcpEngine({
         !startingRef.current.has(sessionId) &&
         !preparingRef.current.has(sessionId) &&
         !acp.isBusy(sessionId);
+      const command = commandTurnsRef.current.get(sessionId);
+      if (command && !isReplaying) commandTurnsRef.current.set(sessionId, withAgentUpdate(command, update));
       if (isIdleForBackground) {
         if (backgroundTurnsRef.current.has(sessionId)) {
           const isUsage =
             typeof update === 'object' && update !== null && (update as Record<string, unknown>).sessionUpdate === 'usage_update';
-          if (isLiveWorkUpdate(update) || isUsage) {
-            const list = pendingBgUpdatesRef.current.get(sessionId);
-            if (list) list.push(update);
-            else pendingBgUpdatesRef.current.set(sessionId, [update]);
-          }
+          // A held command's note, compaction or retry counts too: it says how much longer to wait.
+          if (isLiveWorkUpdate(update) || isUsage || command?.isHeld) noteBackgroundUpdate(sessionId, update);
         } else if (isBackgroundTurnStartUpdate(update)) {
-          unsettledTurn.current.add(sessionId);
-          settledByExit.current.delete(sessionId);
-          markBackgroundTurn(sessionId, true);
-          const list = pendingBgUpdatesRef.current.get(sessionId);
-          if (list) list.push(update);
-          else pendingBgUpdatesRef.current.set(sessionId, [update]);
+          openBackgroundTurn(sessionId);
+          noteBackgroundUpdate(sessionId, update);
         }
       }
       if (!replayingRef.current.has(sessionId) && isCompactionCompleted(update)) {
@@ -506,6 +566,7 @@ export function useAcpEngine({
       } else if (current && notice) reportError(notice);
     }),
     onChildUpdate: unlessStopped((sessionId, childUpdate: unknown) => {
+      if (takeCommandChildUpdate(sessionId, childUpdate)) return;
       const now = Date.now();
       setChildTasks((prev) => {
         const current = prev[sessionId]?.tasks ?? [];
@@ -549,6 +610,7 @@ export function useAcpEngine({
       const wasEnded = endAgentAsked.current.delete(sessionId);
       if (wasEnded) onAgentEnded?.(sessionId);
       dropBackgroundTurn(sessionId);
+      commandTurnsRef.current.delete(sessionId);
       clearChildTasks(sessionId);
       clearV2Runtime(sessionId);
       markPreparing(sessionId, false);
@@ -572,6 +634,11 @@ export function useAcpEngine({
     if (wasEnded) onAgentEnded?.(sessionId);
     const alreadySettled = settledByExit.current.delete(sessionId);
     dropBackgroundTurn(sessionId);
+    const command = commandTurnsRef.current.get(sessionId);
+    if (command && isUnfinished(command) && !wasEnded && !alreadySettled && !error && stopReason === 'end_turn') {
+      holdCommandTurn(sessionId, command);
+      return;
+    }
     unsettledTurn.current.delete(sessionId);
     agentFailures.clear(sessionId);
     forgetStopAsked(sessionId);
@@ -613,15 +680,32 @@ export function useAcpEngine({
     if (stopReason !== 'cancelled') onAttention?.(sessionId, notice ? 'failed' : 'finished');
   }
 
+  /** The prompt of a command was answered before the work began or ended: the turn goes on until it settles. */
+  const holdCommandTurn = (sessionId: string, command: CommandTurn) => {
+    // The agent took the command, so there is nothing to send again.
+    lastPromptRef.current.delete(sessionId);
+    failedPromptRef.current.delete(sessionId);
+    commandTurnsRef.current.set(sessionId, { ...command, isHeld: true });
+    openBackgroundTurn(sessionId);
+    if (!command.isChildWorking) armBackgroundSettle(sessionId, TOOL_IDLE_SETTLE_MS, 'finished');
+  };
+
   settleBackgroundTurnRef.current = (sessionId, how) => {
     if (!backgroundTurnsRef.current.has(sessionId) || isStopped(sessionId)) return;
+    const command = commandTurnsRef.current.get(sessionId);
+    const isCommand = command?.isHeld === true;
+    if (command) commandTurnsRef.current.set(sessionId, { ...command, isHeld: false });
     dropBackgroundTurn(sessionId);
     unsettledTurn.current.delete(sessionId);
     agentFailures.clear(sessionId);
     forgetStopAsked(sessionId);
-    updateNow(sessionId, (prev) => closeTurn(prev, Date.now(), how === 'cancelled' ? 'cancelled' : 'end_turn'));
+    updateNow(sessionId, (prev) => {
+      const closed = closeTurn(prev, Date.now(), how === 'cancelled' ? 'cancelled' : 'end_turn');
+      return isCommand && how === 'finished' ? markEmptyCommandReply(closed, command.messageId) : closed;
+    });
     saveSoon?.(sessionId);
-    onTurnSettled?.(sessionId, { how, isBackgroundTurn: true });
+    // A command's turn is the one the user asked for, not one the agent began by itself.
+    onTurnSettled?.(sessionId, isCommand ? { how } : { how, isBackgroundTurn: true });
     if (how === 'finished') onAttention?.(sessionId, 'finished');
   };
 
@@ -718,6 +802,10 @@ export function useAcpEngine({
       forgetStopAsked(sessionId);
     }
     const asTyped = goesAsTyped(sessionId, message);
+    const profileId = sessionsRef.current.find((session) => session.id === sessionId)?.profileId;
+    const command = asTyped ? commandTurnFor(profileId, message) : undefined;
+    if (command) commandTurnsRef.current.set(sessionId, command);
+    else commandTurnsRef.current.delete(sessionId);
     // An agent with Zorvo's tools hears of them with the first message it takes that is not a command.
     const toolsDue = asTyped ? undefined : toolsContextDueRef.current.get(sessionId);
     const carried = asTyped ? undefined : context;
@@ -779,6 +867,7 @@ export function useAcpEngine({
       markPreparing(sessionId, false);
       unsettledTurn.current.delete(sessionId);
       lastPromptRef.current.delete(sessionId);
+      commandTurnsRef.current.delete(sessionId);
       if (context) unsentContextRef.current.set(sessionId, context);
       updateNow(sessionId, (prev) => withoutMessage(prev, message.id));
       reportError(`Failed to send the message: ${String(error)}`);
@@ -1198,6 +1287,7 @@ export function useAcpEngine({
     // a deleted session's transcript goes away after these land, not before.
     queued.flush();
     dropBackgroundTurn(sessionId);
+    commandTurnsRef.current.delete(sessionId);
     clearChildTasks(sessionId);
     clearV2Runtime(sessionId);
     markPreparing(sessionId, false);
@@ -1266,7 +1356,7 @@ export function useAcpEngine({
     }
     if (isInBackgroundTurn) {
       backgroundTurnCancelRef.current.add(sessionId);
-      armBackgroundSettle(sessionId, CANCEL_SETTLE_MS, 'cancelled');
+      if (!commandTurnsRef.current.get(sessionId)?.isChildWorking) armBackgroundSettle(sessionId, CANCEL_SETTLE_MS, 'cancelled');
     }
     if (protocolRef.current.get(sessionId) === 'v2') {
       void acp.cancel(sessionId).catch(reportFailure('Failed to stop the agent'));

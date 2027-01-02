@@ -298,6 +298,27 @@ fn skips_opencode_mcp_servers_that_start_tens_of_seconds_after_the_agent() {
 }
 
 #[test]
+fn skips_an_opencode_mcp_server_whose_program_is_named_mcp() {
+    // Observed live on OpenCode 2.7.0: Roblox Studio's server started 6 s after
+    // Zorvo's bridge, over an hour after the agent, with no argument to tell it by.
+    let rows = parse_ps(
+        "10 1 10 02:49:59 /tools/opencode acp\n\
+         11 10 11 02:49:59 /tools/opencode serve --stdio --port 0\n\
+         12 11 12 01:39:11 /Applications/Zorvo.app/Contents/MacOS/zorvo mcp-bridge\n\
+         13 11 13 01:39:05 /Applications/RobloxStudio.app/Contents/MacOS/StudioMCP\n\
+         14 11 14 01:39:05 /Applications/Roblox Studio.app/Contents/MacOS/studio-mcp --stdio\n\
+         15 11 15 01:39:05 /usr/bin/tail -f /project/logs/mcp\n\
+         16 11 16 01:39:05 /project/build/mcp-dashboard --watch\n\
+         17 11 17 00:10:00 /project/bin/StudioMCP\n",
+    );
+    let tasks = select_tasks(&rows, &[("session".to_owned(), 10)]);
+    assert_eq!(
+        tasks.iter().map(|t| t.pid).collect::<Vec<_>>(),
+        [15, 16, 17]
+    );
+}
+
+#[test]
 fn keeps_mcp_named_user_commands_run_through_opencode_pty_daemon() {
     let rows = parse_ps(
         "10 1 10 60:00 /tools/opencode acp\n\

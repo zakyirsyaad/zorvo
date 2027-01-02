@@ -303,13 +303,28 @@ fn in_startup_wave(
 /// Whether `command` is an MCP server launch a user configured for OpenCode.
 /// OpenCode starts these as direct children of `opencode serve`, with whatever
 /// command the configuration gives: `browse mcp`, `lightpanda mcp`, an MCP
-/// package entry point, or a script under `/mcp/`.
+/// package entry point, a program named after MCP, or a script under `/mcp/`.
 fn is_opencode_mcp_launcher(command: &str) -> bool {
     let lower = command.to_ascii_lowercase();
     lower.ends_with(" mcp")
         || lower.contains("@modelcontextprotocol/")
         || lower.contains("node_modules/.bin/mcp-")
         || lower.contains("node_modules/@modelcontextprotocol/")
+        || is_program_named_mcp(&lower)
+}
+
+/// Whether the program of `command` is itself named after MCP, as Roblox
+/// Studio's `/…/StudioMCP` is. The program is everything before the first flag,
+/// since its path may hold spaces; a second path in it means it took a file.
+fn is_program_named_mcp(lower: &str) -> bool {
+    let program = lower.split(" -").next().unwrap_or(lower);
+    program.starts_with('/')
+        && !program.contains(" /")
+        && program.ends_with("mcp")
+        && program
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| !name.contains(' '))
 }
 
 /// Whether `command` looks like an MCP server script path. It is only hidden

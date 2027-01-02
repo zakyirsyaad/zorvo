@@ -13,6 +13,8 @@ All notable changes to Zorvo. Versions follow [Semantic Versioning](https://semv
 
 - **Claude Code and Codex replies are one reply again.** Each command was shown twice, as an open terminal and as a tool call without output, and a turn was cut into many pieces that each had the agent's name over it. A turn now has one header, its tool calls are grouped, and a command's output opens in its own row. Sessions you already have read the same way.
 - **A failed tool call is counted once** in a group's summary.
+- **A command you run in OpenCode works in the chat, not in the background.** OpenCode says it is done with a command before it starts on it, so Zorvo ended the turn with no reply, listed a command such as `/code-review` as a background task and left out what it found. The turn now goes on until the command is done, and its steps and answer show in the chat.
+- **Roblox Studio's MCP server is no longer listed as a background task** in an OpenCode session.
 
 ## [0.30.0] - 2026-12-27
 

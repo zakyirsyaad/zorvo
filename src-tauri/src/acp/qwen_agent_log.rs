@@ -32,18 +32,20 @@ const SHOWN_ARGUMENTS: [&str; 9] = [
     "name",
 ];
 
-/// The run in Qwen's file `path`, which must be one of its agent files.
-pub fn read(path: &str) -> Option<Vec<Value>> {
+/// The run in Qwen's file `path`, which must be an agent file of the session `session_id`.
+pub fn read(path: &str, session_id: &str) -> Option<Vec<Value>> {
     let env = env_resolver::cached_user_env().unwrap_or_default();
-    read_in(&qwen_log::base_dir(&env)?, Path::new(path))
+    read_in(&qwen_log::base_dir(&env)?, Path::new(path), session_id)
 }
 
-fn read_in(base: &Path, path: &Path) -> Option<Vec<Value>> {
-    Some(updates_of(&read_tail(&agent_file(base, path)?)?))
+fn read_in(base: &Path, path: &Path, session_id: &str) -> Option<Vec<Value>> {
+    Some(updates_of(&read_tail(&agent_file(
+        base, path, session_id,
+    )?)?))
 }
 
-/// The canonical path, when it is `projects/<folder>/subagents/<session>/agent-*.jsonl` under `base`.
-fn agent_file(base: &Path, path: &Path) -> Option<PathBuf> {
+/// The canonical path, when it is `projects/<folder>/subagents/<session_id>/agent-*.jsonl` under `base`.
+fn agent_file(base: &Path, path: &Path, session_id: &str) -> Option<PathBuf> {
     let projects = fs::canonicalize(base.join("projects")).ok()?;
     let file = fs::canonicalize(path).ok()?;
     let parts: Vec<&str> = file
@@ -55,10 +57,11 @@ fn agent_file(base: &Path, path: &Path) -> Option<PathBuf> {
             _ => None,
         })
         .collect::<Option<_>>()?;
-    let [_, "subagents", _, name] = parts[..] else {
+    let [_, "subagents", session, name] = parts[..] else {
         return None;
     };
-    (name.starts_with("agent-") && name.ends_with(".jsonl")).then_some(file)
+    (session == session_id && name.starts_with("agent-") && name.ends_with(".jsonl"))
+        .then_some(file)
 }
 
 /// The last `TAIL_BYTES` of a regular file as text. A cut-off first line is dropped.
@@ -286,7 +289,10 @@ mod tests {
     fn reads_only_an_agent_file_of_qwens_own() {
         let base = Base::new("paths");
         let good = base.write("projects/p/subagents/s-1/agent-a.jsonl", RUN);
-        assert_eq!(read_in(&base.0, &good).unwrap().len(), 7);
+        assert_eq!(read_in(&base.0, &good, "s-1").unwrap().len(), 7);
+
+        // Another session's agent is not this session's to read.
+        assert!(read_in(&base.0, &good, "s-2").is_none());
 
         let chat = base.write("projects/p/chats/agent-a.jsonl", RUN);
         let other = base.write("projects/p/subagents/s-1/notes.jsonl", RUN);
@@ -297,7 +303,11 @@ mod tests {
             .0
             .join("projects/p/subagents/s-1/../../../../agent-a.jsonl");
         for path in [chat, other, outside, link, climbing] {
-            assert!(read_in(&base.0, &path).is_none(), "{}", path.display());
+            assert!(
+                read_in(&base.0, &path, "s-1").is_none(),
+                "{}",
+                path.display()
+            );
         }
     }
 }

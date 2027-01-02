@@ -121,7 +121,7 @@ impl AcpManager {
             AGENT_TASKS_TIMEOUT,
         )?;
         agent_tasks::output_file(&answer, child_id)
-            .and_then(qwen_agent_log::read)
+            .and_then(|path| qwen_agent_log::read(path, &acp_id))
             .ok_or_else(|| UNREADABLE.to_string())
     }
 
